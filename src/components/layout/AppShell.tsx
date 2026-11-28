@@ -2,7 +2,7 @@ import { Outlet } from 'react-router-dom'
 import { BottomNav } from './BottomNav'
 import { ActiveWorkoutTracker } from '../workouts/ActiveWorkoutTracker'
 import { SyncNoticeToast } from './SyncNoticeToast'
-import { SkillPlanSync } from '../skills/useSkillTree'
+import { SkillAutoAdvance, SkillPlanSync } from '../skills/useSkillTree'
 
 export function AppShell() {
   return (
@@ -14,6 +14,7 @@ export function AppShell() {
       <BottomNav />
       <ActiveWorkoutTracker />
       <SyncNoticeToast />
+      <SkillAutoAdvance />
     </div>
   )
 }

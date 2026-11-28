@@ -1,0 +1,300 @@
+/**
+ * Designated 1-in / 1-out skill slots of the Block 3 plan.
+ *
+ * Every workout slot a skill track may own (target workout + role) has a
+ * Block 3 default exercise. This pure, idempotent reconciler makes the plan
+ * match the Skill Tree at all times:
+ * - a track in active focus → its active stage's exercise sits in the slot,
+ *   hydrated with that stage's exact per-set target;
+ * - no focused track owns the slot → the slot holds its Block 3 default again.
+ * The occupant is always replaced in place (never appended, never duplicated —
+ * every other copy of a slot exercise in that workout is dropped). Because the
+ * result is derived from the tree, focus changes, stage advances, undo, reset
+ * and remote edits from another device all converge on the same plan.
+ */
+
+import { block3SeedExercises } from '../data/workouts'
+import {
+  liveBranches,
+  liveNodes,
+  matchesLink,
+  type SkillSlotExercise,
+  type SkillSlotRecipe,
+  type SkillSlotRole,
+  type SkillTreeState,
+} from './skillTree'
+import type { Exercise, WorkoutDay, WorkoutTemplate } from './types'
+import { uid } from './types'
+
+type ProgramTarget = 'pull' | 'push' | 'combo'
+export type SkillSlotKey = `${ProgramTarget}|${SkillSlotRole}`
+
+type SlotDef = {
+  key: SkillSlotKey
+  target: ProgramTarget
+  /** Alias of the Block 3 default exercise (null = appended finisher, no default). */
+  defaultAlias: string | null
+  /** Names an older plan may still hold in this slot (cleaned up in place). */
+  legacy: string
+}
+
+const SLOT_DEFS: readonly SlotDef[] = [
+  {
+    key: 'pull|primary_strength_slot',
+    target: 'pull',
+    defaultAlias: 'Archer Pull-ups',
+    legacy: 'Uneven Chin-ups|מתח בסופינציה עם משקל|Tuck Front Lever Rows|Tuck FL Rows|One-Arm Chin-Up Negatives|Full One-Arm Chin-Up',
+  },
+  { key: 'pull|accessory_core_slot', target: 'pull', defaultAlias: 'Windshield Wipers', legacy: 'Dragon Flag|Human Flag|Full L-Sit' },
+  { key: 'combo|explosive_skill_slot', target: 'combo', defaultAlias: 'High Pull', legacy: 'Muscle-Up' },
+  {
+    key: 'push|primary_strength_slot',
+    target: 'push',
+    defaultAlias: 'Elevated Pike',
+    legacy: 'Deficit Pike|Chest-to-Wall HSPU|Freestanding HSPU|Wall HSPU',
+  },
+  { key: 'push|horizontal_secondary_slot', target: 'push', defaultAlias: 'Pseudo Planche', legacy: 'Tuck Planche|Straddle Planche|Full Planche' },
+  { key: 'push|legs_strength_slot', target: 'push', defaultAlias: 'סקוואט בולגרי', legacy: 'Pistol Squat|Shrimp Squat' },
+  { key: 'push|mobility_finisher_slot', target: 'push', defaultAlias: null, legacy: 'סיומת גמישות לשפגאט' },
+]
+
+const TEMPLATE_TARGET: Record<string, ProgramTarget> = {
+  'tpl-b3-pull': 'pull',
+  'tpl-b3-push': 'push',
+  'tpl-b3-combo': 'combo',
+}
+
+export function slotKeyOf(slot: Pick<SkillSlotRecipe, 'target' | 'role'>): SkillSlotKey | null {
+  const key = `${slot.target}|${slot.role}`
+  return SLOT_DEFS.some((d) => d.key === key) ? (key as SkillSlotKey) : null
+}
+
+/** True when the reconciler owns this recipe (it must not be written by hand). */
+export function isManagedSlot(slot: Pick<SkillSlotRecipe, 'target' | 'role'>): boolean {
+  return slotKeyOf(slot) != null
+}
+
+function targetOfSession(name: string, sourceTemplateId?: string | null): ProgramTarget | null {
+  if (sourceTemplateId && TEMPLATE_TARGET[sourceTemplateId]) return TEMPLATE_TARGET[sourceTemplateId]
+  if (/משולב|combo/i.test(name)) return 'combo'
+  if (/דחיפה|push/i.test(name)) return 'push'
+  if (/משיכה|pull/i.test(name)) return 'pull'
+  return null
+}
+
+function sameName(a: string, b: string): boolean {
+  return a.trim().toLocaleLowerCase('he') === b.trim().toLocaleLowerCase('he')
+}
+
+type Desired = {
+  def: SlotDef
+  /** Stage occupying the slot (node id), or null = the Block 3 default. */
+  stageId: string | null
+  exercise: SkillSlotExercise | Exercise | null
+  /** Insert position when the slot is empty (index in the seed lineup). */
+  index: number
+}
+
+function seedDefault(def: SlotDef): { exercise: Exercise | null; index: number } {
+  const list = block3SeedExercises(def.target)
+  if (!def.defaultAlias) return { exercise: null, index: list.length }
+  const index = list.findIndex((e) => matchesLink(e.name, def.defaultAlias!))
+  return index < 0 ? { exercise: null, index: list.length } : { exercise: list[index]!, index }
+}
+
+/** Every name that may sit in a slot: default + legacy + all tiers' recipes of that slot. */
+function familyOf(def: SlotDef, tree: SkillTreeState): string {
+  const names = new Set<string>()
+  if (def.defaultAlias) names.add(def.defaultAlias)
+  for (const n of def.legacy.split('|')) if (n.trim()) names.add(n.trim())
+  for (const node of Object.values(tree.nodes)) {
+    if (node.deleted) continue
+    for (const slot of node.slots) {
+      if (slotKeyOf(slot) !== def.key) continue
+      for (const e of slot.exercises) if (e.name.trim()) names.add(e.name.trim())
+    }
+  }
+  return [...names].join('|')
+}
+
+/** The exercise each slot must hold for the current tree. */
+function desiredSlots(tree: SkillTreeState): Desired[] {
+  const focused = liveBranches(tree).filter((b) => b.status === 'active_focus')
+  return SLOT_DEFS.map((def) => {
+    for (const branch of focused) {
+      const node = liveNodes(tree, branch.id).find((n) => n.tierStatus === 'active')
+      const slot = node?.slots.find((s) => slotKeyOf(s) === def.key)
+      const exercise = slot?.exercises[0]
+      if (node && exercise) {
+        return { def, stageId: node.id, exercise, index: seedDefault(def).index }
+      }
+    }
+    const seed = seedDefault(def)
+    return { def, stageId: null, exercise: seed.exercise, index: seed.index }
+  })
+}
+
+function firstNumber(text: string): number | null {
+  const m = text.match(/\d+(?:\.\d+)?/)
+  return m ? Number(m[0]) : null
+}
+
+function isSeedExercise(e: SkillSlotExercise | Exercise): e is Exercise {
+  return 'id' in e
+}
+
+/** Playable plan exercise for a slot, hydrated with the exact per-set target. */
+function buildExercise(want: Desired, keepId: string | null, at: string): Exercise {
+  const src = want.exercise!
+  if (isSeedExercise(src)) {
+    const { skillStageId: _drop, ...seed } = structuredClone(src)
+    return { ...seed, id: keepId ?? uid(), ...(seed.defaultSets?.length ? { defaultsUpdatedAt: at } : {}) }
+  }
+  const metric = /שני|sec/i.test(src.reps) ? 'seconds' : 'reps'
+  const fallbackReps = firstNumber(src.reps)
+  const perSet =
+    src.perSet?.length
+      ? src.perSet
+      : fallbackReps != null
+        ? Array.from({ length: src.sets }, () => ({ weightKg: null, reps: fallbackReps }))
+        : []
+  const first = perSet[0]
+  return {
+    id: keepId ?? uid(),
+    name: src.name.trim(),
+    sets: perSet.length || src.sets,
+    reps: src.reps,
+    ...(src.rest && src.rest !== '—' ? { rest: src.rest } : {}),
+    weight: src.weight || 'משקל גוף',
+    ...(src.notes ? { notes: src.notes } : {}),
+    metric,
+    ...(first
+      ? {
+          defaultWeightKg: first.weightKg,
+          defaultReps: first.reps,
+          defaultSets: perSet.map((s, i) => ({ setNumber: i + 1, weightKg: s.weightKg, reps: s.reps })),
+          defaultsUpdatedAt: at,
+        }
+      : {}),
+    skillStageId: want.stageId!,
+  }
+}
+
+export type SlotChange = { out: string | null; in: string | null; target: ProgramTarget }
+
+/** Reconcile one workout's exercise list. Returns the same array when nothing changes. */
+export function reconcileSlotList(
+  list: Exercise[],
+  target: ProgramTarget,
+  tree: SkillTreeState,
+  at = new Date().toISOString(),
+): { list: Exercise[]; changes: SlotChange[]; placed: Exercise[] } {
+  let next = list
+  const changes: SlotChange[] = []
+  const placed: Exercise[] = []
+  for (const want of desiredSlots(tree)) {
+    if (want.def.target !== target) continue
+    const family = familyOf(want.def, tree)
+    const occupants = next.filter((e) => matchesLink(e.name, family))
+    if (!want.exercise) {
+      if (!occupants.length) continue
+      next = next.filter((e) => !occupants.includes(e))
+      changes.push({ out: occupants[0]!.name, in: null, target })
+      continue
+    }
+    const current = occupants[0] ?? null
+    const fits =
+      !!current &&
+      sameName(current.name, want.exercise.name) &&
+      (current.skillStageId ?? null) === want.stageId
+    if (fits && occupants.length === 1) continue
+    const incoming = fits
+      ? current!
+      : buildExercise(want, current && sameName(current.name, want.exercise.name) ? current.id : null, at)
+    if (!fits) placed.push(incoming)
+    if (current) {
+      const at0 = next.indexOf(current)
+      next = next
+        .map((e, i) => (i === at0 ? incoming : e))
+        .filter((e) => e === incoming || !occupants.includes(e))
+    } else {
+      const index = Math.min(want.index, next.length)
+      next = [...next.slice(0, index), incoming, ...next.slice(index)]
+    }
+    changes.push({ out: current && !fits ? current.name : null, in: fits ? null : incoming.name, target })
+  }
+  return { list: changes.length ? next : list, changes, placed }
+}
+
+/** Reconcile every Block 3 session of the weekly plan (pure). */
+export function reconcileSlotDays(
+  days: WorkoutDay[],
+  tree: SkillTreeState,
+  at = new Date().toISOString(),
+): { days: WorkoutDay[]; changes: SlotChange[]; placed: Exercise[] } {
+  const changes: SlotChange[] = []
+  const placed: Exercise[] = []
+  let touched = false
+  const next = days.map((day) => {
+    if (day.isRest || !(day.sessions ?? []).length) return day
+    let dayTouched = false
+    const sessions = day.sessions.map((s) => {
+      const target = targetOfSession(s.name, s.sourceTemplateId)
+      if (!target) return s
+      const r = reconcileSlotList(s.exercises, target, tree, at)
+      if (!r.changes.length) return s
+      changes.push(...r.changes)
+      placed.push(...r.placed)
+      dayTouched = true
+      return { ...s, exercises: r.list }
+    })
+    if (!dayTouched) return day
+    touched = true
+    return { ...day, sessions }
+  })
+  return { days: touched ? next : days, changes, placed }
+}
+
+/** Reconcile the Block 3 library templates (pure). */
+export function reconcileSlotTemplates(
+  templates: WorkoutTemplate[],
+  tree: SkillTreeState,
+  at = new Date().toISOString(),
+): { templates: WorkoutTemplate[]; changed: boolean } {
+  let changed = false
+  const next = templates.map((t) => {
+    const target = TEMPLATE_TARGET[t.id]
+    if (!target) return t
+    const r = reconcileSlotList(t.exercises, target, tree, at)
+    if (!r.changes.length) return t
+    changed = true
+    return { ...t, exercises: r.list, updatedAt: at }
+  })
+  return { templates: changed ? next : templates, changed }
+}
+
+const TARGET_LABELS: Record<ProgramTarget, string> = {
+  pull: 'משיכה 3',
+  push: 'דחיפה ורגליים 3',
+  combo: 'משולב 3',
+}
+
+/** Toast text ("X נכנס במקום Y באימון משיכה 3"); one line per distinct swap. */
+export function describeSlotChanges(changes: SlotChange[]): string | null {
+  const seen = new Set<string>()
+  const lines: string[] = []
+  for (const c of changes) {
+    const key = `${c.target}|${c.out}|${c.in}`
+    if (seen.has(key) || (!c.in && !c.out)) continue
+    seen.add(key)
+    const where = TARGET_LABELS[c.target]
+    lines.push(
+      c.in && c.out
+        ? `${c.in} נכנס במקום ${c.out} (${where})`
+        : c.in
+          ? `${c.in} נכנס ל${where}`
+          : `${c.out} הוסר מ${where}`,
+    )
+  }
+  return lines.length ? `${lines.join(' · ')}.` : null
+}

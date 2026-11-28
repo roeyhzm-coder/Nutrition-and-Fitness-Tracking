@@ -40,7 +40,9 @@ export type ExerciseFigureKind =
 /** Ordered: the first matching rule wins, so specific patterns come first. */
 const RULES: readonly [ExerciseFigureKind, RegExp][] = [
   ['frontLeverRow', /פרונט|front\s*lever/i],
-  ['toesToBar', /toes\s*to\s*bar|\bttb\b|הרמת רגליים|רגליים ישרות/i],
+  ['toesToBar', /toes\s*to\s*bar|\bttb\b|הרמת רגליים|רגליים ישרות|וישרים|windshield/i],
+  // One-arm chin-up progressions and archer pulls are pulls, not hangs.
+  ['pullUp', /\boac\b|one[-\s]*arm\s*chin|מתח מלא ביד אחת|ירידה איטית ביד אחת|archer/i],
   ['oneArmHang', /תלי[יה]|\bhang\b|one[-\s]*arm|יד אחת/i],
   ['inclineCurl', /כפיפת מרפקים|כפיפות מרפקים|curl|ביספס|יד קדמית/i],
   ['skullCrusher', /skull|פשיטת מרפקים בשכיבה|פשיטה בשכיבה/i],
@@ -62,7 +64,7 @@ const RULES: readonly [ExerciseFigureKind, RegExp][] = [
   ['shoulderPress', /לחיצת כתפיים|כתפיים|shoulder|overhead|ohp/i],
   ['squat', /סקוואט|squat|wall\s*sit|וול סיט|רגליים|leg\s*press|ירך/i],
   ['row', /חתיר|\brows?\b/i],
-  ['core', /בטן|crunch|ליבה|hollow|plank|פלאנק|core|abs|אופניים/i],
+  ['core', /בטן|crunch|ליבה|hollow|plank|פלאנק|core|abs|אופניים|l-?sit|dragon\s*flag|human\s*flag|דגל/i],
   ['cardio', /שחי|swim|אינטרוול|interval|ריצ|run|קיק|kick|אופני כושר|cardio/i],
   ['physique', /משקל גוף|היקף|מותן|שומן|body\s*fat|waist|physique|גזרה/i],
 ]

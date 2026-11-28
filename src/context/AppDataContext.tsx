@@ -23,6 +23,8 @@ import {
   PLAN_SEED_KEY,
   PLAN_SEED_VERSION,
   isStaleBulkMacros,
+  isPreviousBulkDefault,
+  DEFAULT_MACRO_BULK,
   isStaleMasterPlanGoal,
   normalizeMacroPresets,
 } from '../data/defaults'
@@ -51,7 +53,6 @@ import {
 } from '../lib/focusTracks'
 import { DEFAULT_FOOD_CATEGORIES, replaceLiveRecipes } from '../data/recipes'
 import {
-  B3_UPDATED_AT,
   BLOCK3_RX_REV,
   DEFAULT_ACTIVE_PROGRAM_ID,
   OFFICIAL_PLAN_VERSION,
@@ -92,7 +93,10 @@ import {
   unionBodyMeasurements,
   type BodyMeasurement,
 } from '../lib/bodyMeasurements'
-import { latestDateKey, readLastAiExportAt } from '../lib/aiCheckin'
+import { AI_CHECKIN_INTERVAL_DAYS, latestDateKey, readLastAiExportAt } from '../lib/aiCheckin'
+
+/** A 56-day AI interval chosen on / after this time is a deliberate user override. */
+const AI_INTERVAL_OVERRIDE_FLOOR = '2026-11-21T00:00:00.000Z'
 import { hydrateServingPresets } from '../lib/servingPresets'
 import {
   blockExerciseKey,
@@ -179,7 +183,7 @@ import {
   SKILL_TREE_STORAGE_KEY,
   type SkillTreeState,
 } from '../lib/skillTree'
-import { reconcileFocusSlotDays, reconcileFocusSlotTemplates } from '../lib/skillFocusSlot'
+import { reconcileSlotDays, reconcileSlotTemplates } from '../lib/skillSlots'
 import {
   BODY_LOG_STORAGE_KEY,
   bodyLogHistory as deriveBodyLogHistory,
@@ -226,6 +230,8 @@ type AppDataContextValue = {
   morningRoutine: MorningRoutineState
   /** Mark a day done with routine A/B, or clear it with `null`. */
   setMorningCompletion: (date: string, routine: MorningRoutineId | null) => void
+  /** Evening forearms reminder: mark / unmark a date (synced with the morning payload). */
+  setEveningForearmsDone: (date: string, done: boolean) => void
   setMorningWeekCount: (
     weekStart: Date,
     count: number,
@@ -820,33 +826,79 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     [activeProgram, setWorkoutPrograms],
   )
 
-  // Pull focus slot (1 in, 1 out): whenever the focused pull track changes —
-  // from any screen, a seed migration or another device — its exercise takes
-  // the queued track's place in the active plan + pull templates. Idempotent.
+  // One-time macro migration: the previous bulk default (2650 / 160P / 330C /
+  // 70F) becomes the new default (2800 / 160 / 380 / 70). Exact-match only, so a
+  // custom target is never touched; idempotent on every device / remote pull.
+  useEffect(() => {
+    if (!isPreviousBulkDefault(macroPresets.bulk)) return
+    setMacroPresets((prev) =>
+      isPreviousBulkDefault(prev.bulk) ? { ...prev, bulk: { ...DEFAULT_MACRO_BULK } } : prev,
+    )
+  }, [macroPresets.bulk, setMacroPresets])
+
+  // AI check-in cycle: a stale 56-day interval (not chosen by the user in the
+  // last week) is reset to the 28-day default, so the dashboard badge and the
+  // AI export agree. Stamped, so the cycle's last-write-wins sync carries it.
+  useEffect(() => {
+    if (profile.aiCheckinIntervalDays !== 56) return
+    if ((profile.aiCheckinUpdatedAt ?? '') >= AI_INTERVAL_OVERRIDE_FLOOR) return
+    setProfileRaw((raw) => {
+      const current = normalizeProfile(raw)
+      if (current.aiCheckinIntervalDays !== 56) return raw
+      return normalizeProfile({
+        ...current,
+        aiCheckinIntervalDays: AI_CHECKIN_INTERVAL_DAYS,
+        aiCheckinUpdatedAt: new Date().toISOString(),
+      })
+    })
+  }, [profile.aiCheckinIntervalDays, profile.aiCheckinUpdatedAt, setProfileRaw])
+
+  // Skill slots (strict 1 in, 1 out): the active stage of every focused track
+  // sits in its designated Block 3 slot with its exact target; a slot without
+  // a focused owner holds its Block 3 default again. Runs for any change of the
+  // tree or plan (stage advance, undo, focus toggle, migration, other device);
+  // idempotent. The placed exercise's values are written as this block's saved
+  // default too, so an older saved row can never overlay the stage target.
   useEffect(() => {
     if (!activeProgram) return
-    if (reconcileFocusSlotDays(activeProgram.days, skillTree).changes.length) {
+    const at = new Date().toISOString()
+    const days = reconcileSlotDays(activeProgram.days, skillTree, at)
+    if (days.changes.length) {
       const programId = activeProgram.id
+      const rows = days.placed
+        .filter((ex) => ex.defaultSets?.length)
+        .map((ex) =>
+          storedDefaultsFromValues(ex.name, { ...defaultsFromExercise(ex), metric: resolveExerciseMetric(ex) }, at, programId),
+        )
+      if (rows.length) {
+        rememberExerciseDefaults(Object.fromEntries(rows.map((row) => [row.exerciseKey, row])))
+        void pushExerciseDefaults(rows).then((res) => {
+          if (!res.ok) console.warn('[AppData] skill slot defaults kept locally only', res.error)
+        })
+      }
       setWorkoutPrograms((prev) =>
-        updateActiveProgramDays(prev, programId, (days) => reconcileFocusSlotDays(days, skillTree).days),
+        updateActiveProgramDays(prev, programId, (current) => reconcileSlotDays(current, skillTree, at).days),
       )
     }
-    if (reconcileFocusSlotTemplates(workoutTemplates, skillTree).changed) {
-      setWorkoutTemplates((prev) => reconcileFocusSlotTemplates(prev, skillTree).templates)
+    if (reconcileSlotTemplates(workoutTemplates, skillTree, at).changed) {
+      setWorkoutTemplates((prev) => reconcileSlotTemplates(prev, skillTree, at).templates)
     }
-  }, [activeProgram, skillTree, workoutTemplates, setWorkoutPrograms, setWorkoutTemplates])
+  }, [activeProgram, skillTree, workoutTemplates, rememberExerciseDefaults, setWorkoutPrograms, setWorkoutTemplates])
 
-  // Block 3 prescription rev: saved defaults rows (global + this block's own)
-  // written before the rebuild would overlay the old Block 2 numbers (e.g.
-  // 2×15 explosive push-ups) back onto Pull 3 / Push 3. Re-stamp them with the
-  // official values once; rows saved after the rebuild are the user's and win.
+  // Block 3 prescription revs: saved defaults rows (global + this block's own)
+  // written before an exercise's official stamp (rev 1 / rev 2) would overlay
+  // older numbers (e.g. 2×15 explosive push-ups) back onto the plan. Re-stamp
+  // them once with the official values; rows saved after the stamp are the
+  // user's and win.
   useEffect(() => {
     const program = workoutPrograms.find((p) => p.id === DEFAULT_ACTIVE_PROGRAM_ID)
     if (!program || (program.rxRev ?? 0) < BLOCK3_RX_REV) return
     const at = new Date().toISOString()
     const rows = block3PrescribedExercises().flatMap((ex) => {
+      const stamp = ex.defaultsUpdatedAt
+      if (!stamp) return []
       const own = [exerciseDefaults[exerciseDefaultsKey(ex.name)], exerciseDefaults[blockExerciseKey(program.id, ex.name)]]
-      if (!own.some((row) => row && !row.notesOnly && row.updatedAt < B3_UPDATED_AT)) return []
+      if (!own.some((row) => row && !row.notesOnly && row.updatedAt < stamp)) return []
       const values = { ...defaultsFromExercise(ex), metric: resolveExerciseMetric(ex) }
       return [storedDefaultsFromValues(ex.name, values, at), storedDefaultsFromValues(ex.name, values, at, program.id)]
     })
@@ -1326,6 +1378,14 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
             : { done: false, updatedAt },
         },
       }))
+    },
+    [updateMorning],
+  )
+
+  const setEveningForearmsDone = useCallback(
+    (date: string, done: boolean) => {
+      const updatedAt = new Date().toISOString()
+      updateMorning((prev) => ({ ...prev, evening: { ...prev.evening, [date]: { done, updatedAt } } }))
     },
     [updateMorning],
   )
@@ -2718,6 +2778,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       setWeekNote,
       morningRoutine,
       setMorningCompletion,
+      setEveningForearmsDone,
       setMorningWeekCount,
       setMorningWeekNote,
       updateMorningRoutine,
@@ -2836,6 +2897,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       setWeekNote,
       morningRoutine,
       setMorningCompletion,
+      setEveningForearmsDone,
       setMorningWeekCount,
       setMorningWeekNote,
       updateMorningRoutine,

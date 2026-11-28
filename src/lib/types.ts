@@ -459,6 +459,11 @@ export type Exercise = {
   /** Demo video / external link */
   mediaUrl?: string
   imageUrl?: string
+  /**
+   * Skill Tree stage (node id) occupying this exercise's 1-in/1-out slot —
+   * set by the slot reconciler (lib/skillSlots), unset for plan exercises.
+   */
+  skillStageId?: string
 }
 
 /** A full workout block slotted into a day (from library or custom). */

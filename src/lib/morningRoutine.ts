@@ -74,6 +74,9 @@ export type MorningAiReview = {
   updatedAt: string
 }
 
+/** Evening forearms reminder check for one date (`done: false` = tombstone). */
+export type EveningCheck = { done: boolean; updatedAt: string }
+
 export type MorningRoutineState = {
   /** Day 1 of the morning routine (relative week numbering). */
   startDate: string
@@ -82,6 +85,11 @@ export type MorningRoutineState = {
   completions: Record<string, MorningCompletion>
   weekNotes: ConsistencyWeekNotes
   aiReview: MorningAiReview
+  /**
+   * Evening forearms (Gripper / FlexBar) "done today" checks — kept apart
+   * from `completions`, so they never affect the morning 6/7 consistency.
+   */
+  evening: Record<string, EveningCheck>
 }
 
 export const MORNING_WEEKLY_TARGET = 6
@@ -223,6 +231,7 @@ export function createDefaultMorningState(today = localDateKey()): MorningRoutin
       lastReviewAt: null,
       updatedAt: EPOCH,
     },
+    evening: {},
   }
 }
 
@@ -310,6 +319,16 @@ function parseCompletions(raw: unknown): Record<string, MorningCompletion> {
   return out
 }
 
+function parseEvening(raw: unknown): Record<string, EveningCheck> {
+  const out: Record<string, EveningCheck> = {}
+  if (!isRecord(raw)) return out
+  for (const [date, value] of Object.entries(raw)) {
+    if (!DATE_KEY_RE.test(date) || !isRecord(value)) continue
+    out[date] = { done: value.done === true, updatedAt: stamp(value.updatedAt) }
+  }
+  return out
+}
+
 function normalizeInterval(value: unknown): number {
   const n = Math.round(Number(value))
   return Number.isFinite(n) && n >= 1 ? Math.min(365, n) : MORNING_AI_INTERVAL_DAYS
@@ -334,6 +353,7 @@ export function normalizeMorningState(raw: unknown): MorningRoutineState {
       lastReviewAt: dateKeyOrNull(review.lastReviewAt),
       updatedAt: stamp(review.updatedAt),
     },
+    evening: parseEvening(raw.evening),
   }
 }
 
@@ -346,6 +366,11 @@ export function mergeMorningState(
   for (const [date, entry] of Object.entries(remote.completions)) {
     const mine = completions[date]
     if (!mine || entry.updatedAt > mine.updatedAt) completions[date] = entry
+  }
+  const evening = { ...local.evening }
+  for (const [date, entry] of Object.entries(remote.evening)) {
+    const mine = evening[date]
+    if (!mine || entry.updatedAt > mine.updatedAt) evening[date] = entry
   }
 
   let startDate = local.startDate
@@ -371,6 +396,7 @@ export function mergeMorningState(
     completions,
     weekNotes: mergeWeekNotes(local.weekNotes, remote.weekNotes),
     aiReview: remote.aiReview.updatedAt > local.aiReview.updatedAt ? remote.aiReview : local.aiReview,
+    evening,
   }
 }
 

@@ -37,6 +37,12 @@ function template(
  * defaults older than this never override the official Block 3 numbers.
  */
 export const B3_UPDATED_AT = '2026-11-25T00:00:00.000Z'
+/**
+ * Rev 2 (2026-11-28): new Pull 3 lineup, Combined 3 without the duplicate
+ * weighted chin-up, Push 3 explosive / RDL cues. Exercises whose numbers
+ * changed carry this stamp, so older saved defaults are re-stamped once.
+ */
+export const B3_REV2_AT = '2026-11-28T00:00:00.000Z'
 
 type B3Set = [weightKg: number | null, reps: number]
 
@@ -47,6 +53,7 @@ type B3Set = [weightKg: number | null, reps: number]
 function b3(
   ex: Omit<SeedExercise, 'defaultSets' | 'defaultsUpdatedAt'>,
   perSet?: B3Set[],
+  stamp: string = B3_UPDATED_AT,
 ): SeedExercise {
   if (!perSet?.length) return ex
   const [firstWeight, firstReps] = perSet[0]
@@ -55,7 +62,7 @@ function b3(
     defaultWeightKg: firstWeight,
     defaultReps: firstReps,
     defaultSets: perSet.map(([weightKg, reps], i) => ({ setNumber: i + 1, weightKg, reps })),
-    defaultsUpdatedAt: B3_UPDATED_AT,
+    defaultsUpdatedAt: stamp,
   }
 }
 
@@ -80,46 +87,48 @@ const BLOCK_3_TEMPLATES: WorkoutTemplate[] = [
   template('tpl-b3-pull', 'משיכה 3', [
     b3(
       {
-        name: 'מתח כבד בפרונציה (פירמידה הפוכה)',
+        name: 'מתח באחיזה ניטרלית או רחבה כבד (פירמידה הפוכה)',
         sets: 3,
-        reps: 'סט 1: 3 (27.5 ק"ג), סט 2: 5 (22.5 ק"ג), סט 3: 7 (17.5 ק"ג)',
+        reps: 'סט 1: 2 (22.5 ק"ג), סט 2: 4 (17.5 ק"ג), סט 3: 6 (12.5 ק"ג)',
         rest: '3-4 דקות',
-        weight: '27.5 / 22.5 / 17.5 ק"ג',
+        weight: '22.5 / 17.5 / 12.5 ק"ג',
         metric: 'reps',
-        notes: 'פירמידה הפוכה: הסט הכבד ראשון (27.5×3), אחריו 22.5×5 ו-17.5×7. טווח תנועה מלא.',
+        notes: 'עצירה של שנייה אחת למעלה בכל חזרה. פירמידה הפוכה: 22.5×2, 17.5×4, 12.5×6. אחיזה ניטרלית או רחבה.',
       },
       [
-        [27.5, 3],
-        [22.5, 5],
-        [17.5, 7],
+        [22.5, 2],
+        [17.5, 4],
+        [12.5, 6],
       ],
+      B3_REV2_AT,
     ),
     b3(
       {
-        // Pull focus slot (One-Arm Chin-Up track). The pull/dip station can't fit
-        // Tuck Front Lever Rows; the slot follows the focused pull track.
-        name: 'Archer Pull-ups / Uneven Chin-ups (מתח קשת)',
+        // Pull Skill Slot (1 in, 1 out): the focused pull track's stage takes
+        // this place (lib/skillSlots); out of focus it is back to Archer.
+        name: 'מתח קשת (Archer Pull-ups)',
         sets: 3,
         reps: '4-6 לכל צד',
         rest: '2-3 דקות',
         weight: BW,
         metric: 'reps',
-        notes:
-          'מסלול One-Arm Chin-Up: היד העובדת מושכת, היד השנייה רק מייצבת. מחליף את Tuck FL Rows (לא אפשרי בעמדת המתח הביתית). כשסוגרים 3×6 לכל צד — מעבר ל-OAC Negatives.',
+        notes: 'סלוט סקיל משיכה: היד העובדת מושכת, היד השנייה רק מייצבת. כשמסלול משיכה בפוקוס — השלב שלו נכנס כאן במקום.',
       },
       repeatSet(3, null, 4),
+      B3_REV2_AT,
     ),
     b3(
       {
-        name: 'מתח חזה מתפרץ בפרונציה (Chest To Bar)',
-        sets: 2,
-        reps: '4-5',
+        name: 'מתח ב-L-Sit (L-Sit Pull-ups)',
+        sets: 3,
+        reps: '5-6',
         rest: '2-3 דקות',
-        weight: 'משקל גוף (מקסימום מהירות וגובה)',
+        weight: BW,
         metric: 'reps',
-        notes: 'עלייה מתפרצת עד נגיעת חזה בבר בכל חזרה — מקסימום מהירות וגובה.',
+        notes: 'רגליים ישרות ב-90 מעלות לאורך כל החזרה, בלי נדנוד.',
       },
-      repeatSet(2, null, 4),
+      repeatSet(3, null, 5),
+      B3_REV2_AT,
     ),
     b3(
       {
@@ -135,27 +144,29 @@ const BLOCK_3_TEMPLATES: WorkoutTemplate[] = [
     ),
     b3(
       {
-        name: 'כפיפת מרפקים בישיבה בשיפוע + החזקה סטטית ב-90 מעלות',
-        sets: 2,
-        reps: '6-8 + 10 שנ׳ החזקה',
+        name: 'כפיפות פטיש / Zottman Curls עם משקולות יד',
+        sets: 3,
+        reps: '8-10',
         rest: '1-2 דקות',
-        weight: '16-18 ק"ג',
+        weight: '12 ק"ג',
         metric: 'reps',
-        notes: 'בסוף כל סט — החזקה סטטית של 10 שניות ב-90 מעלות.',
+        notes: 'עלייה באחיזת פטיש, סיבוב למעלה וירידה איטית באחיזה הפוכה (Zottman).',
       },
-      repeatSet(2, 16, 6),
+      repeatSet(3, 12, 8),
+      B3_REV2_AT,
     ),
     b3(
       {
-        name: 'הרמת רגליים ישרות למוט (Toes To Bar) עם עצירה 2 שנ׳ למעלה',
+        name: 'וישרים על המוט (Hanging Windshield Wipers)',
         sets: 3,
         reps: '6-8',
         rest: '1-2 דקות',
         weight: BW,
         metric: 'reps',
-        notes: 'עצירה של 2 שניות כשהרגליים נוגעות במוט, ירידה מבוקרת ללא תנופה.',
+        notes: 'רגליים ישרות או ברכיים כפופות בשליטה.',
       },
       repeatSet(3, null, 6),
+      B3_REV2_AT,
     ),
   ]),
   template('tpl-b3-push', 'דחיפה ורגליים 3', [
@@ -188,12 +199,14 @@ const BLOCK_3_TEMPLATES: WorkoutTemplate[] = [
     ),
     b3(
       {
+        // Push Skill Slot (1 in, 1 out): the focused push track's stage takes this place.
         name: 'לחיצת כתפיים Pike ברגליים מוגבהות (Elevated Pike Push-ups)',
         sets: 3,
         reps: '5-8',
         rest: '2 דקות',
         weight: BW,
         metric: 'reps',
+        notes: 'סלוט סקיל דחיפה: כשמסלול דחיפה בפוקוס — השלב שלו נכנס כאן במקום.',
       },
       repeatSet(3, null, 5),
     ),
@@ -213,23 +226,26 @@ const BLOCK_3_TEMPLATES: WorkoutTemplate[] = [
         name: 'שכיבות סמיכה מתפרצות בשיפוע שלילי (ניתוק מלא)',
         sets: 2,
         reps: '6-8',
-        rest: '1-2 דקות',
+        rest: '2 דקות',
         weight: BW,
         metric: 'reps',
-        notes: 'חזרות כוח מתפרצות (לא נפח): רגליים מוגבהות, ניתוק מלא של הידיים בכל חזרה, מנוחה מלאה בין סטים.',
+        notes: 'ניתוק מקסימלי וגובה, לא סיבולת. רגליים מוגבהות, מנוחה מלאה בין סטים.',
       },
       repeatSet(2, null, 6),
+      B3_REV2_AT,
     ),
     b3(
       {
         name: 'דדליפט רומני ברגל אחת עם משקולת (Single-Leg RDL)',
         sets: 2,
-        reps: '6-8 לכל רגל',
+        reps: '6-8 לכל רגל (2-3 סטים)',
         rest: '1-2 דקות',
-        weight: '12-16 ק"ג',
+        weight: '12 ק"ג',
         metric: 'reps',
+        notes: 'רשום משקל כולל לסט בעקביות.',
       },
       repeatSet(2, 12, 6),
+      B3_REV2_AT,
     ),
     LATERAL_RAISES,
   ]),
@@ -248,14 +264,17 @@ const BLOCK_3_TEMPLATES: WorkoutTemplate[] = [
     ),
     b3(
       {
-        name: 'מתח בסופינציה עם משקל',
+        // Weighted chin-ups belong to the One-Arm Chin-Up track (Pull Skill Slot) only.
+        name: 'מתח חזה מתפרץ בפרונציה (Chest To Bar)',
         sets: 3,
-        reps: '4-6',
-        rest: '3 דקות',
-        weight: '22.5-25 ק"ג',
+        reps: '4-5',
+        rest: '2-3 דקות',
+        weight: '7.5 ק"ג',
         metric: 'reps',
+        notes: 'עלייה מתפרצת עד נגיעת חזה בבר בכל חזרה — מקסימום מהירות וגובה.',
       },
-      repeatSet(3, 22.5, 4),
+      repeatSet(3, 7.5, 4),
+      B3_REV2_AT,
     ),
     b3(
       {
@@ -909,7 +928,7 @@ export function backfillProgramMedia(
  * (`rxRev`), so it runs once per account — the synced program carries the
  * marker to every other device. Logged workouts are never touched.
  */
-export const BLOCK3_RX_REV = 1
+export const BLOCK3_RX_REV = 2
 
 const BLOCK3_SEED_IDS = { pull: 'tpl-b3-pull', push: 'tpl-b3-push', combo: 'tpl-b3-combo' } as const
 
@@ -950,10 +969,10 @@ function seedSessionKeepingIds(templateId: string, previous: Exercise[]): DaySes
 
 /**
  * Official Block 3 week: Sun Pull 3 · Mon Push 3 · Tue Pull 3 · Wed Push 3 ·
- * Thu rest · Fri Combined 3 · Sat rest. Pull 3 / Push 3 get the Block 3
- * prescription; the Combined 3 session the user already has is kept (no
- * injected skill copies). Library templates tpl-b3-pull / tpl-b3-push are
- * refreshed too. Idempotent per `rxRev`.
+ * Thu rest · Fri Combined 3 · Sat rest. All three workouts get the Block 3
+ * seed prescription (exercise ids reused by name, so history links survive);
+ * the skill-slot reconciler then puts the focused stages back in their slots.
+ * Library templates tpl-b3-* are refreshed too. Idempotent per `rxRev`.
  */
 export function applyBlock3Prescription(state: WorkoutPlanState): WorkoutPlanState & { changed: boolean } {
   const program = state.programs.find((p) => p.id === DEFAULT_ACTIVE_PROGRAM_ID)
@@ -963,17 +982,11 @@ export function applyBlock3Prescription(state: WorkoutPlanState): WorkoutPlanSta
   const all = program.days.flatMap((d) => [...(d.sessions ?? []).flatMap((s) => s.exercises), ...(d.exercises ?? [])])
   const previousOf = (kind: Exclude<DayKind, 'rest'>) =>
     sessions.filter((s) => sessionKind(s.name) === kind).flatMap((s) => s.exercises)
-  const existingCombo = sessions.find(
-    (s) => s.sourceTemplateId === BLOCK3_SEED_IDS.combo || sessionKind(s.name) === 'combo',
+  // Rev 2: Combined 3 is rebuilt from the seed too (no duplicate weighted chin-up).
+  const combo: DaySession = seedSessionKeepingIds(
+    BLOCK3_SEED_IDS.combo,
+    previousOf('combo').length ? previousOf('combo') : all,
   )
-  const combo: DaySession = existingCombo
-    ? {
-        ...existingCombo,
-        id: uid(),
-        // Drop runtime skill-tree copies that an older bundle may have persisted.
-        exercises: existingCombo.exercises.filter((ex) => !ex.id.startsWith('skill-')),
-      }
-    : seedSessionKeepingIds(BLOCK3_SEED_IDS.combo, all)
 
   const days: WorkoutDay[] = OFFICIAL_WEEK.map((kind, i) => {
     const dayNumber = i + 1
@@ -997,16 +1010,20 @@ export function applyBlock3Prescription(state: WorkoutPlanState): WorkoutPlanSta
     p.id === program.id ? { ...p, days, rxRev: BLOCK3_RX_REV, updatedAt: now } : p,
   )
   const templates = state.templates.map((t) => {
-    if (t.id !== BLOCK3_SEED_IDS.pull && t.id !== BLOCK3_SEED_IDS.push) return t
+    if (t.id !== BLOCK3_SEED_IDS.pull && t.id !== BLOCK3_SEED_IDS.push && t.id !== BLOCK3_SEED_IDS.combo) return t
     const seed = SEED_WORKOUT_TEMPLATES.find((s) => s.id === t.id)
     return seed ? { ...structuredClone(seed), name: seed.name, updatedAt: now } : t
   })
   return { ...state, programs, templates, changed: true }
 }
 
-/** Official Pull 3 / Push 3 exercises (seed values, used to re-stamp stale saved defaults). */
+/** Official Block 3 exercises (seed values, used to re-stamp stale saved defaults). */
 export function block3PrescribedExercises(): Exercise[] {
-  return SEED_WORKOUT_TEMPLATES.filter((t) => t.id === BLOCK3_SEED_IDS.pull || t.id === BLOCK3_SEED_IDS.push).flatMap(
-    (t) => t.exercises,
-  )
+  const ids = new Set<string>(Object.values(BLOCK3_SEED_IDS))
+  return SEED_WORKOUT_TEMPLATES.filter((t) => ids.has(t.id)).flatMap((t) => t.exercises)
+}
+
+/** Seed lineup of a Block 3 workout (pull / push / combo). */
+export function block3SeedExercises(kind: 'pull' | 'push' | 'combo'): Exercise[] {
+  return SEED_WORKOUT_TEMPLATES.find((t) => t.id === BLOCK3_SEED_IDS[kind])?.exercises ?? []
 }

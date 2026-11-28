@@ -89,6 +89,43 @@ function slotKey(sessionName: string, exerciseName: string) {
   return `${normalizeName(sessionName)}::${normalizeName(exerciseName)}`
 }
 
+/**
+ * Renamed / re-described variants of one exercise across Blocks 2-3 (and the
+ * same exercise in two workouts) collapse to one identity, so the Block
+ * Strength Delta never lists an exercise twice.
+ */
+const STRENGTH_ALIASES: readonly [string, RegExp][] = [
+  ['ttb', /toes\s*to\s*bar|\bttb\b|הרמת רגליים ישרות למוט/i],
+  ['archer-pull', /archer\s*pull|uneven\s*chin|^מתח קשת(?!\s*בסופינציה)/i],
+  ['archer-chin', /archer\s*chin|מתח קשת בסופינציה/i],
+  ['ctb', /chest\s*to\s*bar|מתח חזה/i],
+  ['weighted-chin', /מתח בסופינציה עם משקל|weighted\s*chin/i],
+  ['oa-hang', /תלייה אקטיבית בשכמות ביד אחת|תלייה ביד אחת|one[-\s]*arm\s*(active\s*)?hang/i],
+  ['incline-curl', /כפיפת מרפקים בישיבה בשיפוע|incline\s*curl/i],
+  ['hammer-curl', /כפיפות פטיש|zottman|hammer\s*curl/i],
+  ['high-pull', /מתח מתפרץ גבוה|high\s*pull/i],
+  ['explosive-decline', /שכיבות סמיכה מתפרצות/i],
+  ['elevated-pike', /elevated\s*pike|pike ברגליים מוגבהות/i],
+  ['pseudo-planche', /pseudo\s*planche|פסאודו/i],
+  ['bulgarian', /סקוואט בולגרי|bulgarian/i],
+  ['sl-rdl', /single[-\s]*leg\s*rdl|דדליפט רומני ברגל אחת/i],
+  ['lateral-raise', /הרחקות לצדדים|lateral\s*raise/i],
+  ['skull-crusher', /skull\s*crusher|פשיטת מרפקים בשכיבה/i],
+  ['windshield-wipers', /windshield\s*wipers|וישרים/i],
+  ['l-sit-pull', /l-?sit\s*pull|מתח ב-?L-?Sit/i],
+]
+
+/** Canonical identity of an exercise for strength tracking (alias group, else the cleaned name). */
+export function strengthKey(name: string): string {
+  const text = name.normalize('NFKC').trim()
+  for (const [id, re] of STRENGTH_ALIASES) if (re.test(text)) return `alias:${id}`
+  return text
+    .toLocaleLowerCase('he')
+    .replace(/["'״׳()\-–]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
 export function collectProgramExerciseSlots(
   days: WorkoutDay[] | null | undefined,
 ): ProgramExerciseSlot[] {
@@ -182,82 +219,40 @@ function recordBest(
   else prev.last = best
 }
 
-function accFromLogs(blockLogs: WorkoutLog[]) {
-  const bySlot = new Map<string, StrengthAcc>()
-  const byName = new Map<string, StrengthAcc>()
+/** Best set per session, first → last, keyed by canonical exercise identity. */
+function accFromLogs(blockLogs: WorkoutLog[]): Map<string, StrengthAcc> {
+  const byKey = new Map<string, StrengthAcc>()
   for (const log of blockLogs) {
-    const sessionName = log.workoutName.trim()
     for (const ex of log.exercises) {
       const best = pickBestSet(ex.sets)
       if (!best) continue
       const name = ex.name.trim()
       if (!name) continue
-      recordBest(bySlot, slotKey(sessionName, name), best)
-      recordBest(byName, normalizeName(name), best)
+      recordBest(byKey, strengthKey(name), best)
     }
   }
-  return { bySlot, byName }
+  return byKey
 }
 
-function accFromSetLogs(
-  setLogs: SetLog[] | undefined,
-  days: WorkoutDay[] | null | undefined,
-) {
-  const bySlot = new Map<string, StrengthAcc>()
-  const byName = new Map<string, StrengthAcc>()
-  if (!setLogs?.length) return { bySlot, byName }
-
-  const dayById = new Map((days ?? []).map((day) => [day.id, day]))
-  const grouped = new Map<string, LoggedSet[]>()
-  const meta = new Map<string, { sessionName: string; exerciseName: string; loggedAt: string }>()
-
+/** Quick-logged sets (no workout log), grouped per day + exercise. */
+function accFromSetLogs(setLogs: SetLog[] | undefined): Map<string, StrengthAcc> {
+  const byKey = new Map<string, StrengthAcc>()
+  if (!setLogs?.length) return byKey
+  const grouped = new Map<string, { key: string; sets: LoggedSet[] }>()
   for (const log of [...setLogs].sort((a, b) => a.loggedAt.localeCompare(b.loggedAt))) {
     const exerciseName = log.exerciseName.trim()
     if (!exerciseName) continue
-    const day = dayById.get(log.dayId)
-    const session =
-      day?.sessions?.find((s) =>
-        s.exercises.some((ex) => normalizeName(ex.name) === normalizeName(exerciseName)),
-      ) ?? day?.sessions?.[0]
-    const sessionName = session?.name?.trim() || day?.focus?.trim() || ''
-    const groupKey = `${log.loggedAt.slice(0, 10)}::${slotKey(sessionName, exerciseName)}`
-    const sets = grouped.get(groupKey) ?? []
-    sets.push({
-      weightKg: log.weightKg,
-      reps: log.reps,
-      done: true,
-      rpe: log.rpe,
-    })
-    grouped.set(groupKey, sets)
-    meta.set(groupKey, { sessionName, exerciseName, loggedAt: log.loggedAt })
+    const key = strengthKey(exerciseName)
+    const groupKey = `${log.loggedAt.slice(0, 10)}::${key}`
+    const group = grouped.get(groupKey) ?? { key, sets: [] }
+    group.sets.push({ weightKg: log.weightKg, reps: log.reps, done: true, rpe: log.rpe })
+    grouped.set(groupKey, group)
   }
-
-  const ordered = [...grouped.entries()].sort((a, b) =>
-    (meta.get(a[0])?.loggedAt ?? '').localeCompare(meta.get(b[0])?.loggedAt ?? ''),
-  )
-  for (const [groupKey, sets] of ordered) {
-    const info = meta.get(groupKey)
-    const best = pickBestSet(sets)
-    if (!info || !best) continue
-    if (info.sessionName) {
-      recordBest(bySlot, slotKey(info.sessionName, info.exerciseName), best)
-    }
-    recordBest(byName, normalizeName(info.exerciseName), best)
+  for (const group of grouped.values()) {
+    const best = pickBestSet(group.sets)
+    if (best) recordBest(byKey, group.key, best)
   }
-  return { bySlot, byName }
-}
-
-function pickAcc(
-  slot: ProgramExerciseSlot,
-  primary: ReturnType<typeof accFromLogs>,
-  fallback: ReturnType<typeof accFromSetLogs>,
-): StrengthAcc | undefined {
-  const keys = [slot.key, slotKey(slot.focus, slot.exerciseName)]
-  for (const key of keys) {
-    const hit = primary.bySlot.get(key) ?? fallback.bySlot.get(key)
-    if (hit) return hit
-  }
-  return undefined
+  return byKey
 }
 
 function rowFromAcc(
@@ -354,48 +349,48 @@ function mergeProgramAndLogRows(
   setLogs: SetLog[] | undefined,
 ): BlockStrengthRow[] {
   const fromLogs = accFromLogs(blockLogs)
-  const fromSets = accFromSetLogs(setLogs, days)
-  const slots = collectProgramExerciseSlots(days)
-  const used = new Set<string>()
-  const rows: BlockStrengthRow[] = []
-
-  for (const slot of slots) {
-    const acc = pickAcc(slot, fromLogs, fromSets)
-    if (acc) {
-      used.add(slot.key)
-      rows.push(
-        rowFromAcc(slot.exerciseName, slot.label, slot.sessionName, acc, {
-          prescribedWeight: slot.prescribedWeight,
-          prescribedReps: slot.prescribedReps,
-        }),
-      )
+  const fromSets = accFromSetLogs(setLogs)
+  // One row per exercise identity, however many workouts hold it.
+  const groups = new Map<string, { slot: ProgramExerciseSlot; sessions: string[] }>()
+  for (const slot of collectProgramExerciseSlots(days)) {
+    const key = strengthKey(slot.exerciseName)
+    const group = groups.get(key)
+    if (group) {
+      if (!group.sessions.includes(slot.sessionName)) group.sessions.push(slot.sessionName)
     } else {
-      rows.push(unloggedRow(slot))
+      groups.set(key, { slot, sessions: [slot.sessionName] })
     }
   }
+  const rows: BlockStrengthRow[] = []
+  for (const [key, { slot, sessions }] of groups) {
+    const label = `${sessions.filter(Boolean).join(' / ')} · ${slot.exerciseName}`
+    const acc = fromLogs.get(key) ?? fromSets.get(key)
+    rows.push(
+      acc
+        ? rowFromAcc(slot.exerciseName, label, slot.sessionName, acc, {
+            prescribedWeight: slot.prescribedWeight,
+            prescribedReps: slot.prescribedReps,
+          })
+        : unloggedRow({ ...slot, label }),
+    )
+  }
 
-  const extras = new Map<string, { name: string; session: string; acc: StrengthAcc }>()
+  // Logged in this block but no longer in the plan (latest name wins).
+  const extras = new Map<string, { name: string; session: string }>()
   for (const log of blockLogs) {
-    const sessionName = log.workoutName.trim()
     for (const ex of log.exercises) {
       const name = ex.name.trim()
       if (!name) continue
-      const key = slotKey(sessionName, name)
-      if (used.has(key)) continue
-      const acc = fromLogs.bySlot.get(key) ?? fromLogs.byName.get(normalizeName(name))
-      if (!acc) continue
-      extras.set(key, { name, session: sessionName, acc })
+      const key = strengthKey(name)
+      if (groups.has(key) || !fromLogs.has(key)) continue
+      extras.set(key, { name, session: log.workoutName.trim() })
     }
   }
-  for (const extra of extras.values()) {
+  for (const [key, extra] of extras) {
     const label = extra.session ? `${extra.session} · ${extra.name}` : extra.name
-    rows.push(rowFromAcc(extra.name, label, extra.session, extra.acc))
+    rows.push(rowFromAcc(extra.name, label, extra.session, fromLogs.get(key)!))
   }
-
-  if (rows.length) return rows
-  return [...fromLogs.byName.entries()]
-    .map(([name, acc]) => rowFromAcc(name, name, '', acc))
-    .sort((a, b) => a.label.localeCompare(b.label, 'he'))
+  return rows.sort((a, b) => Number(b.hasLogged) - Number(a.hasLogged))
 }
 
 function fmtKg(value: number) {

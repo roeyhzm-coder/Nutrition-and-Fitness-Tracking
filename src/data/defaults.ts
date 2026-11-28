@@ -54,10 +54,28 @@ export function isStaleBulkMacros(
 export const CATALOG_SEED_KEY = 'tn.catalogSeed.v1'
 
 export const DEFAULT_MACRO_BULK: MacroTargets = {
+  calories: 2800,
+  protein: 160,
+  carbs: 380,
+  fats: 70,
+}
+
+/** Previous bulk default — migrated once to DEFAULT_MACRO_BULK (custom edits never match it). */
+export const PREVIOUS_MACRO_BULK: MacroTargets = {
   calories: 2650,
   protein: 160,
   carbs: 330,
   fats: 70,
+}
+
+export function isPreviousBulkDefault(targets: Partial<MacroTargets> | null | undefined): boolean {
+  return (
+    !!targets &&
+    Number(targets.calories) === PREVIOUS_MACRO_BULK.calories &&
+    Number(targets.protein) === PREVIOUS_MACRO_BULK.protein &&
+    Number(targets.carbs) === PREVIOUS_MACRO_BULK.carbs &&
+    Number(targets.fats) === PREVIOUS_MACRO_BULK.fats
+  )
 }
 
 export const DEFAULT_MACRO_CUT: MacroTargets = {

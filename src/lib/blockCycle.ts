@@ -8,7 +8,7 @@
  * the Workouts block card, the dashboard pill and the Skill Tree header.
  */
 
-import { collectProgramExerciseSlots, estimated1Rm, isHoldExercise } from './blockStrength'
+import { collectProgramExerciseSlots, estimated1Rm, isHoldExercise, strengthKey } from './blockStrength'
 import type { BaselineSource, BenchmarkKind, BenchmarkLoad, BenchmarkRow, BlockBaseline, BlockReport } from './blockReport'
 import { baselineForBlock, liveBlockReports } from './blockReport'
 import type { SkillTreeState } from './skillTree'
@@ -100,13 +100,9 @@ export function nextBlockLabel(label: string): string {
 // Benchmark: baseline (first session in the block) vs peak (best in the block)
 // ---------------------------------------------------------------------------
 
+/** Exercise identity: renamed Block 2/3 variants share one row (see strengthKey). */
 function norm(name: string): string {
-  return name
-    .normalize('NFKC')
-    .toLocaleLowerCase('he')
-    .replace(/["'״׳]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
+  return strengthKey(name)
 }
 
 function score(load: BenchmarkLoad, kind: BenchmarkKind): number {

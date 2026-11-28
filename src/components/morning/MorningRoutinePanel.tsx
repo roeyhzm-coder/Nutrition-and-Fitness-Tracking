@@ -14,6 +14,7 @@ import {
 } from '../../lib/morningRoutine'
 import { uid } from '../../lib/types'
 import { AiReviewBadge } from '../ai/AiReviewBadge'
+import { EveningForearmsCard } from './EveningForearmsCard'
 import { MorningConsistencyCard } from './MorningConsistency'
 import { MorningExerciseCard } from './MorningExerciseCard'
 import { MorningExerciseModal, MorningRoutineMetaModal } from './MorningEditModals'
@@ -208,6 +209,8 @@ export function MorningRoutinePanel() {
           </p>
         ) : null}
       </section>
+
+      <EveningForearmsCard />
 
       <MorningConsistencyCard />
 

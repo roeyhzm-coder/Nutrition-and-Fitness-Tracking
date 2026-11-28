@@ -8,15 +8,15 @@ import {
   type ResolvedAntagonist,
 } from '../../lib/antagonistPosing'
 
-/** Effective antagonist setting for an exercise name + its persisted setters. */
-export function useAntagonist(name: string): ResolvedAntagonist & {
+/** Effective antagonist setting (null = not applicable) + its persisted setters. */
+export function useAntagonist(name: string): {
+  resolved: ResolvedAntagonist | null
   setShow: (show: boolean) => void
   setCue: (cue: string) => void
 } {
   const { antagonistPosing, setAntagonistPref } = useAppData()
-  const resolved = resolveAntagonist(antagonistPosing, name)
   return {
-    ...resolved,
+    resolved: resolveAntagonist(antagonistPosing, name),
     setShow: (show) => setAntagonistPref(name, { show_antagonist_posing: show }),
     setCue: (cue) => setAntagonistPref(name, { antagonist_cue: cue }),
   }
@@ -29,8 +29,10 @@ type ToggleProps = { name: string; className?: string }
  * track; ON it is amber. 32px tall hit area, zero layout shift between states.
  */
 export function AntagonistToggle({ name, className = '' }: ToggleProps) {
-  const { show, setShow } = useAntagonist(name)
-  if (!name.trim()) return null
+  const { resolved, setShow } = useAntagonist(name)
+  // Not applicable (legs, core, hangs, lateral raises…): keep the card clean.
+  if (!name.trim() || !resolved) return null
+  const show = resolved.show
   const label = show ? `הסתר ${ANTAGONIST_LABEL}` : `הצג ${ANTAGONIST_LABEL}`
   return (
     <button
@@ -76,8 +78,9 @@ export function AntagonistToggle({ name, className = '' }: ToggleProps) {
 
 /** Accent strip under the title / sets metadata; renders nothing when OFF. */
 export function AntagonistStrip({ name, className = '' }: ToggleProps) {
-  const { show, cue } = useAntagonist(name)
-  if (!show || !name.trim()) return null
+  const { resolved } = useAntagonist(name)
+  if (!resolved?.show || !name.trim()) return null
+  const cue = resolved.cue
   return (
     <p
       dir="rtl"
@@ -105,7 +108,10 @@ export function AntagonistStrip({ name, className = '' }: ToggleProps) {
  */
 export function AntagonistEditorFields({ name }: { name: string }) {
   const trimmed = name.trim()
-  const { cue, recommendedCue, isCustom, setCue } = useAntagonist(trimmed)
+  const { resolved, setCue } = useAntagonist(trimmed)
+  const cue = resolved?.cue ?? ''
+  const recommendedCue = resolved?.recommendedCue ?? ''
+  const isCustom = resolved?.isCustom ?? false
   const [draft, setDraft] = useState(cue)
   const inputId = useId()
 
@@ -121,6 +127,7 @@ export function AntagonistEditorFields({ name }: { name: string }) {
     if (next === cue) return
     setCue(next || recommendedCue)
     if (!next) setDraft(recommendedCue)
+    if (!next && !recommendedCue) setCue('')
   }
 
   return (
@@ -130,7 +137,7 @@ export function AntagonistEditorFields({ name }: { name: string }) {
           <Zap className="size-3.5 text-amber-600" strokeWidth={2} fill="currentColor" aria-hidden />
           הצג פוזינג נגדי בתרגיל זה
         </span>
-        <AntagonistToggle name={trimmed} />
+        {resolved ? <AntagonistToggle name={trimmed} /> : null}
       </div>
       <label htmlFor={inputId} className="sr-only">
         טקסט הפוזינג הנגדי
@@ -149,7 +156,7 @@ export function AntagonistEditorFields({ name }: { name: string }) {
             }
           }}
           dir="rtl"
-          placeholder={recommendedCue}
+          placeholder={recommendedCue || 'לא רלוונטי לתרגיל זה — אפשר להוסיף טקסט משלך'}
           className="field min-w-0 flex-1 text-xs"
         />
         {isCustom ? (
@@ -168,7 +175,7 @@ export function AntagonistEditorFields({ name }: { name: string }) {
         ) : null}
       </div>
       <p className="mt-1 text-[10px] text-amber-800/80">
-        {isCustom ? 'טקסט מותאם אישית' : 'המלצה אוטומטית לפי התרגיל'} · נשמר מיד לכל האימונים
+        {isCustom ? 'טקסט מותאם אישית' : recommendedCue ? 'המלצה אוטומטית לפי התרגיל' : 'אין פוזינג נגדי לתרגיל זה'} · נשמר מיד לכל האימונים
       </p>
     </div>
   )

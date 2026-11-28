@@ -1,10 +1,8 @@
 /**
  * Skill Tree ↔ workout bridge. Strict 1-in / 1-out: the in-focus stage of a
- * track is NEVER prepended or injected into a workout. Its progress is read
- * from the exercise that already lives in the plan (Pull 3 / Push 3 /
- * Combined 3) or in Morning Routine A/B; the plan itself only changes through
- * an explicitly confirmed Smart Slot Swap (lib/skillSlotSwap), which replaces
- * one exercise in place.
+ * track is NEVER prepended or injected into a workout. It occupies its
+ * designated slot in the plan (lib/skillSlots replaces the slot's exercise in
+ * place) or lives in Morning Routine A/B, and its progress is read from there.
  */
 
 import {

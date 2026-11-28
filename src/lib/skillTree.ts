@@ -63,6 +63,7 @@ export type SkillSlotRole =
   | 'primary_strength_slot'
   | 'horizontal_secondary_slot'
   | 'accessory_core_slot'
+  | 'legs_strength_slot'
   | 'mobility_finisher_slot'
 
 /** Which workout a slot lives in (resolved against the active program / morning routine). */
@@ -74,6 +75,10 @@ export type SkillSlotExercise = {
   reps: string
   rest: string
   notes: string
+  /** Prescribed load label, e.g. "32.5 / 27.5 / 22.5 ק\"ג". */
+  weight?: string
+  /** Exact per-set target (hydrates the slotted exercise so the prescribed sets reach 100%). */
+  perSet?: { weightKg: number | null; reps: number }[]
 }
 
 /** "מתכון שיבוץ לאימון": replace `replaces` (aliases, `|`) or append when empty / not found. */
@@ -210,6 +215,7 @@ export const SKILL_SLOT_ROLE_LABELS: Record<SkillSlotRole, string> = {
   primary_strength_slot: 'סלוט כוח ראשי',
   horizontal_secondary_slot: 'סלוט משני / אופקי',
   accessory_core_slot: 'סלוט עזר / ליבה',
+  legs_strength_slot: 'סלוט רגליים',
   mobility_finisher_slot: 'פינישר גמישות (6 דקות בסוף האימון)',
 }
 
@@ -315,6 +321,7 @@ const SLOT_ROLES: readonly SkillSlotRole[] = [
   'primary_strength_slot',
   'horizontal_secondary_slot',
   'accessory_core_slot',
+  'legs_strength_slot',
   'mobility_finisher_slot',
 ]
 const BODY_STATS: readonly SkillBodyStat[] = ['weight', 'waist', 'bodyFat']
@@ -392,12 +399,22 @@ function normalizeSlot(raw: unknown): SkillSlotRecipe {
     exercises: Array.isArray(o.exercises)
       ? o.exercises.slice(0, 6).map((e) => {
           const eo = obj(e)
+          const perSet = Array.isArray(eo.perSet)
+            ? eo.perSet.slice(0, 10).flatMap((p) => {
+                const po = obj(p)
+                const reps = num(po.reps)
+                return reps != null && reps > 0 ? [{ weightKg: num(po.weightKg), reps }] : []
+              })
+            : []
+          const weight = str(eo.weight, 80).trim()
           return {
             name: str(eo.name, 160),
             sets: Math.min(20, Math.max(1, Math.round(num(eo.sets) ?? 3))),
             reps: str(eo.reps, 80),
             rest: str(eo.rest, 40),
             notes: str(eo.notes, 400),
+            ...(weight ? { weight } : {}),
+            ...(perSet.length ? { perSet } : {}),
           }
         }).filter((e) => e.name.trim())
       : [],
@@ -1082,7 +1099,12 @@ export function measureSetCount(measure: SkillMeasure): number {
   return Math.max(1, Math.round(measure.target.sets ?? measure.baseline.sets ?? 1))
 }
 
-/** Comparable score of a value (higher = better) for performance metrics. */
+/**
+ * Comparable score of a value (higher = better) for performance metrics.
+ * Multi-set targets weigh the sets done (2 of 3 sets = 2/3); a single-set
+ * target (n = 1) is never divided, so 1 clean set of 60 s on a 60 s hold
+ * target scores the full target.
+ */
 function valueScore(measure: SkillMeasure, value: SkillValue | null): number | null {
   if (!value || value.amount == null) return null
   if (measure.metricType === 'weight_x_reps') {
@@ -1091,6 +1113,7 @@ function valueScore(measure: SkillMeasure, value: SkillValue | null): number | n
   }
   const n = measureSetCount(measure)
   const cap = measure.target.amount ?? Number.POSITIVE_INFINITY
+  if (n <= 1) return Math.min(value.amount, cap)
   const sets = Math.min(n, Math.max(1, value.sets ?? n))
   return (Math.min(value.amount, cap) * sets) / n
 }
@@ -1180,17 +1203,56 @@ export function measureFeeds(measure: SkillMeasure, sources: SkillDataSources): 
   return feeds.length ? feeds : ['לא בתוכנית הפעילה']
 }
 
+/** "1:00" → 60, "90 שניות" → 90, "3 × 30 שניות" → { seconds 30, sets 3 }, "4 נשימות" → null. */
+export function parseMorningTarget(target: string): { amount: number; sets: number | null } | null {
+  const text = target.trim()
+  const sets = text.match(/^(\d+)\s*[×x*]\s*/i)
+  const rest = sets ? text.slice(sets[0].length) : text
+  const clock = rest.match(/^(\d{1,2}):(\d{2})/)
+  if (clock) return { amount: Number(clock[1]) * 60 + Number(clock[2]), sets: sets ? Number(sets[1]) : null }
+  const secs = rest.match(/(\d+(?:\.\d+)?)\s*(שני|שנ׳|שנ'|sec|s\b)/i)
+  if (secs) return { amount: Number(secs[1]), sets: sets ? Number(sets[1]) : null }
+  const mins = rest.match(/(\d+(?:\.\d+)?)\s*(דק|min)/i)
+  if (mins) return { amount: Number(mins[1]) * 60, sets: sets ? Number(sets[1]) : null }
+  return null
+}
+
+/** Morning routines (A / B) that hold the measure's linked exercise, with its prescribed target. */
+function morningLinks(measure: SkillMeasure, sources: SkillDataSources) {
+  return (['A', 'B'] as const).flatMap((id) => {
+    const ex = sources.morningRoutine.routines[id].exercises.find((e) =>
+      matchesLink(`${e.nameHe} ${e.nameEn}`, measure.linkedExercise),
+    )
+    return ex ? [{ id, target: parseMorningTarget(ex.target) }] : []
+  })
+}
+
 function morningCount(measure: SkillMeasure, sources: SkillDataSources, since: string): number {
-  const routines = new Set(
-    (['A', 'B'] as const).filter((id) =>
-      sources.morningRoutine.routines[id].exercises.some((ex) =>
-        matchesLink(`${ex.nameHe} ${ex.nameEn}`, measure.linkedExercise),
-      ),
-    ),
-  )
+  const routines = new Set(morningLinks(measure, sources).map((l) => l.id))
   return Object.entries(sources.morningRoutine.completions).filter(
     ([date, c]) => date >= since && c.done && c.routine && routines.has(c.routine),
   ).length
+}
+
+/**
+ * Completing a morning routine credits the prescribed hold of the linked
+ * exercise (e.g. Morning B "עמידת ידיים מול קיר 1:00" → one clean 60 s set).
+ */
+function morningCredits(
+  measure: SkillMeasure,
+  sources: SkillDataSources,
+  since: string,
+): { value: SkillValue; date: string }[] {
+  if (measure.metricType !== 'duration_seconds') return []
+  const links = morningLinks(measure, sources)
+  const out: { value: SkillValue; date: string }[] = []
+  for (const [date, c] of Object.entries(sources.morningRoutine.completions)) {
+    if (date < since || !c.done || !c.routine) continue
+    const link = links.find((l) => l.id === c.routine)
+    if (!link?.target) continue
+    out.push({ value: v(link.target.amount, { sets: link.target.sets ?? 1 }), date })
+  }
+  return out
 }
 
 export function evaluateMeasure(
@@ -1263,15 +1325,24 @@ export function evaluateMeasure(
     candidates.push({ value: measure.baseline, score: baseScore, source: 'baseline', date: null })
   }
   let evidenceCount = 0
-  if (measure.sourceType === 'workout_exercise' && measure.linkedExercise.trim()) {
+  const linked =
+    (measure.sourceType === 'workout_exercise' || measure.sourceType === 'morning_routine') &&
+    measure.linkedExercise.trim()
+  if (linked) {
+    // A morning-routine exercise logged inside a workout counts too.
     const sessions = collectSessions(measure.linkedExercise, sources, since)
     evidenceCount = sessions.length
     for (const session of sessions) {
       const best = bestFromSession(measure, session)
       if (best) candidates.push({ ...best, source: 'log', date: session.date })
     }
-  } else if (measure.sourceType === 'morning_routine') {
-    evidenceCount = morningCount(measure, sources, since)
+  }
+  if (measure.sourceType === 'morning_routine') {
+    evidenceCount += morningCount(measure, sources, since)
+    for (const credit of morningCredits(measure, sources, since)) {
+      const score = valueScore(measure, credit.value)
+      if (score != null) candidates.push({ value: credit.value, score, source: 'log', date: credit.date })
+    }
   }
   const manualScore = valueScore(measure, measure.manual?.value ?? null)
   if (measure.manual && manualScore != null) {

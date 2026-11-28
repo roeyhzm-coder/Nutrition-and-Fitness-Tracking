@@ -35,15 +35,19 @@ export const SKILL_SEED_V2_AT = '2026-11-17T10:30:00.000Z'
  * reset to the seed on load — independent of its timestamp, so a stale client
  * can never resurrect an old tier state again. Bump when the seed changes.
  */
-export const SKILL_SEED_REV = 7
+export const SKILL_SEED_REV = 8
 /**
  * Floor timestamp for the current seed revision's migration.
  * Rev 6: the pull/dip station can't fit Front Lever rows → Front Lever queued
  * (equipment note), One-Arm Chin-Up joins focus next to Handstand.
  * Rev 7: content refresh only — Handstand stage 1 reads Morning Routine B
  * (no injected duplicate), Archer slot prescription 3×4-6 per side.
+ * Rev 8: strict one exercise per stage, every stage owns exactly one
+ * designated workout slot (lib/skillSlots) with an exact per-set target;
+ * One-Arm Chin-Up and Handstand progressions rebuilt. Content refresh: every
+ * track keeps its focus and every tier its status.
  */
-export const SKILL_SEED_REV_AT = '2026-11-25T08:00:00.000Z'
+export const SKILL_SEED_REV_AT = '2026-11-28T08:00:00.000Z'
 /** Seed entities older than this revision are fully reset (rev 4: clean Stage 1 baseline). */
 export const SKILL_FULL_RESET_BELOW = 4
 /**
@@ -100,7 +104,12 @@ function val(amount: number | null, extra: { reps?: number; sets?: number } = {}
 
 type SeedMeasure = Pick<SkillMeasure, 'label' | 'linkedExercise' | 'metricType' | 'baseline' | 'target'> & {
   source?: SkillMeasure['sourceType']
+  /** Keep the written baseline instead of the ~50% realistic start. */
+  fixed?: boolean
 }
+
+/** Same measure with its baseline kept exactly as written. */
+const exact = (m: SeedMeasure): SeedMeasure => ({ ...m, fixed: true })
 
 /** Workout measure: sets × reps (or seconds) from the logs. */
 function setsReps(label: string, link: string, sets: number, from: number, to: number): SeedMeasure {
@@ -145,8 +154,27 @@ function gap(label: string, link: string, from: number, to: number): SeedMeasure
   }
 }
 
-function ex(name: string, sets: number, reps: string, rest: string, notes = ''): SkillSlotExercise {
-  return { name, sets, reps, rest, notes }
+function ex(
+  name: string,
+  sets: number,
+  reps: string,
+  rest: string,
+  notes = '',
+  load?: { weight?: string; perSet?: [number | null, number][] },
+): SkillSlotExercise {
+  return {
+    name,
+    sets,
+    reps,
+    rest,
+    notes,
+    ...(load?.weight ? { weight: load.weight } : {}),
+    ...(load?.perSet ? { perSet: load.perSet.map(([weightKg, r]) => ({ weightKg, reps: r })) } : {}),
+  }
+}
+/** `sets` identical sets of `reps` at `kg` (null = bodyweight). */
+function same(sets: number, kg: number | null, reps: number): [number | null, number][] {
+  return Array.from({ length: sets }, (): [number | null, number] => [kg, reps])
 }
 function slot(
   target: SkillSlotTarget,
@@ -162,7 +190,7 @@ function tier(
   order: number,
   tierStatus: SkillTierStatus,
   title: string,
-  input: { prereq?: string; note?: string; measures?: SeedMeasure[]; slots?: SkillSlotRecipe[] } = {},
+  input: { prereq?: string; note?: string; measure?: SeedMeasure; slot?: SkillSlotRecipe } = {},
 ): SkillNode {
   const id = `${branchId}-t${order}`
   return {
@@ -173,19 +201,19 @@ function tier(
     order,
     tierStatus,
     prerequisites: input.prereq ?? '',
-    measures: (input.measures ?? []).map((m, i) => ({
+    measures: (input.measure ? [input.measure] : []).map((m, i) => ({
       id: `${id}-m${i + 1}`,
       label: m.label,
       sourceType: m.source ?? 'workout_exercise',
       linkedExercise: m.linkedExercise,
       metricType: m.metricType,
       bodyStat: null,
-      baseline: startFor(m.metricType, m.target, m.baseline),
+      baseline: m.fixed ? m.baseline : startFor(m.metricType, m.target, m.baseline),
       target: m.target,
       manual: null,
     })),
-    slots: input.slots ?? [],
-    slotsAppliedAt: tierStatus === 'active' && input.slots?.length ? IN_BLOCK_3 : null,
+    slots: input.slot ? [input.slot] : [],
+    slotsAppliedAt: tierStatus === 'active' && input.slot ? IN_BLOCK_3 : null,
     progressions: [],
     updatedAt: EPOCH,
     seedRev: SKILL_SEED_REV,
@@ -216,106 +244,40 @@ function track(
   }
 }
 
-// Exercise-name aliases (`|`) used both for measures and for the swap targets.
-// Each tier's `replaces` also lists the earlier tiers' exercises, so jumping
-// straight to a tier still swaps 1-for-1 instead of appending.
+// Exercise-name aliases (`|`) used both for measures and for slot matching.
+// Every tier has ONE measure and ONE slot recipe (strict 1 exercise per
+// stage); the slot is resolved by lib/skillSlots (target + role = designated
+// workout slot), which swaps the focused stage in 1-for-1 and restores the
+// slot's Block 3 default when the track leaves focus.
 const HIGH_PULL = 'מתח מתפרץ גבוה|High Pull'
-const CTB = 'Chest To Bar|מתח חזה'
-const HEAVY_DIPS = 'מקבילים כבד|מקבילים עם משקל|Weighted Dips'
 const TUCK_ROWS = 'Tuck Front Lever Rows|חתירת פרונט לבר מקופל|Tuck FL Rows'
-const HEAVY_PULL = 'מתח כבד בפרונציה'
-const TTB = 'Toes To Bar|TTB'
-const OA_HANG = 'תלייה אקטיבית בשכמות ביד אחת|תלייה ביד אחת'
 const HEAVY_CHIN = 'מתח בסופינציה עם משקל'
-const INCLINE_CURL = 'כפיפת מרפקים בישיבה בשיפוע'
-const PIKE = 'Pike|פייק'
 const PSEUDO = 'Pseudo Planche|פסאודו'
 const BULGARIAN = 'סקוואט בולגרי|Bulgarian'
-const SL_RDL = 'Single-Leg RDL|דדליפט רומני ברגל אחת'
-const WALL_HS = 'עמידת ידיים מול קיר|Wall Handstand'
-const FINISHER = 'סיומת גמישות לשפגאט'
-const TUCK_FL_HOLD = 'Tuck Front Lever Hold|החזקת פרונט לבר מקופל'
-const HOLLOW = 'Hollow Body|הולו'
+const WIPERS = 'Windshield Wipers|וישרים'
 const CTW_HS = 'עמידת ידיים חזה לקיר|Chest-to-Wall Handstand'
-const BW_DIPS = 'מקבילים משקל גוף|Bodyweight Dips'
+const ELEVATED_PIKE = 'Elevated Pike'
+const FINISHER = 'סיומת גמישות לשפגאט'
 
-const MU3 = 'Strict Bar Muscle-Up נקי (ללא קיפ)'
-const MU4 = 'Muscle-Up Sets (סטים של 5 נקיים)'
-const MU5 = 'Weighted / Slow Muscle-Up'
-const FL3 = 'Advanced Tuck Front Lever Rows'
-const FL4 = 'Straddle / One-Leg Front Lever'
-const FL5 = 'Full Front Lever Hold & Pulls'
-const OA3 = 'Archer Pull-ups / Uneven Chin-ups'
-const OA4 = 'One-Arm Chin-Up Negatives'
-const OA5 = 'Full One-Arm Chin-Up'
-const HS3 = 'Deep Deficit Pike Push-ups'
-const HS3M = 'עמידת ידיים חופשית (Freestanding Handstand)'
-const HS4 = 'Full Chest-to-Wall HSPU'
-const HS5 = 'Freestanding HSPU'
-const PL3 = 'Tuck Planche Hold'
-const PL4 = 'Advanced Tuck Planche & Push-ups'
-const PL5 = 'Straddle / Full Planche'
-const CF2 = 'סופרסט ליבה: Full L-Sit + Windshield Wipers'
-const CF3 = 'Dragon Flag'
-const CF4 = 'Tuck / Straddle Human Flag'
-const CF5 = 'Full Human Flag'
-const PS3 = 'Freestanding Pistol Squat'
-const PS4 = 'Weighted Pistol Squat'
-const PS4B = 'Nordic Hamstring Curl (אקסצנטרי)'
-const PS5 = 'Advanced Shrimp Squat'
-const PS5B = 'Full Nordic Curl (ללא ידיים)'
+const PIKE_NAME = 'לחיצת כתפיים Pike ברגליים מוגבהות (Elevated Pike Push-ups)'
+const PSEUDO_NAME = 'שכיבות סמיכה פסאודו-פלאנש (Pseudo Planche Push-ups)'
+const BULGARIAN_NAME = 'סקוואט בולגרי עם משקולות יד'
+const WIPERS_NAME = 'וישרים על המוט (Hanging Windshield Wipers)'
+const HIGH_PULL_NAME = 'מתח מתפרץ גבוה (High Pull-ups)'
 
 const chain = (...aliases: string[]) => aliases.join('|')
 
 export const FRONT_LEVER_HOLD_NOTE = 'ממתין לציוד מתאים ל-Front Lever'
 
-/**
- * Pull focus slot ("1 נכנס, 1 יוצא"): the one exercise in the pull workout
- * (משיכה) that belongs to whichever pull track is in active focus. When the
- * focus changes, the queued track's exercise there is swapped in place for the
- * focused track's — never appended, never duplicated (see lib/skillFocusSlot).
- * `owns` lists every variant a track may have put in that slot (its tier
- * recipes upgrade it in place, e.g. Tuck → Advanced Tuck FL Rows).
- */
-export type SkillFocusHandoff = {
-  target: 'pull'
-  owns: string
-  exercise: SkillSlotExercise
-}
-const ARCHER_PULL = 'Archer Pull-ups|Uneven Chin-ups|מתח קשת'
-export const SKILL_FOCUS_HANDOFFS: Readonly<Record<string, SkillFocusHandoff>> = {
-  'sk-front-lever': {
-    target: 'pull',
-    owns: chain(TUCK_ROWS, FL3, FL4, FL5),
-    exercise: ex('חתירת פרונט לבר מקופל (Tuck Front Lever Rows)', 3, '6-8', '2-3 דקות', 'כשסוגרים 3x8 עוברים ל-Advanced Tuck.'),
-  },
-  'sk-one-arm': {
-    target: 'pull',
-    owns: ARCHER_PULL,
-    exercise: ex(
-      'Archer Pull-ups / Uneven Chin-ups (מתח קשת)',
-      3,
-      '4-6 לכל צד',
-      '2-3 דקות',
-      'מסלול One-Arm Chin-Up: היד העובדת מושכת, היד השנייה רק מייצבת. מחליף את Tuck FL Rows (לא אפשרי בעמדת המתח הביתית). כשסוגרים 3×6 לכל צד — מעבר ל-OAC Negatives.',
-    ),
-  },
-  'sk-muscle-up': {
-    target: 'pull',
-    owns: HIGH_PULL,
-    exercise: ex('מתח מתפרץ גבוה (High Pull-ups)', 3, '3-4', '2-3 דקות'),
-  },
-}
-
 export function seedSkillBranches(): SkillBranch[] {
   return [
     track('sk-muscle-up', 1, 'muscleUp', 'Muscle-Up & Explosive Bar Mastery', 'משיכה מתפרצת ומאסל-אפ', 'queued_next_block', 'Strict Bar Muscle-Up נקי ללא קיפ'),
-    track('sk-front-lever', 2, 'frontLever', 'Front Lever Mastery', 'פרונט לבר וכוח משיכה אופקי', 'queued_next_block', 'Advanced Tuck Front Lever Rows', FRONT_LEVER_HOLD_NOTE),
-    track('sk-one-arm', 3, 'oneArm', 'One-Arm Chin-Up & Streetlifting Pull', 'מתח יד אחת ומשיכה מקסימלית', 'active_focus', 'Archer Pull-ups / Uneven Chin-ups'),
-    track('sk-handstand', 4, 'handstand', 'Handstand & Freestanding HSPU', 'עמידת ידיים ולחיצה אנכית', 'active_focus', 'Freestanding Handstand 15 שניות'),
+    track('sk-front-lever', 2, 'frontLever', 'Front Lever Mastery', 'פרונט לבר וכוח משיכה אופקי', 'queued_next_block', 'Tuck Front Lever Rows', FRONT_LEVER_HOLD_NOTE),
+    track('sk-one-arm', 3, 'oneArm', 'One-Arm Chin-Up & Streetlifting Pull', 'מתח יד אחת ומשיכה מקסימלית', 'active_focus', 'מתח בסופינציה +35 ק"ג × 2'),
+    track('sk-handstand', 4, 'handstand', 'Handstand & Freestanding HSPU', 'עמידת ידיים ולחיצה אנכית', 'active_focus', 'Elevated Pike Push-ups 3×8'),
     track('sk-planche', 5, 'flame', 'Planche & Heavy Push Mastery', 'פלאנש ודחיפה כבדה', 'queued_next_block', 'Tuck Planche Hold'),
-    track('sk-core-flag', 6, 'flag', 'Human Flag & Elite Core Compression', 'דגל אנושי, V-Sit וליבה', 'queued_next_block', 'Full L-Sit + Windshield Wipers'),
-    track('sk-pistol', 7, 'leg', 'Single-Leg Strength & Pistol Squat', 'שליטה ברגל אחת ופיסטול סקוואט', 'queued_next_block', 'Freestanding Pistol Squat'),
+    track('sk-core-flag', 6, 'flag', 'Human Flag & Elite Core Compression', 'דגל אנושי, V-Sit וליבה', 'queued_next_block', 'Full L-Sit 3×20 שנ׳'),
+    track('sk-pistol', 7, 'leg', 'Single-Leg Strength & Pistol Squat', 'שליטה ברגל אחת ופיסטול סקוואט', 'queued_next_block', 'Box Pistol Squat'),
     track('sk-splits', 8, 'stretch', 'Splits & Mobility Mastery', 'שפגאט קדמי/אמצעי וגמישות קצה', 'queued_next_block', 'בסיס לשפגאט (Couch + PNF + Frog)'),
   ]
 }
@@ -327,6 +289,13 @@ function finisher(stage: string, notes: string): SkillSlotRecipe {
   ])
 }
 
+const pullSlot = (e: SkillSlotExercise) => slot('pull', 'primary_strength_slot', chain(HEAVY_CHIN, 'Archer', TUCK_ROWS), [e])
+const pullCoreSlot = (e: SkillSlotExercise) => slot('pull', 'accessory_core_slot', WIPERS, [e])
+const comboSlot = (e: SkillSlotExercise) => slot('combo', 'explosive_skill_slot', HIGH_PULL, [e])
+const pushSlot = (e: SkillSlotExercise) => slot('push', 'primary_strength_slot', ELEVATED_PIKE, [e])
+const pushHorizontalSlot = (e: SkillSlotExercise) => slot('push', 'horizontal_secondary_slot', PSEUDO, [e])
+const legsSlot = (e: SkillSlotExercise) => slot('push', 'legs_strength_slot', BULGARIAN, [e])
+
 export function seedSkillNodes(): SkillNode[] {
   const mu = 'sk-muscle-up'
   const fl = 'sk-front-lever'
@@ -336,295 +305,261 @@ export function seedSkillNodes(): SkillNode[] {
   const cf = 'sk-core-flag'
   const ps = 'sk-pistol'
   const sp = 'sk-splits'
+  const MU2 = 'Strict Bar Muscle-Up נקי (ללא קיפ)'
+  const MU3 = 'Muscle-Up Sets (סטים של 5 נקיים)'
+  const MU4 = 'Weighted Muscle-Up (+5 ק"ג)'
+  const MU5 = 'Weighted Muscle-Up (+10 ק"ג)'
+  const FL1 = 'Tuck Front Lever Hold'
+  const FL2 = 'חתירת פרונט לבר מקופל (Tuck Front Lever Rows)'
+  const FL3 = 'Advanced Tuck Front Lever Rows'
+  const FL4 = 'Straddle / One-Leg Front Lever'
+  const FL5 = 'Full Front Lever Hold'
+  const OA3 = 'מתח קשת בסופינציה (Archer Chin-ups)'
+  const OA4 = 'ירידה איטית ביד אחת (OAC Eccentrics)'
+  const OA5 = 'מתח מלא ביד אחת (One-Arm Chin-Up)'
+  const HS1 = 'עמידת ידיים חזה לקיר (Chest-to-Wall Handstand)'
+  const HS3 = 'Wall HSPU שלילי איטי (5 שנ׳ ירידה)'
+  const HS4 = 'Full Chest-to-Wall HSPU'
+  const HS5 = 'Freestanding HSPU'
+  const PL2 = 'Tuck Planche Hold'
+  const PL3 = 'Advanced Tuck Planche Push-ups'
+  const PL4 = 'Straddle Planche Hold'
+  const PL5 = 'Full Planche Hold'
+  const CF2 = 'Full L-Sit Hold'
+  const CF3 = 'Dragon Flag'
+  const CF4 = 'Tuck Human Flag'
+  const CF5 = 'Full Human Flag'
+  const PS2 = 'Box Pistol Squat (פיסטול לספסל)'
+  const PS3 = 'Freestanding Pistol Squat'
+  const PS4 = 'Weighted Pistol Squat (+10 ק"ג)'
+  const PS5 = 'Advanced Shrimp Squat'
   return [
-    // 1. Muscle-Up & Explosive Bar — slot: אימון 3 (יום ו׳), High Pull-ups.
-    tier(mu, 1, 'queued', 'מתח חזה רצוף (16 חזרות משקל גוף)', {
-      measures: [maxReps('מתח חזה רצוף (משקל גוף)', CTB, 10, 16)],
+    // 1. Muscle-Up — Combined 3 explosive slot (default: High Pull-ups).
+    tier(mu, 1, 'queued', 'High Pull-ups לבטן עליונה (3×4)', {
+      measure: setsReps('High Pull-ups לגובה בטן עליונה', HIGH_PULL, 3, 2, 4),
+      slot: comboSlot(ex(HIGH_PULL_NAME, 3, '4', '2-3 דקות', 'משיכה מתפרצת לגובה בטן עליונה.', { perSet: same(3, null, 4) })),
     }),
-    tier(mu, 2, 'locked', 'High Pull-ups לבטן עליונה (3×4) + מתח חזה (18 חזרות / +5 ק"ג) + מקבילים כבד (30 ק"ג × 2)', {
-      prereq: 'מתח חזה רצוף 16 חזרות',
-      measures: [
-        setsReps('High Pull-ups לגובה בטן עליונה', HIGH_PULL, 3, 3, 4),
-        maxReps('מתח חזה (Chest To Bar) — מקסימום חזרות', CTB, 16, 18),
-        weighted('מקבילים כבד — סט שיא', HEAVY_DIPS, [25, 2], [30, 2]),
-      ],
-      slots: [slot('combo', 'explosive_skill_slot', HIGH_PULL, [ex('מתח מתפרץ גבוה (High Pull-ups)', 3, '3-4', '2-3 דקות')])],
+    tier(mu, 2, 'locked', 'Strict Bar Muscle-Up נקי ללא קיפ (3×3)', {
+      prereq: 'High Pull-ups 3×4 לבטן עליונה',
+      measure: setsReps('Strict Muscle-Up — חזרות נקיות לסט', 'Strict Bar Muscle-Up', 3, 0, 3),
+      slot: comboSlot(ex(MU2, 3, '3', '3 דקות', 'משיכה מתפרצת לבטן תחתונה, מעבר מהיר של פרקי הידיים, בלי קיפ.', { perSet: same(3, null, 3) })),
     }),
-    tier(mu, 3, 'locked', 'Strict Bar Muscle-Up נקי ללא קיפ (3 סטים × 2-3 חזרות)', {
-      prereq: 'High Pull-ups 3×4 לבטן עליונה + 18 מתח חזה + מקבילים 30 ק"ג × 2',
-      measures: [setsReps('Strict Muscle-Up — חזרות נקיות לסט', 'Strict Bar Muscle-Up', 3, 0, 3)],
-      slots: [
-        slot('combo', 'explosive_skill_slot', HIGH_PULL, [
-          ex(MU3, 3, '2-3', '3 דקות', 'משיכה מתפרצת לבטן תחתונה, מעבר מהיר של פרקי הידיים, בלי קיפ.'),
-        ]),
-      ],
+    tier(mu, 3, 'locked', 'Muscle-Up Sets (3×5 נקיים)', {
+      prereq: 'Strict Muscle-Up 3×3',
+      measure: setsReps('Muscle-Up — 3 סטים', 'Muscle-Up Sets', 3, 3, 5),
+      slot: comboSlot(ex(MU3, 3, '5', '3 דקות', '', { perSet: same(3, null, 5) })),
     }),
-    tier(mu, 4, 'locked', 'Muscle-Up Sets (3 סטים × 5 חזרות נקיות)', {
-      prereq: 'Strict Muscle-Up 3×2-3 נקי',
-      measures: [setsReps('Muscle-Up — 3 סטים', 'Muscle-Up Sets', 3, 3, 5)],
-      slots: [slot('combo', 'explosive_skill_slot', chain('Strict Bar Muscle-Up', HIGH_PULL), [ex(MU4, 3, '5', '3 דקות')])],
-    }),
-    tier(mu, 5, 'locked', 'Weighted / Slow Muscle-Up (3×3, +5-10 ק"ג או ללא מומנטום)', {
+    tier(mu, 4, 'locked', 'Weighted Muscle-Up (+5 ק"ג × 3)', {
       prereq: '3×5 Muscle-Up נקיים',
-      measures: [weighted('Weighted Muscle-Up', 'Weighted / Slow Muscle-Up|Weighted Muscle-Up', [0, 3], [7.5, 3])],
-      slots: [
-        slot('combo', 'explosive_skill_slot', chain('Muscle-Up Sets', 'Strict Bar Muscle-Up', HIGH_PULL), [
-          ex(MU5, 3, '3', '3-4 דקות', '+5-10 ק"ג, או איטי לגמרי ללא מומנטום.'),
-        ]),
-      ],
+      measure: weighted('Weighted Muscle-Up +5', 'Weighted Muscle-Up (+5', [0, 3], [5, 3]),
+      slot: comboSlot(ex(MU4, 3, '3', '3-4 דקות', '', { weight: '5 ק"ג', perSet: same(3, 5, 3) })),
+    }),
+    tier(mu, 5, 'locked', 'Weighted Muscle-Up (+10 ק"ג × 3)', {
+      prereq: 'Weighted Muscle-Up +5 ק"ג × 3',
+      measure: weighted('Weighted Muscle-Up +10', 'Weighted Muscle-Up', [5, 3], [10, 3]),
+      slot: comboSlot(ex(MU5, 3, '3', '3-4 דקות', '', { weight: '10 ק"ג', perSet: same(3, 10, 3) })),
     }),
 
-    // 2. Front Lever — slot: אימון 1 (א׳/ג׳), Tuck FL Rows.
-    tier(fl, 1, 'queued', 'Tuck Front Lever Hold (20 שניות) + Hollow Body Hold (60 שניות)', {
-      measures: [
-        hold('Tuck Front Lever Hold', TUCK_FL_HOLD, 10, 20, { sets: 3 }),
-        hold('Hollow Body Hold', HOLLOW, 30, 60),
-      ],
+    // 2. Front Lever — Pull Skill Slot (needs a rings / low-bar setup: queued).
+    tier(fl, 1, 'queued', "Tuck Front Lever Hold (3×20 שנ')", {
+      measure: hold('Tuck Front Lever Hold', 'Tuck Front Lever Hold|החזקת פרונט לבר מקופל', 10, 20, { sets: 3 }),
+      slot: pullSlot(ex(FL1, 3, '20 שניות', '2 דקות', '', { perSet: same(3, null, 20) })),
     }),
-    tier(fl, 2, 'locked', 'Tuck Front Lever Rows (3×8) + מתח פרונציה כבד (32.5 ק"ג × 3) + Toes To Bar (3×8 עם עצירה)', {
-      prereq: "Tuck FL Hold 20 שנ' + Hollow 60 שנ'",
-      measures: [
-        setsReps('Tuck FL Rows — חזרות נקיות', TUCK_ROWS, 3, 6, 8),
-        weighted('מתח כבד בפרונציה — סט כבד', HEAVY_PULL, [27.5, 3], [32.5, 3]),
-        setsReps("Toes To Bar (עצירה 2 שנ' למעלה)", TTB, 3, 6, 8),
-      ],
-      slots: [
-        slot('pull', 'horizontal_secondary_slot', TUCK_ROWS, [ex('חתירת פרונט לבר מקופל (Tuck Front Lever Rows)', 3, '6-8', '2 דקות')]),
-      ],
+    tier(fl, 2, 'locked', 'Tuck Front Lever Rows (3×8)', {
+      prereq: "Tuck FL Hold 3×20 שנ'",
+      measure: setsReps('Tuck FL Rows — חזרות נקיות', TUCK_ROWS, 3, 4, 8),
+      slot: pullSlot(ex(FL2, 3, '8', '2 דקות', '', { perSet: same(3, null, 8) })),
     }),
-    tier(fl, 3, 'locked', 'Advanced Tuck Front Lever Rows (3×6, גב שטוח 90 מעלות)', {
-      prereq: 'Tuck FL Rows 3×8 + מתח כבד 32.5 ק"ג × 3 + TTB 3×8',
-      measures: [setsReps('Advanced Tuck FL Rows', FL3, 3, 3, 6)],
-      slots: [slot('pull', 'horizontal_secondary_slot', TUCK_ROWS, [ex(FL3, 3, '6', '2-3 דקות', 'גב שטוח, ירכיים בקו הגב.')])],
+    tier(fl, 3, 'locked', 'Advanced Tuck Front Lever Rows (3×6, גב שטוח)', {
+      prereq: 'Tuck FL Rows 3×8',
+      measure: setsReps('Advanced Tuck FL Rows', FL3, 3, 3, 6),
+      slot: pullSlot(ex(FL3, 3, '6', '2-3 דקות', 'גב שטוח, ירכיים בקו הגב.', { perSet: same(3, null, 6) })),
     }),
-    tier(fl, 4, 'locked', 'Straddle / One-Leg Front Lever (3×10 שניות)', {
+    tier(fl, 4, 'locked', "Straddle / One-Leg Front Lever (3×10 שנ')", {
       prereq: 'Advanced Tuck FL Rows 3×6',
-      measures: [hold('Straddle / One-Leg FL Hold', FL4, 3, 10, { sets: 3 })],
-      slots: [slot('pull', 'horizontal_secondary_slot', chain(FL3, TUCK_ROWS), [ex(FL4, 3, '10 שניות', '2-3 דקות')])],
+      measure: hold('Straddle / One-Leg FL Hold', FL4, 3, 10, { sets: 3 }),
+      slot: pullSlot(ex(FL4, 3, '10 שניות', '2-3 דקות', '', { perSet: same(3, null, 10) })),
     }),
-    tier(fl, 5, 'locked', 'Full Front Lever Hold & Pulls (3×8 שניות)', {
-      prereq: "Straddle FL Hold 3×10 שנ'",
-      measures: [hold('Full Front Lever Hold', 'Full Front Lever', 2, 8, { sets: 3 })],
-      slots: [slot('pull', 'horizontal_secondary_slot', chain(FL4, FL3, TUCK_ROWS), [ex(FL5, 3, '8 שניות', '3 דקות')])],
+    tier(fl, 5, 'locked', "Full Front Lever Hold (3×8 שנ')", {
+      prereq: "Straddle FL 3×10 שנ'",
+      measure: hold('Full Front Lever Hold', FL5, 2, 8, { sets: 3 }),
+      slot: pullSlot(ex(FL5, 3, '8 שניות', '3 דקות', '', { perSet: same(3, null, 8) })),
     }),
 
-    // 3. One-Arm Chin-Up — tier 2/4/5 slot: אימון 1 hang; tier 3: אימון 3 weighted chin-ups.
-    tier(oa, 1, 'active', 'מתח סופינציה +32.5 ק"ג × 2 חזרות', {
-      measures: [weighted('מתח סופינציה עם משקל', HEAVY_CHIN, [25, 2], [32.5, 2])],
+    // 3. One-Arm Chin-Up — Pull Skill Slot (slot 2 of משיכה 3, default Archer Pull-ups).
+    tier(oa, 1, 'active', 'מתח בסופינציה עם משקל — 32.5 ק"ג × 2', {
+      measure: exact(weighted('מתח סופינציה עם משקל', HEAVY_CHIN, [15, 2], [32.5, 2])),
+      slot: pullSlot(
+        ex(HEAVY_CHIN, 3, '2 / 4 / 6', '3 דקות', 'פירמידה הפוכה: 32.5×2, 27.5×4, 22.5×6. טווח מלא, סנטר מעל המוט.', {
+          weight: '32.5 / 27.5 / 22.5 ק"ג',
+          perSet: [
+            [32.5, 2],
+            [27.5, 4],
+            [22.5, 6],
+          ],
+        }),
+      ),
     }),
-    tier(oa, 2, 'locked', "תלייה אקטיבית בשכמה ביד אחת (3×25 שנ') + מתח סופינציה כבד (40-42.5 ק\"ג × 2 / 30 ק\"ג × 6) + כפיפת מרפקים בשיפוע עם החזקה ב-90° (18 ק\"ג × 8)", {
+    tier(oa, 2, 'locked', 'מתח בסופינציה עם משקל — 35 ק"ג × 2', {
       prereq: 'מתח סופינציה +32.5 ק"ג × 2',
-      measures: [
-        hold('תלייה ביד אחת — שניות לכל יד', OA_HANG, 15, 25, { sets: 3 }),
-        weighted('מתח סופינציה כבד — 2 חזרות', HEAVY_CHIN, [32.5, 2], [40, 2]),
-        weighted('מתח סופינציה — 6 חזרות', HEAVY_CHIN, [22.5, 5], [30, 6]),
-        weighted('כפיפת מרפקים בשיפוע + 90°', INCLINE_CURL, [16, 6], [18, 8]),
-      ],
-      slots: [slot('pull', 'primary_strength_slot', OA_HANG, [ex('תלייה אקטיבית בשכמות ביד אחת', 3, '15-25 שניות לכל יד', '90 שניות')])],
+      measure: exact(weighted('מתח סופינציה עם משקל — 35 ק"ג', HEAVY_CHIN, [32.5, 2], [35, 2])),
+      slot: pullSlot(
+        ex(HEAVY_CHIN, 3, '2 / 4 / 6', '3 דקות', 'פירמידה הפוכה: 35×2, 30×4, 25×6.', {
+          weight: '35 / 30 / 25 ק"ג',
+          perSet: [
+            [35, 2],
+            [30, 4],
+            [25, 6],
+          ],
+        }),
+      ),
     }),
-    tier(oa, 3, 'locked', 'Archer Pull-ups / Uneven Chin-ups (3×5 לכל צד)', {
-      prereq: "תלייה ביד אחת 3×25 שנ' + מתח סופינציה 40 ק\"ג × 2",
-      measures: [setsReps('Archer / Uneven — לכל צד', 'Archer|Uneven', 3, 2, 5)],
-      slots: [slot('combo', 'primary_strength_slot', HEAVY_CHIN, [ex(OA3, 3, '5 לכל צד', '2-3 דקות')])],
+    tier(oa, 3, 'locked', 'מתח קשת בסופינציה (Archer Chin-ups) — 3×5 לכל צד', {
+      prereq: 'מתח סופינציה +35 ק"ג × 2',
+      measure: exact(setsReps('Archer Chin-ups — חזרות לכל צד', 'Archer Chin|מתח קשת בסופינציה', 3, 3, 5)),
+      slot: pullSlot(ex(OA3, 3, '5 לכל צד', '2-3 דקות', 'אחיזת סופינציה, היד העובדת מושכת והשנייה רק מייצבת.', { perSet: same(3, null, 5) })),
     }),
-    tier(oa, 4, 'locked', 'One-Arm Chin-Up Negatives (3×3 לכל יד, ירידה של 6 שניות)', {
-      prereq: 'Archer Pull-ups 3×5 לכל צד',
-      measures: [setsReps('OAC Negatives — לכל יד', OA4, 3, 1, 3)],
-      slots: [slot('pull', 'primary_strength_slot', OA_HANG, [ex(OA4, 3, '3 לכל יד', '3 דקות', 'ירידה של 6 שניות ביד אחת.')])],
+    tier(oa, 4, 'locked', "ירידה איטית ביד אחת (OAC Eccentrics) — 3×3 לכל צד, 5 שנ' ירידה", {
+      prereq: 'Archer Chin-ups 3×5 לכל צד',
+      measure: exact(setsReps('OAC Eccentrics — חזרות לכל צד', 'OAC Eccentric|ירידה איטית ביד אחת|One-Arm Chin-Up Negatives', 3, 1, 3)),
+      slot: pullSlot(ex(OA4, 3, "3 לכל צד (5 שנ' ירידה)", '3 דקות', 'עלייה בשתי ידיים, ירידה של 5 שניות ביד אחת.', { perSet: same(3, null, 3) })),
     }),
-    tier(oa, 5, 'locked', 'Full One-Arm Chin-Up (3×1-2 לכל יד)', {
-      prereq: 'OAC Negatives 3×3 לכל יד',
-      measures: [maxReps('One-Arm Chin-Up מלא — חזרות לכל יד', OA5, 0, 2)],
-      slots: [slot('pull', 'primary_strength_slot', chain(OA4, OA_HANG), [ex(OA5, 3, '1-2 לכל יד', '4 דקות')])],
+    tier(oa, 5, 'locked', 'מתח מלא ביד אחת (One-Arm Chin-Up) — חזרה נקייה לכל יד', {
+      prereq: 'OAC Eccentrics 3×3 לכל צד',
+      measure: exact(maxReps('One-Arm Chin-Up מלא — חזרות לכל יד', 'מתח מלא ביד אחת|Full One-Arm Chin-Up', 0, 1)),
+      slot: pullSlot(ex(OA5, 3, '1 לכל יד', '4 דקות', '', { perSet: same(3, null, 1) })),
     }),
 
-    // 4. Handstand & HSPU — slots: אימון 2 Pike + שגרת בוקר B.
-    tier(hs, 1, 'active', 'עמידת ידיים חזה לקיר (60 שניות) + Wall HSPU בסיסי', {
-      measures: [
-        // Already in Morning Routine B: progress is read from there, never injected into a workout.
-        hold('עמידת ידיים חזה לקיר', `${CTW_HS}|עמידת ידיים מול קיר`, 30, 60, { sets: 3, source: 'morning_routine' }),
-        maxReps('Wall HSPU בסיסי', 'Wall HSPU', 1, 3),
-      ],
+    // 4. Handstand & HSPU — stage 1 lives in Morning Routine B; stages 2-5 own the Push Skill Slot.
+    tier(hs, 1, 'active', "עמידת ידיים חזה לקיר (Chest-to-Wall Handstand) — 60 שנ'", {
+      measure: exact(hold('עמידת ידיים חזה לקיר', `${CTW_HS}|עמידת ידיים מול קיר`, 30, 60, { sets: 1, source: 'morning_routine' })),
+      slot: slot('morningB', 'accessory_core_slot', `${CTW_HS}|עמידת ידיים מול קיר`, [
+        ex(HS1, 1, '60 שניות', '—', 'סט נקי אחד של 60 שניות, חזה לקיר, גוף ישר.', { perSet: same(1, null, 60) }),
+      ]),
     }),
-    tier(hs, 2, 'locked', "Elevated Pike Push-ups (3×8 מלאות) + עמידת ידיים מול קיר בשגרת בוקר B (60 שנ')", {
+    tier(hs, 2, 'locked', 'לחיצת כתפיים Pike ברגליים מוגבהות (Elevated Pike Push-ups) — 3×8', {
       prereq: "עמידת ידיים חזה לקיר 60 שנ'",
-      measures: [
-        setsReps('Elevated Pike Push-ups — חזרות מלאות', 'Elevated Pike', 3, 5, 8),
-        hold('עמידת ידיים מול קיר (שגרת בוקר B)', 'עמידת ידיים מול קיר|Handstand', null, 60, { source: 'morning_routine' }),
-      ],
-      slots: [
-        slot('push', 'primary_strength_slot', PIKE, [
-          ex('לחיצת כתפיים Pike ברגליים מוגבהות (Elevated Pike Push-ups)', 3, '5-8', '2-3 דקות'),
-        ]),
-      ],
+      measure: exact(setsReps('Elevated Pike Push-ups — חזרות מלאות', ELEVATED_PIKE, 3, 5, 8)),
+      slot: pushSlot(ex(PIKE_NAME, 3, '8', '2 דקות', 'טווח מלא, ראש מעבר לקו הידיים.', { perSet: same(3, null, 8) })),
     }),
-    tier(hs, 3, 'locked', 'Freestanding Handstand (15 שניות) + Deep Deficit Pike Push-ups (3×6)', {
-      prereq: "Pike מוגבה 3×8 + עמידת ידיים לקיר 60 שנ'",
-      measures: [
-        hold('עמידת ידיים חופשית', 'Freestanding Handstand|עמידת ידיים חופשית', 0, 15, { source: 'morning_routine' }),
-        setsReps('Deep Deficit Pike Push-ups', 'Deficit Pike', 3, 3, 6),
-      ],
-      slots: [
-        slot('push', 'primary_strength_slot', PIKE, [ex(HS3, 3, '6', '2-3 דקות', 'על ידיות / פלטות, ראש מתחת לגובה הידיים.')]),
-        slot('morningB', 'accessory_core_slot', WALL_HS, [
-          ex(HS3M, 5, '15 שניות', '30 שניות', 'נסיונות קצרים, יציאה בטוחה לצד (cartwheel).'),
-        ]),
-      ],
+    tier(hs, 3, 'locked', "Wall HSPU שלילי איטי (5 שנ' ירידה) — 3×5", {
+      prereq: 'Elevated Pike 3×8',
+      measure: exact(setsReps('Wall HSPU שלילי — חזרות', 'Wall HSPU שלילי|Negative Wall HSPU', 3, 2, 5)),
+      slot: pushSlot(ex(HS3, 3, '5', '2-3 דקות', 'ירידה של 5 שניות עד הראש, עלייה ברגליים / עזרה.', { perSet: same(3, null, 5) })),
     }),
-    tier(hs, 4, 'locked', 'Full Chest-to-Wall HSPU (3×6 ראש עד הרצפה)', {
-      prereq: "עמידה חופשית 15 שנ' + Deficit Pike 3×6",
-      measures: [setsReps('Chest-to-Wall HSPU — טווח מלא', 'Chest-to-Wall HSPU', 3, 2, 6)],
-      slots: [slot('push', 'primary_strength_slot', chain('Deficit Pike', PIKE), [ex(HS4, 3, '6', '3 דקות')])],
+    tier(hs, 4, 'locked', 'Full Chest-to-Wall HSPU — 3×5', {
+      prereq: 'Wall HSPU שלילי 3×5',
+      measure: exact(setsReps('Chest-to-Wall HSPU — טווח מלא', 'Chest-to-Wall HSPU', 3, 1, 5)),
+      slot: pushSlot(ex(HS4, 3, '5', '3 דקות', '', { perSet: same(3, null, 5) })),
     }),
-    tier(hs, 5, 'locked', 'Freestanding HSPU (3×3)', {
-      prereq: 'Chest-to-Wall HSPU 3×6',
-      measures: [setsReps('Freestanding HSPU', HS5, 3, 1, 3)],
-      slots: [slot('push', 'primary_strength_slot', chain('Chest-to-Wall HSPU', PIKE), [ex(HS5, 3, '3', '3-4 דקות')])],
+    tier(hs, 5, 'locked', 'Freestanding HSPU — 3 חזרות רצופות', {
+      prereq: 'Chest-to-Wall HSPU 3×5',
+      measure: exact(maxReps('Freestanding HSPU — חזרות רצופות', HS5, 1, 3)),
+      slot: pushSlot(ex(HS5, 3, '3', '3-4 דקות', '', { perSet: same(3, null, 3) })),
     }),
 
-    // 5. Planche & Heavy Push — slot: אימון 2, Pseudo Planche.
-    tier(pl, 1, 'queued', 'מקבילים משקל גוף (17 חזרות) + שכיבות סמיכה מתפרצות (31 חזרות)', {
-      measures: [
-        maxReps('מקבילים משקל גוף', BW_DIPS, 12, 17),
-        maxReps('שכיבות סמיכה מתפרצות', 'שכיבות סמיכה מתפרצות|Explosive Push', 20, 31),
-      ],
+    // 5. Planche — Push horizontal slot (default: Pseudo Planche Push-ups).
+    tier(pl, 1, 'queued', 'Pseudo Planche Push-ups בהישענות מקסימלית (2×8)', {
+      measure: setsReps('Pseudo Planche Push-ups', PSEUDO, 2, 6, 8),
+      slot: pushHorizontalSlot(ex(PSEUDO_NAME, 2, '8', '2 דקות', 'הישענות מקסימלית קדימה.', { perSet: same(2, null, 8) })),
     }),
-    tier(pl, 2, 'locked', 'Pseudo Planche Push-ups בהישענות מקסימלית (2×8) + מקבילים כבד (30 ק"ג × 2)', {
-      prereq: '17 מקבילים + 31 שכיבות סמיכה מתפרצות',
-      measures: [
-        setsReps('Pseudo Planche Push-ups', PSEUDO, 2, 6, 8),
-        weighted('מקבילים כבד — סט שיא', HEAVY_DIPS, [25, 2], [30, 2]),
-      ],
-      slots: [
-        slot('push', 'horizontal_secondary_slot', PSEUDO, [ex('שכיבות סמיכה פסאודו-פלאנש (Pseudo Planche Push-ups)', 2, '6-8', '2 דקות')]),
-      ],
+    tier(pl, 2, 'locked', "Tuck Planche Hold (4×15 שנ')", {
+      prereq: 'Pseudo Planche 2×8',
+      measure: hold('Tuck Planche Hold', PL2, 5, 15, { sets: 4 }),
+      slot: pushHorizontalSlot(ex(PL2, 4, '15 שניות', '2 דקות', '', { perSet: same(4, null, 15) })),
     }),
-    tier(pl, 3, 'locked', 'Tuck Planche Hold (4×15 שניות)', {
-      prereq: 'Pseudo Planche 2×8 + מקבילים 30 ק"ג × 2',
-      measures: [hold('Tuck Planche Hold', PL3, 5, 15, { sets: 4 })],
-      slots: [slot('push', 'horizontal_secondary_slot', PSEUDO, [ex(PL3, 4, '15 שניות', '2 דקות')])],
-    }),
-    tier(pl, 4, 'locked', 'Advanced Tuck Planche & Push-ups (3×5)', {
+    tier(pl, 3, 'locked', 'Advanced Tuck Planche Push-ups (3×5)', {
       prereq: "Tuck Planche 4×15 שנ'",
-      measures: [setsReps('Advanced Tuck Planche Push-ups', 'Advanced Tuck Planche', 3, 2, 5)],
-      slots: [slot('push', 'horizontal_secondary_slot', chain(PL3, PSEUDO), [ex(PL4, 3, '5', '2-3 דקות')])],
+      measure: setsReps('Advanced Tuck Planche Push-ups', 'Advanced Tuck Planche', 3, 2, 5),
+      slot: pushHorizontalSlot(ex(PL3, 3, '5', '2-3 דקות', '', { perSet: same(3, null, 5) })),
     }),
-    tier(pl, 5, 'locked', 'Straddle / Full Planche (3×10 שניות)', {
-      prereq: 'Advanced Tuck Planche & Push-ups 3×5',
-      measures: [hold('Straddle / Full Planche Hold', PL5, 3, 10, { sets: 3 })],
-      slots: [
-        slot('push', 'horizontal_secondary_slot', chain('Advanced Tuck Planche', PL3, PSEUDO), [ex(PL5, 3, '5-10 שניות', '3 דקות')]),
-      ],
+    tier(pl, 4, 'locked', "Straddle Planche Hold (3×8 שנ')", {
+      prereq: 'Advanced Tuck Planche Push-ups 3×5',
+      measure: hold('Straddle Planche Hold', 'Straddle Planche', 2, 8, { sets: 3 }),
+      slot: pushHorizontalSlot(ex(PL4, 3, '8 שניות', '3 דקות', '', { perSet: same(3, null, 8) })),
+    }),
+    tier(pl, 5, 'locked', "Full Planche Hold (3×5 שנ')", {
+      prereq: "Straddle Planche 3×8 שנ'",
+      measure: hold('Full Planche Hold', 'Full Planche', 1, 5, { sets: 3 }),
+      slot: pushHorizontalSlot(ex(PL5, 3, '5 שניות', '3 דקות', '', { perSet: same(3, null, 5) })),
     }),
 
-    // 6. Human Flag & Core — slot: אימון 1, Toes To Bar.
-    tier(cf, 1, 'queued', 'הרמות פייק (2×10) + החזקת הולו (60 שניות) + L-Sit ברכיים', {
-      measures: [
-        setsReps('הרמות פייק', 'הרמות פייק|Pike Leg Raise|Pike Lift', 2, 6, 10),
-        hold('Hollow Body Hold', HOLLOW, 30, 60),
-        hold('L-Sit ברכיים', 'L-Sit ברכיים|Tuck L-Sit', 10, 20),
-      ],
+    // 6. Human Flag & Core — Pull core slot (default: Hanging Windshield Wipers).
+    tier(cf, 1, 'queued', 'Hanging Windshield Wipers (3×10)', {
+      measure: setsReps('Hanging Windshield Wipers', WIPERS, 3, 5, 10),
+      slot: pullCoreSlot(ex(WIPERS_NAME, 3, '10', '1-2 דקות', 'רגליים ישרות בשליטה מלאה.', { perSet: same(3, null, 10) })),
     }),
-    tier(cf, 2, 'locked', 'Full L-Sit (3×20 שניות) + Hanging Windshield Wipers (3×8)', {
-      prereq: "הרמות פייק 2×10 + הולו 60 שנ' + L-Sit ברכיים",
-      measures: [
-        hold('Full L-Sit', 'L-Sit', 8, 20, { sets: 3, source: 'manual_benchmark' }),
-        setsReps('Hanging Windshield Wipers', 'Windshield Wipers', 3, 4, 8),
-      ],
-      slots: [
-        slot('pull', 'accessory_core_slot', TTB, [
-          ex(CF2, 3, "L-Sit 20 שנ' + 8 מגבים", '90 שניות', 'סופרסט: L-Sit ומיד אחריו Windshield Wipers.'),
-        ]),
-      ],
+    tier(cf, 2, 'locked', "Full L-Sit Hold (3×20 שנ')", {
+      prereq: 'Windshield Wipers 3×10',
+      measure: hold('Full L-Sit', 'Full L-Sit', 8, 20, { sets: 3 }),
+      slot: pullCoreSlot(ex(CF2, 3, '20 שניות', '90 שניות', 'על מקבילים / רצפה, רגליים ישרות.', { perSet: same(3, null, 20) })),
     }),
     tier(cf, 3, 'locked', 'Dragon Flag מלא ונקי (3×6)', {
-      prereq: "L-Sit 3×20 שנ' + Windshield Wipers 3×8",
-      measures: [setsReps('Dragon Flag מלא', CF3, 3, 3, 6)],
-      slots: [slot('pull', 'accessory_core_slot', chain('Windshield Wipers', TTB), [ex(CF3, 3, '6', '2 דקות')])],
+      prereq: "Full L-Sit 3×20 שנ'",
+      measure: setsReps('Dragon Flag מלא', CF3, 3, 3, 6),
+      slot: pullCoreSlot(ex(CF3, 3, '6', '2 דקות', '', { perSet: same(3, null, 6) })),
     }),
-    tier(cf, 4, 'locked', 'Tuck / Straddle Human Flag (10 שניות לכל צד)', {
+    tier(cf, 4, 'locked', "Tuck Human Flag (3×10 שנ' לכל צד)", {
       prereq: 'Dragon Flag 3×6',
-      measures: [hold('Tuck / Straddle Human Flag — לכל צד', 'Straddle Human Flag', 3, 10)],
-      slots: [slot('pull', 'accessory_core_slot', chain(CF3, 'Windshield Wipers', TTB), [ex(CF4, 3, '10 שניות לכל צד', '2-3 דקות')])],
+      measure: hold('Tuck Human Flag — לכל צד', CF4, 3, 10, { sets: 3 }),
+      slot: pullCoreSlot(ex(CF4, 3, '10 שניות לכל צד', '2-3 דקות', '', { perSet: same(3, null, 10) })),
     }),
-    tier(cf, 5, 'locked', 'Full Human Flag (דגל אנושי מלא וישר)', {
-      prereq: "Straddle Flag 10 שנ' לכל צד",
-      measures: [hold('Full Human Flag', CF5, 3, 10)],
-      slots: [
-        slot('pull', 'accessory_core_slot', chain('Straddle Human Flag', CF3, 'Windshield Wipers', TTB), [
-          ex(CF5, 3, '5-10 שניות לכל צד', '3 דקות'),
-        ]),
-      ],
+    tier(cf, 5, 'locked', "Full Human Flag (3×8 שנ' לכל צד)", {
+      prereq: "Tuck Flag 3×10 שנ' לכל צד",
+      measure: hold('Full Human Flag', CF5, 2, 8, { sets: 3 }),
+      slot: pullCoreSlot(ex(CF5, 3, '8 שניות לכל צד', '3 דקות', '', { perSet: same(3, null, 8) })),
     }),
 
-    // 7. Single-Leg & Pistol — slots: אימון 2, Bulgarian + Single-Leg RDL.
-    tier(ps, 1, 'queued', "וול-סיט רגל אחת (12 שניות) + ג'אמפ סקוואט עם משקל", {
-      measures: [hold('וול-סיט רגל אחת', 'וול-סיט רגל אחת|Single-Leg Wall Sit', 5, 12, { sets: 3 })],
+    // 7. Pistol — Push legs slot (default: Bulgarian split squat).
+    tier(ps, 1, 'queued', 'סקוואט בולגרי כבד (14 ק"ג בכל יד × 8 לרגל)', {
+      measure: weighted('סקוואט בולגרי — ק"ג בכל יד', BULGARIAN, [8, 8], [14, 8]),
+      slot: legsSlot(ex(BULGARIAN_NAME, 3, '8 לכל רגל', '2 דקות', '', { weight: '14 ק"ג בכל יד', perSet: same(3, 14, 8) })),
     }),
-    tier(ps, 2, 'locked', 'סקוואט בולגרי כבד (14 ק"ג בכל יד × 8 חזרות לרגל) + Single-Leg RDL (16 ק"ג × 8)', {
-      prereq: "וול-סיט רגל אחת 12 שנ'",
-      measures: [
-        weighted('סקוואט בולגרי — ק"ג בכל יד', BULGARIAN, [8, 8], [14, 8]),
-        weighted('Single-Leg RDL', SL_RDL, [12, 8], [16, 8]),
-      ],
-      slots: [slot('push', 'primary_strength_slot', BULGARIAN, [ex('סקוואט בולגרי עם משקולות יד', 3, '6-8 לכל רגל', '2 דקות')])],
+    tier(ps, 2, 'locked', 'Box Pistol Squat לספסל (3×5 לכל רגל)', {
+      prereq: 'בולגרי 14 ק"ג × 8',
+      measure: setsReps('Box Pistol Squat — לכל רגל', 'Box Pistol', 3, 2, 5),
+      slot: legsSlot(ex(PS2, 3, '5 לכל רגל', '2 דקות', '', { perSet: same(3, null, 5) })),
     }),
     tier(ps, 3, 'locked', 'Freestanding Pistol Squat (3×5 לכל רגל)', {
-      prereq: 'בולגרי 14 ק"ג × 8 + SL RDL 16 ק"ג × 8',
-      measures: [setsReps('Pistol Squat — לכל רגל', PS3, 3, 2, 5)],
-      slots: [slot('push', 'primary_strength_slot', BULGARIAN, [ex(PS3, 3, '5 לכל רגל', '2 דקות')])],
+      prereq: 'Box Pistol 3×5 לכל רגל',
+      measure: setsReps('Pistol Squat — לכל רגל', 'Freestanding Pistol', 3, 2, 5),
+      slot: legsSlot(ex(PS3, 3, '5 לכל רגל', '2 דקות', '', { perSet: same(3, null, 5) })),
     }),
-    tier(ps, 4, 'locked', 'Weighted Pistol Squat (+10 ק"ג × 5) + Nordic Hamstring Curl (אקסצנטרי)', {
+    tier(ps, 4, 'locked', 'Weighted Pistol Squat (+10 ק"ג × 5)', {
       prereq: 'Pistol חופשי 3×5 לכל רגל',
-      measures: [
-        weighted('Weighted Pistol Squat', PS4, [4, 5], [10, 5]),
-        setsReps('Nordic Curl אקסצנטרי', 'Nordic Hamstring', 3, 3, 5),
-      ],
-      slots: [
-        slot('push', 'primary_strength_slot', chain(PS3, BULGARIAN), [ex(PS4, 3, '5 לכל רגל', '2-3 דקות')]),
-        slot('push', 'accessory_core_slot', SL_RDL, [ex(PS4B, 3, '3-5', '2 דקות')]),
-      ],
+      measure: weighted('Weighted Pistol Squat', 'Weighted Pistol', [4, 5], [10, 5]),
+      slot: legsSlot(ex(PS4, 3, '5 לכל רגל', '2-3 דקות', '', { weight: '10 ק"ג', perSet: same(3, 10, 5) })),
     }),
-    tier(ps, 5, 'locked', 'Advanced Shrimp Squat + Full Nordic Curl ללא ידיים (3×5)', {
-      prereq: 'Weighted Pistol +10 ק"ג × 5 + Nordic אקסצנטרי 3×5',
-      measures: [
-        setsReps('Advanced Shrimp Squat', PS5, 3, 2, 5),
-        setsReps('Full Nordic Curl', 'Full Nordic', 3, 2, 5),
-      ],
-      slots: [
-        slot('push', 'primary_strength_slot', chain(PS4, PS3, BULGARIAN), [ex(PS5, 3, '5 לכל רגל', '2 דקות')]),
-        slot('push', 'accessory_core_slot', chain('Nordic Hamstring', SL_RDL), [ex(PS5B, 3, '5', '2-3 דקות')]),
-      ],
+    tier(ps, 5, 'locked', 'Advanced Shrimp Squat (3×5 לכל רגל)', {
+      prereq: 'Weighted Pistol +10 ק"ג × 5',
+      measure: setsReps('Advanced Shrimp Squat', 'Shrimp Squat', 3, 2, 5),
+      slot: legsSlot(ex(PS5, 3, '5 לכל רגל', '2 דקות', '', { perSet: same(3, null, 5) })),
     }),
 
-    // 8. Splits & Mobility — one 6-minute finisher at the end of אימון 2, swapped per tier.
-    tier(sp, 1, 'queued', 'ישיבת סקוואט עמוקה (90 שניות כל בוקר) + סיבובי גב עליון', {
-      measures: [hold('ישיבת סקוואט עמוקה', 'ישיבת סקוואט עמוקה|Deep Squat Hold', 45, 90)],
+    // 8. Splits & Mobility — one 6-minute finisher appended to Push 3, swapped per tier.
+    tier(sp, 1, 'queued', "ישיבת סקוואט עמוקה (90 שנ' — שגרת בוקר)", {
+      measure: hold('ישיבת סקוואט עמוקה', 'ישיבת סקוואט עמוקה|Deep Squat Hold', 45, 90, { source: 'morning_routine' }),
     }),
-    tier(sp, 2, 'locked', 'בסיס לשפגאט: Couch Stretch + PNF Hamstring Stretch + Frog Stretch (ירידה ל-15 ס"מ מהרצפה)', {
-      prereq: "ישיבת סקוואט עמוקה 90 שנ' כל בוקר",
+    tier(sp, 2, 'locked', 'בסיס לשפגאט: Frog Stretch (ירידה ל-15 ס"מ מהרצפה)', {
+      prereq: "ישיבת סקוואט עמוקה 90 שנ'",
       note: 'סיומת של 6 דקות בסוף אימון דחיפה ורגליים כשהשרירים חמים — בלי אימון נפרד.',
-      measures: [gap('Frog Stretch — מרחק מהרצפה', 'Frog Stretch', 30, 15)],
-      slots: [
-        finisher('Couch + PNF + Frog', 'Couch Stretch 60 שנ׳ לכל רגל · PNF Hamstring (10 שנ׳ כיווץ, שחרור והעמקה) · Frog Stretch 60 שנ׳.'),
-      ],
+      measure: gap('Frog Stretch — מרחק מהרצפה', 'Frog Stretch', 30, 15),
+      slot: finisher('Couch + PNF + Frog', 'Couch Stretch 60 שנ׳ לכל רגל · PNF Hamstring (10 שנ׳ כיווץ, שחרור והעמקה) · Frog Stretch 60 שנ׳.'),
     }),
-    tier(sp, 3, 'locked', 'Loaded Butterfly & Pancake Stretch + Front Split (5 ס"מ מהרצפה)', {
+    tier(sp, 3, 'locked', 'Front Split (5 ס"מ מהרצפה)', {
       prereq: 'Frog Stretch 15 ס"מ מהרצפה',
-      measures: [gap('Front Split — מרחק מהרצפה', 'Front Split', 20, 5)],
-      slots: [
-        finisher('Butterfly + Pancake + Front Split', 'Loaded Butterfly 60 שנ׳ · Pancake 60 שנ׳ · Front Split עם בלוקים 60 שנ׳ לכל רגל.'),
-      ],
+      measure: gap('Front Split — מרחק מהרצפה', 'Front Split', 20, 5),
+      slot: finisher('Butterfly + Pancake + Front Split', 'Loaded Butterfly 60 שנ׳ · Pancake 60 שנ׳ · Front Split עם בלוקים 60 שנ׳ לכל רגל.'),
     }),
     tier(sp, 4, 'locked', 'Full Front Split (שפגאט קדמי מלא בשתי הרגליים - 30 שניות)', {
       prereq: 'Front Split 5 ס"מ מהרצפה',
-      measures: [hold('Full Front Split — לכל רגל', 'Full Front Split', 0, 30, { source: 'manual_benchmark' })],
-      slots: [finisher('Full Front Split', 'Full Front Split 2×30 שנ׳ לכל רגל · Pancake 60 שנ׳.')],
+      measure: hold('Full Front Split — לכל רגל', 'Full Front Split', 0, 30, { source: 'manual_benchmark' }),
+      slot: finisher('Full Front Split', 'Full Front Split 2×30 שנ׳ לכל רגל · Pancake 60 שנ׳.'),
     }),
     tier(sp, 5, 'locked', 'Full Middle Split (שפגאט אמצעי מלא - 30 שניות)', {
       prereq: "Full Front Split 30 שנ' בשתי הרגליים",
-      measures: [hold('Full Middle Split', 'Middle Split', 0, 30, { source: 'manual_benchmark' })],
-      slots: [finisher('Middle Split', 'Middle Split 2×30-60 שנ׳ · Full Front Split 30 שנ׳ לכל רגל.')],
+      measure: hold('Full Middle Split', 'Middle Split', 0, 30, { source: 'manual_benchmark' }),
+      slot: finisher('Middle Split', 'Middle Split 2×30-60 שנ׳ · Full Front Split 30 שנ׳ לכל רגל.'),
     }),
   ]
 }

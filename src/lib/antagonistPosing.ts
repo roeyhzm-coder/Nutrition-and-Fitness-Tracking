@@ -15,79 +15,52 @@ export { ANTAGONIST_PAYLOAD_KEY } from './weeklyConsistency'
 
 export const ANTAGONIST_STORAGE_KEY = 'tn.antagonistPosing.v1'
 export const ANTAGONIST_LABEL = 'פוזינג נגדי'
-export const ANTAGONIST_FALLBACK_CUE = 'כיווץ השריר הנגדי (5–10 שנ׳)'
 export const ANTAGONIST_CUE_MAX_LENGTH = 120
 
-export type AntagonistPattern =
-  | 'core'
-  | 'lateral'
-  | 'triceps'
-  | 'biceps'
-  | 'hinge'
-  | 'squat'
-  | 'pull'
-  | 'push'
-  | 'fallback'
+export type AntagonistPattern = 'push' | 'pull' | 'biceps' | 'triceps'
 
-type Rule = { pattern: Exclude<AntagonistPattern, 'fallback'>; cue: string; re: RegExp }
+/** The only four cues: short Hebrew actions, no jargon, no parentheses. */
+export const ANTAGONIST_CUES: Readonly<Record<AntagonistPattern, string>> = {
+  push: 'משוך מרפקים אחורה והצמד שכמות חזק',
+  pull: 'הצמד כפות ידיים מול החזה ולחץ חזק פנימה',
+  biceps: 'יישר ידיים חזק לצד הגוף ונעל מרפקים',
+  triceps: 'כופף מרפקים ועשה "שרירים" חזק',
+}
 
 /**
- * Ordered: earlier rules win. Core precedes pull/push because hanging / dip-bar
- * leg raises contain "מתח" / "מקבילים"; triceps & hinge precede biceps so
- * "פשיטת מרפקים" and hamstring curls never read as a biceps curl.
+ * Not applicable (no posing at all): legs, core / abs, hangs and balance
+ * holds, lateral raises, mobility. Checked first, so a hanging core drill or
+ * a handstand hold never reads as pull / push.
  */
-const RULES: readonly Rule[] = [
-  {
-    pattern: 'core',
-    cue: 'כיווץ גב תחתון וישבן (5–10 שנ׳)',
-    re: /הרמת\s*(רגליים|ברכיים)|הולו|בטן|פלאנק|toes?\s*to\s*bar|\bttb\b|hollow|\bcore\b|\babs?\b|crunch|plank|knee\s*raise|leg\s*raise|l-?sit/i,
-  },
-  {
-    pattern: 'lateral',
-    cue: 'הורדת כתפיים וכיווץ רחב גבי (5–10 שנ׳)',
-    re: /הרחקות|lateral\s*raise|side\s*raise/i,
-  },
-  {
-    pattern: 'triceps',
-    cue: 'כיווץ יד קדמית חזק (5–10 שנ׳)',
-    re: /פשיטת\s*מרפקים|יד\s*אחורית|טרייספס|skull|tricep|french\s*press|pushdown/i,
-  },
-  {
-    pattern: 'hinge',
-    cue: 'כיווץ ארבע-ראשי חזק (5–10 שנ׳)',
-    re: /דדליפט|רומני|המסטרינג|כפיפת\s*ברכיים|\brdl\b|deadlift|hamstring|leg\s*curl|good\s*morning|nordic/i,
-  },
-  {
-    pattern: 'biceps',
-    cue: 'כיווץ יד אחורית חזק (5–10 שנ׳)',
-    re: /כפיפת\s*מרפקים|בייספס|biceps?|\bcurls?\b/i,
-  },
-  {
-    pattern: 'squat',
-    cue: 'כיווץ המסטרינג וישבן (5–10 שנ׳)',
-    re: /סקוואט|בולגרי|מכרע|וול\s*סיט|פיסטול|squat|lunge|split|wall\s*sit|pistol|leg\s*press|step[-\s]*up/i,
-  },
+const NOT_APPLICABLE =
+  /סקוואט|בולגרי|squat|rdl|דדליפט|רומני|deadlift|פיסטול|pistol|shrimp|וול[-\s]*סיט|wall\s*sit|ג'?אמפ|jump|לאנג|lunge|מכרע|nordic|נורדי|leg\s*curl|כפיפת\s*ברכיים|hamstring|המסטרינג|toes?\s*to\s*bar|\bttb\b|הרמת\s*(רגליים|ברכיים)|הרמות|וישרים|windshield|hollow|הולו|בטן|פלאנק|plank|dragon\s*flag|human\s*flag|דגל|תלי[יה]|\bhang|dead\s*hang|הרחקות|lateral\s*raise|side\s*raise|סיומת|stretch|split|שפגאט/i
+
+const RULES: readonly { pattern: AntagonistPattern; re: RegExp }[] = [
+  { pattern: 'triceps', re: /skull|פשיטת\s*מרפקים|טרייספס|טריצפס|tricep|french\s*press|pushdown/i },
+  { pattern: 'biceps', re: /כפיפ(ת|ות)\s*מרפקים|פטיש|hammer|zottman|זוטמן|ביספס|בייספס|biceps?|\bcurls?\b/i },
   {
     pattern: 'pull',
-    cue: 'כיווץ חזה חזק (5–10 שנ׳)',
-    re: /מתח|חתירה|פרונט\s*לבר|תלייה|מאסל|pull[-\s]*ups?|chin[-\s]*ups?|chest\s*to\s*bar|muscle[-\s]*ups?|front\s*lever|\brows?\b|rowing|scapular|hang|lat\s*pull/i,
+    re: /מתח|סופינציה|פרונציה|pull[-\s]*ups?|chin[-\s]*ups?|chest\s*to\s*bar|high\s*pull|muscle[-\s]*ups?|archer|\boac\b|one[-\s]*arm\s*chin/i,
   },
   {
     pattern: 'push',
-    cue: 'כיווץ גב עליון וכתף אחורית (5–10 שנ׳)',
-    re: /מקבילים|פייק|pike|שכיבות\s*(סמיכה|שמיכה)|פלאנש|לחיצת\s*(כתפיים|חזה)|עמידת\s*ידיים|dips?\b|push[-\s]*ups?|planche|press|handstand|\bhspu\b/i,
+    re: /מקבילים|\bdips?\b|שכיבות\s*(סמיכה|שמיכה)|push[-\s]*ups?|פלאנש|planche|pike|פייק|hspu|לחיצת\s*כתפיים|shoulder\s*press|לחיצת\s*חזה|bench\s*press/i,
   },
 ]
 
+/** Old auto-saved anatomical defaults (pre-cleanup) — cleared so the clean cues apply. */
+const LEGACY_CUE_RE = /\(5–10 שנ׳\)|כיווץ\s*(גב|יד|חזה|ארבע|המסטרינג|השריר)|גב עליון|המסטרינג|ישבן|ארבע-ראשי|רחב גבי|כתף אחורית/
+
 export type AntagonistRecommendation = { pattern: AntagonistPattern; cue: string }
 
-/** Recommended antagonist cue inferred from the exercise name (Hebrew / English). */
-export function recommendAntagonist(name: string): AntagonistRecommendation {
+/** One of the four cues for push / pull / biceps / triceps work; null = not applicable. */
+export function recommendAntagonist(name: string): AntagonistRecommendation | null {
   const text = name.normalize('NFKC')
+  if (!text.trim() || NOT_APPLICABLE.test(text)) return null
   for (const rule of RULES) {
-    if (rule.re.test(text)) return { pattern: rule.pattern, cue: rule.cue }
+    if (rule.re.test(text)) return { pattern: rule.pattern, cue: ANTAGONIST_CUES[rule.pattern] }
   }
-  return { pattern: 'fallback', cue: ANTAGONIST_FALLBACK_CUE }
+  return null
 }
 
 /** Stored per-exercise preference (snake_case = the synced JSONB shape). */
@@ -104,27 +77,29 @@ export type AntagonistState = Record<string, AntagonistPref>
 export type ResolvedAntagonist = {
   show: boolean
   cue: string
+  /** '' when the exercise has no recommended cue (custom-only). */
   recommendedCue: string
   isCustom: boolean
-  pattern: AntagonistPattern
+  pattern: AntagonistPattern | null
 }
 
 export const antagonistKey = canonicalExerciseKey
 
 /**
- * Effective setting for an exercise. Unset = ON for every recognised movement
- * pattern (all strength lifts) and OFF for unrecognised work (swim, intervals…).
+ * Effective setting for an exercise; null = not applicable (no recommended
+ * cue and no custom one) — nothing is rendered for it. Unset = ON.
  */
-export function resolveAntagonist(state: AntagonistState, name: string): ResolvedAntagonist {
+export function resolveAntagonist(state: AntagonistState, name: string): ResolvedAntagonist | null {
   const rec = recommendAntagonist(name)
   const pref = state[antagonistKey(name)]
   const custom = pref?.antagonist_cue?.trim() ?? ''
+  if (!rec && !custom) return null
   return {
-    show: pref ? pref.show_antagonist_posing : rec.pattern !== 'fallback',
-    cue: custom || rec.cue,
-    recommendedCue: rec.cue,
-    isCustom: custom.length > 0 && custom !== rec.cue,
-    pattern: rec.pattern,
+    show: pref ? pref.show_antagonist_posing : true,
+    cue: custom || rec!.cue,
+    recommendedCue: rec?.cue ?? '',
+    isCustom: custom.length > 0 && custom !== rec?.cue,
+    pattern: rec?.pattern ?? null,
   }
 }
 
@@ -140,16 +115,17 @@ export function withAntagonistPref(
   const key = antagonistKey(trimmedName)
   const current = resolveAntagonist(state, trimmedName)
   const prev = state[key]
+  const recommended = current?.recommendedCue ?? ''
   const cue =
     patch.antagonist_cue !== undefined
       ? clampCue(patch.antagonist_cue)
       : (prev?.antagonist_cue ?? '')
   const next: AntagonistPref = {
     exercise_name: trimmedName,
-    show_antagonist_posing: patch.show_antagonist_posing ?? current.show,
+    show_antagonist_posing: patch.show_antagonist_posing ?? current?.show ?? true,
     // Saving the recommendation verbatim stores no override, so future
     // mapping improvements still reach this exercise.
-    antagonist_cue: cue && cue !== current.recommendedCue ? cue : '',
+    antagonist_cue: cue && cue !== recommended ? cue : '',
     updatedAt: updatedAt > (prev?.updatedAt ?? '') ? updatedAt : bump(prev!.updatedAt),
   }
   return { ...state, [key]: next }
@@ -180,7 +156,11 @@ export function normalizeAntagonistState(raw: unknown): AntagonistState {
     const entry: AntagonistPref = {
       exercise_name: name,
       show_antagonist_posing: v.show_antagonist_posing,
-      antagonist_cue: typeof v.antagonist_cue === 'string' ? clampCue(v.antagonist_cue) : '',
+      // Legacy auto-saved anatomical cues are dropped (deterministic on every device).
+      antagonist_cue:
+        typeof v.antagonist_cue === 'string' && !LEGACY_CUE_RE.test(v.antagonist_cue)
+          ? clampCue(v.antagonist_cue)
+          : '',
       updatedAt,
     }
     if (!out[key] || entry.updatedAt > out[key].updatedAt) out[key] = entry

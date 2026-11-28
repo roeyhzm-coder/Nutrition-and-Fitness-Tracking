@@ -4,7 +4,7 @@ import { useAppData } from '../../context/AppDataContext'
 import { useLocalStorage } from '../../hooks/useLocalStorage'
 import { useTodayKey } from '../../hooks/useTodayKey'
 import { planSlotSwap } from '../../lib/skillSlotSwap'
-import { describeFocusSlotChanges, reconcileFocusSlotDays } from '../../lib/skillFocusSlot'
+import { describeSlotChanges, reconcileSlotDays } from '../../lib/skillSlots'
 import {
   activateTier,
   blockWeekInfo,
@@ -197,8 +197,8 @@ export function SkillTreePanel() {
     const rival = focusRival(node.branchId)
     const focus = (prev: typeof skillTree) =>
       soloFocusInCategory(activateTier(prev, nodeId, { slotsApplied }), node.branchId)
-    // The pull focus slot follows automatically (AppData reconciler); preview it for the toast.
-    const slot = describeFocusSlotChanges(reconcileFocusSlotDays(workoutDays, focus(skillTree)).changes)
+    // Designated slots follow automatically (AppData reconciler); preview it for the toast.
+    const slot = describeSlotChanges(reconcileSlotDays(workoutDays, focus(skillTree)).changes)
     updateSkillTree(focus)
     return [rival ? `${rival.branch.title} עבר לבתור.` : null, slot].filter(Boolean).join(' ') || null
   }
