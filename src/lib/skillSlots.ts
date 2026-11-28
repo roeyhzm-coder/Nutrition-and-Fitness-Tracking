@@ -14,12 +14,14 @@
  */
 
 import { block3SeedExercises } from '../data/workouts'
+import { seedSkillNodes } from './skillTreeSeed'
 import {
   liveBranches,
   liveNodes,
   matchesLink,
   type SkillSlotExercise,
   type SkillSlotRecipe,
+  type SkillNode,
   type SkillSlotRole,
   type SkillTreeState,
 } from './skillTree'
@@ -71,7 +73,21 @@ export function slotKeyOf(slot: Pick<SkillSlotRecipe, 'target' | 'role'>): Skill
 
 /** True when the reconciler owns this recipe (it must not be written by hand). */
 export function isManagedSlot(slot: Pick<SkillSlotRecipe, 'target' | 'role'>): boolean {
-  return slotKeyOf(slot) != null
+  return slotKeyOf(slot) != null || slot.target === 'morningB'
+}
+
+/**
+ * Slot of a seed stage comes from the seed itself, never from the synced copy:
+ * an older bundle that doesn't know a role (e.g. legs_strength_slot) rewrites
+ * it to a fallback role, and two slots claiming one exercise would swap it
+ * back and forth forever.
+ */
+const SEED_SLOT_KEYS: ReadonlyMap<string, SkillSlotKey | null> = new Map(
+  seedSkillNodes().map((n) => [n.id, n.slots[0] ? slotKeyOf(n.slots[0]) : null]),
+)
+
+function nodeSlotKey(node: SkillNode, slot: SkillSlotRecipe): SkillSlotKey | null {
+  return SEED_SLOT_KEYS.has(node.id) ? SEED_SLOT_KEYS.get(node.id)! : slotKeyOf(slot)
 }
 
 function targetOfSession(name: string, sourceTemplateId?: string | null): ProgramTarget | null {
@@ -102,7 +118,11 @@ function seedDefault(def: SlotDef): { exercise: Exercise | null; index: number }
   return index < 0 ? { exercise: null, index: list.length } : { exercise: list[index]!, index }
 }
 
-/** Every name that may sit in a slot: default + legacy + all tiers' recipes of that slot. */
+/**
+ * Every name that may sit in a slot: default + legacy + all tiers' recipes of
+ * that slot — minus anything that is another slot's default, so two slots can
+ * never claim the same exercise.
+ */
 function familyOf(def: SlotDef, tree: SkillTreeState): string {
   const names = new Set<string>()
   if (def.defaultAlias) names.add(def.defaultAlias)
@@ -110,11 +130,14 @@ function familyOf(def: SlotDef, tree: SkillTreeState): string {
   for (const node of Object.values(tree.nodes)) {
     if (node.deleted) continue
     for (const slot of node.slots) {
-      if (slotKeyOf(slot) !== def.key) continue
+      if (nodeSlotKey(node, slot) !== def.key) continue
       for (const e of slot.exercises) if (e.name.trim()) names.add(e.name.trim())
     }
   }
-  return [...names].join('|')
+  const foreign = SLOT_DEFS.filter((d) => d.key !== def.key && d.target === def.target && d.defaultAlias)
+  return [...names]
+    .filter((name) => name === def.defaultAlias || !foreign.some((d) => matchesLink(name, d.defaultAlias!)))
+    .join('|')
 }
 
 /** The exercise each slot must hold for the current tree. */
@@ -123,7 +146,7 @@ function desiredSlots(tree: SkillTreeState): Desired[] {
   return SLOT_DEFS.map((def) => {
     for (const branch of focused) {
       const node = liveNodes(tree, branch.id).find((n) => n.tierStatus === 'active')
-      const slot = node?.slots.find((s) => slotKeyOf(s) === def.key)
+      const slot = node?.slots.find((s) => nodeSlotKey(node, s) === def.key)
       const exercise = slot?.exercises[0]
       if (node && exercise) {
         return { def, stageId: node.id, exercise, index: seedDefault(def).index }
@@ -226,6 +249,25 @@ export function reconcileSlotList(
   return { list: changes.length ? next : list, changes, placed }
 }
 
+/**
+ * Changes that are safe to write: the result must be a fixed point (a second
+ * pass changes nothing). Anything else is a conflict in the data — skip it
+ * instead of rewriting the plan (and Supabase) in a loop.
+ */
+export function stableSlotDays(
+  days: WorkoutDay[],
+  tree: SkillTreeState,
+  at = new Date().toISOString(),
+): ReturnType<typeof reconcileSlotDays> {
+  const first = reconcileSlotDays(days, tree, at)
+  if (!first.changes.length) return first
+  if (reconcileSlotDays(first.days, tree, at).changes.length) {
+    console.warn('[skillSlots] unstable slot reconcile skipped', first.changes)
+    return { days, changes: [], placed: [] }
+  }
+  return first
+}
+
 /** Reconcile every Block 3 session of the weekly plan (pure). */
 export function reconcileSlotDays(
   days: WorkoutDay[],
@@ -267,6 +309,8 @@ export function reconcileSlotTemplates(
     if (!target) return t
     const r = reconcileSlotList(t.exercises, target, tree, at)
     if (!r.changes.length) return t
+    // Fixed-point guard (see stableSlotDays).
+    if (reconcileSlotList(r.list, target, tree, at).changes.length) return t
     changed = true
     return { ...t, exercises: r.list, updatedAt: at }
   })

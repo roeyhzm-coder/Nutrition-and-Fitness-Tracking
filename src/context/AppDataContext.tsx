@@ -183,7 +183,7 @@ import {
   SKILL_TREE_STORAGE_KEY,
   type SkillTreeState,
 } from '../lib/skillTree'
-import { reconcileSlotDays, reconcileSlotTemplates } from '../lib/skillSlots'
+import { reconcileSlotTemplates, stableSlotDays } from '../lib/skillSlots'
 import {
   BODY_LOG_STORAGE_KEY,
   bodyLogHistory as deriveBodyLogHistory,
@@ -862,14 +862,21 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!activeProgram) return
     const at = new Date().toISOString()
-    const days = reconcileSlotDays(activeProgram.days, skillTree, at)
+    const days = stableSlotDays(activeProgram.days, skillTree, at)
     if (days.changes.length) {
       const programId = activeProgram.id
-      const rows = days.placed
-        .filter((ex) => ex.defaultSets?.length)
-        .map((ex) =>
-          storedDefaultsFromValues(ex.name, { ...defaultsFromExercise(ex), metric: resolveExerciseMetric(ex) }, at, programId),
-        )
+      // One row per exercise (the same stage sits on Sun + Tue): a batch
+      // upsert with a repeated key is rejected by Postgres.
+      const rows = [
+        ...new Map(
+          days.placed
+            .filter((ex) => ex.defaultSets?.length)
+            .map((ex) =>
+              storedDefaultsFromValues(ex.name, { ...defaultsFromExercise(ex), metric: resolveExerciseMetric(ex) }, at, programId),
+            )
+            .map((row) => [row.exerciseKey, row] as const),
+        ).values(),
+      ]
       if (rows.length) {
         rememberExerciseDefaults(Object.fromEntries(rows.map((row) => [row.exerciseKey, row])))
         void pushExerciseDefaults(rows).then((res) => {
@@ -877,7 +884,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         })
       }
       setWorkoutPrograms((prev) =>
-        updateActiveProgramDays(prev, programId, (current) => reconcileSlotDays(current, skillTree, at).days),
+        updateActiveProgramDays(prev, programId, (current) => stableSlotDays(current, skillTree, at).days),
       )
     }
     if (reconcileSlotTemplates(workoutTemplates, skillTree, at).changed) {
