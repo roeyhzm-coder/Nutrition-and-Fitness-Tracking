@@ -77,6 +77,54 @@ export type MorningAiReview = {
 /** Evening forearms reminder check for one date (`done: false` = tombstone). */
 export type EveningCheck = { done: boolean; updatedAt: string }
 
+/** Which training days an evening forearms item belongs to. */
+export type EveningDayType = 'pull' | 'push'
+export type EveningItemId = 'gripper' | 'flexbar'
+
+/** Editable evening forearms item (per-item last-write-wins). */
+export type EveningItem = {
+  id: EveningItemId
+  name: string
+  prescription: string
+  dayType: EveningDayType
+  updatedAt: string
+}
+
+export const EVENING_ITEM_IDS: readonly EveningItemId[] = ['gripper', 'flexbar']
+
+/**
+ * Block 3 days for 48h grip recovery: pull / combined days (Sun · Tue · Fri)
+ * and push / complementary days (Mon · Wed · Sat). Thursday is forearm rest.
+ * JS weekdays (0 = Sunday).
+ */
+export const EVENING_DAYS: Readonly<Record<EveningDayType, readonly number[]>> = {
+  pull: [0, 2, 5],
+  push: [1, 3, 6],
+}
+export const EVENING_DAY_LABELS: Readonly<Record<EveningDayType, { title: string; days: string }>> = {
+  pull: { title: 'מתאים ליום משיכה', days: "א' · ג' · ו'" },
+  push: { title: 'מתאים ליום דחיפה', days: "ב' · ד' · ש'" },
+}
+
+export function defaultEveningItems(): Record<EveningItemId, EveningItem> {
+  return {
+    gripper: {
+      id: 'gripper',
+      name: 'גריפר (Hand Gripper)',
+      prescription: '3 × 5-8 איטי לכל יד',
+      dayType: 'pull',
+      updatedAt: EPOCH,
+    },
+    flexbar: {
+      id: 'flexbar',
+      name: 'מוט פיתול (FlexBar)',
+      prescription: '3 × 10-15 סיבובים איטיים לכל יד',
+      dayType: 'push',
+      updatedAt: EPOCH,
+    },
+  }
+}
+
 export type MorningRoutineState = {
   /** Day 1 of the morning routine (relative week numbering). */
   startDate: string
@@ -90,6 +138,8 @@ export type MorningRoutineState = {
    * from `completions`, so they never affect the morning 6/7 consistency.
    */
   evening: Record<string, EveningCheck>
+  /** The two evening forearms items (name / prescription / pull or push days). */
+  eveningItems: Record<EveningItemId, EveningItem>
 }
 
 export const MORNING_WEEKLY_TARGET = 6
@@ -232,6 +282,7 @@ export function createDefaultMorningState(today = localDateKey()): MorningRoutin
       updatedAt: EPOCH,
     },
     evening: {},
+    eveningItems: defaultEveningItems(),
   }
 }
 
@@ -329,6 +380,25 @@ function parseEvening(raw: unknown): Record<string, EveningCheck> {
   return out
 }
 
+function parseEveningItems(raw: unknown): Record<EveningItemId, EveningItem> {
+  const out = defaultEveningItems()
+  if (!isRecord(raw)) return out
+  for (const id of EVENING_ITEM_IDS) {
+    const value = raw[id]
+    if (!isRecord(value)) continue
+    const name = str(value.name, out[id].name, 80).trim()
+    const prescription = str(value.prescription, out[id].prescription, 120).trim()
+    out[id] = {
+      id,
+      name: name || out[id].name,
+      prescription: prescription || out[id].prescription,
+      dayType: value.dayType === 'push' || value.dayType === 'pull' ? value.dayType : out[id].dayType,
+      updatedAt: stamp(value.updatedAt),
+    }
+  }
+  return out
+}
+
 function normalizeInterval(value: unknown): number {
   const n = Math.round(Number(value))
   return Number.isFinite(n) && n >= 1 ? Math.min(365, n) : MORNING_AI_INTERVAL_DAYS
@@ -354,6 +424,7 @@ export function normalizeMorningState(raw: unknown): MorningRoutineState {
       updatedAt: stamp(review.updatedAt),
     },
     evening: parseEvening(raw.evening),
+    eveningItems: parseEveningItems(raw.eveningItems),
   }
 }
 
@@ -397,6 +468,16 @@ export function mergeMorningState(
     weekNotes: mergeWeekNotes(local.weekNotes, remote.weekNotes),
     aiReview: remote.aiReview.updatedAt > local.aiReview.updatedAt ? remote.aiReview : local.aiReview,
     evening,
+    eveningItems: {
+      gripper:
+        remote.eveningItems.gripper.updatedAt > local.eveningItems.gripper.updatedAt
+          ? remote.eveningItems.gripper
+          : local.eveningItems.gripper,
+      flexbar:
+        remote.eveningItems.flexbar.updatedAt > local.eveningItems.flexbar.updatedAt
+          ? remote.eveningItems.flexbar
+          : local.eveningItems.flexbar,
+    },
   }
 }
 

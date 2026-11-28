@@ -174,6 +174,8 @@ import {
   normalizeMorningState,
   type MorningRoutineDef,
   type MorningRoutineId,
+  type EveningItem,
+  type EveningItemId,
   type MorningRoutineState,
 } from '../lib/morningRoutine'
 import {
@@ -232,6 +234,11 @@ type AppDataContextValue = {
   setMorningCompletion: (date: string, routine: MorningRoutineId | null) => void
   /** Evening forearms reminder: mark / unmark a date (synced with the morning payload). */
   setEveningForearmsDone: (date: string, done: boolean) => void
+  /** Edit an evening forearms item (name / prescription / pull or push days). */
+  updateEveningItem: (
+    id: EveningItemId,
+    patch: Partial<Pick<EveningItem, 'name' | 'prescription' | 'dayType'>>,
+  ) => void
   setMorningWeekCount: (
     weekStart: Date,
     count: number,
@@ -1393,6 +1400,17 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     (date: string, done: boolean) => {
       const updatedAt = new Date().toISOString()
       updateMorning((prev) => ({ ...prev, evening: { ...prev.evening, [date]: { done, updatedAt } } }))
+    },
+    [updateMorning],
+  )
+
+  const updateEveningItem = useCallback(
+    (id: EveningItemId, patch: Partial<Pick<EveningItem, 'name' | 'prescription' | 'dayType'>>) => {
+      const updatedAt = new Date().toISOString()
+      updateMorning((prev) => ({
+        ...prev,
+        eveningItems: { ...prev.eveningItems, [id]: { ...prev.eveningItems[id], ...patch, updatedAt } },
+      }))
     },
     [updateMorning],
   )
@@ -2786,6 +2804,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       morningRoutine,
       setMorningCompletion,
       setEveningForearmsDone,
+      updateEveningItem,
       setMorningWeekCount,
       setMorningWeekNote,
       updateMorningRoutine,
@@ -2905,6 +2924,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       morningRoutine,
       setMorningCompletion,
       setEveningForearmsDone,
+      updateEveningItem,
       setMorningWeekCount,
       setMorningWeekNote,
       updateMorningRoutine,
