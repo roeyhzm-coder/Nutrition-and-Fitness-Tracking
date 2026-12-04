@@ -103,8 +103,14 @@ export const EVENING_DAYS: Readonly<Record<EveningDayType, readonly number[]>> =
   push: [1, 3, 4, 6],
 }
 export const EVENING_DAY_LABELS: Readonly<Record<EveningDayType, { title: string; days: string }>> = {
-  pull: { title: 'שגרה A', days: "א' · ג' · ו'" },
-  push: { title: 'שגרה B', days: "ב' · ד' · ה' · ש'" },
+  pull: { title: 'שגרה A', days: "א׳ · ג׳ · ו׳" },
+  push: { title: 'שגרה B', days: "ב׳ · ד׳ · ה׳ · ש׳" },
+}
+
+/** Compact pairing legend lines for the evening forearms card. */
+export const EVENING_PAIRING_LEGEND: Readonly<Record<EveningItemId, string>> = {
+  gripper: "גריפר: שגרה A · משיכה/משולב (א׳·ג׳·ו׳)",
+  flexbar: "FlexBar: שגרה B · דחיפה/מנוחה (ב׳·ד׳·ה׳·ש׳)",
 }
 
 /** Card header when this item is today's evening work. */
@@ -214,9 +220,30 @@ export const MORNING_ROUTINE_LABELS: Record<MorningRoutineId, string> = {
   B: 'שגרה B',
 }
 
+/**
+ * 3-way pairing shown on the A/B switcher and section header:
+ * morning routine · workout type · evening forearms · weekdays.
+ */
+export const MORNING_ROUTINE_PAIRING: Record<
+  MorningRoutineId,
+  { line1: string; line2: string; header: string }
+> = {
+  A: {
+    line1: 'משיכה / משולב · גריפר בערב',
+    line2: "א׳ · ג׳ · ו׳",
+    header: 'בוקר ליום משיכה / משולב · גריפר בערב',
+  },
+  B: {
+    line1: 'דחיפה / מנוחה · FlexBar בערב',
+    line2: "ב׳ · ד׳ · ה׳ · ש׳",
+    header: 'בוקר ליום דחיפה / מנוחה · FlexBar בערב',
+  },
+}
+
+/** Flat subtitle for exports / legacy callers (line1 · line2). */
 export const MORNING_ROUTINE_SUBTITLES: Record<MorningRoutineId, string> = {
-  A: "א' · ג' · ו' · גריפר בערב",
-  B: "ב' · ד' · ה' · ש' · FlexBar בערב",
+  A: `${MORNING_ROUTINE_PAIRING.A.line1} · ${MORNING_ROUTINE_PAIRING.A.line2}`,
+  B: `${MORNING_ROUTINE_PAIRING.B.line1} · ${MORNING_ROUTINE_PAIRING.B.line2}`,
 }
 
 const SHARED_OPENERS: Omit<MorningExercise, 'id'>[] = [
@@ -248,7 +275,7 @@ export function defaultMorningRoutine(id: MorningRoutineId): MorningRoutineDef {
   if (id === 'A') {
     return {
       id,
-      title: 'בוקר לפני יום משיכה',
+      title: MORNING_ROUTINE_PAIRING.A.header,
       meta: '5 תרגילים · כ-6 דקות',
       footerNote: 'הניגוד בבוקר B: הולו ↔ סופרמן · תלייה ↔ עמידת ידיים',
       updatedAt: EPOCH,
@@ -286,7 +313,7 @@ export function defaultMorningRoutine(id: MorningRoutineId): MorningRoutineDef {
   }
   return {
     id,
-    title: 'בוקר לפני יום דחיפה',
+    title: MORNING_ROUTINE_PAIRING.B.header,
     meta: '5 תרגילים · כ-6 דקות',
     footerNote: '',
     updatedAt: EPOCH,

@@ -7,7 +7,7 @@ import {
   effectiveMorningStart,
   MORNING_ROUTINE_IDS,
   MORNING_ROUTINE_LABELS,
-  MORNING_ROUTINE_SUBTITLES,
+  MORNING_ROUTINE_PAIRING,
   suggestedMorningRoutine,
   type MorningExercise,
   type MorningRoutineId,
@@ -108,18 +108,21 @@ export function MorningRoutinePanel() {
               aria-selected={active}
               onClick={() => setSelected(id)}
               className={[
-                'flex min-h-12 flex-col items-center justify-center rounded-xl px-2 py-1.5 text-center transition',
+                'flex min-h-[3.25rem] flex-col items-center justify-center rounded-xl px-1.5 py-1.5 text-center transition',
                 active
                   ? 'bg-white text-blue-700 shadow-sm shadow-slate-300/60'
                   : 'text-muted hover:text-text',
               ].join(' ')}
             >
-              <span className="flex items-center gap-1 text-sm font-bold">
+              <span className="flex items-center gap-1 text-sm font-bold leading-tight">
                 {MORNING_ROUTINE_LABELS[id]}
                 {doneToday ? <Check className="size-3.5 text-teal-600" strokeWidth={3} /> : null}
               </span>
-              <span className="text-[11px] font-medium opacity-80">
-                {MORNING_ROUTINE_SUBTITLES[id]}
+              <span className="mt-0.5 text-[10px] font-semibold leading-tight">
+                {MORNING_ROUTINE_PAIRING[id].line1}
+              </span>
+              <span className="text-[10px] font-medium leading-tight text-slate-500 opacity-90">
+                {MORNING_ROUTINE_PAIRING[id].line2}
               </span>
             </button>
           )
@@ -129,8 +132,8 @@ export function MorningRoutinePanel() {
       <section className="space-y-3">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="font-display text-lg font-extrabold tracking-tight text-text">
-              {routine.title}
+            <h2 className="font-display text-base font-extrabold leading-snug tracking-tight text-text sm:text-lg">
+              {MORNING_ROUTINE_PAIRING[selected].header}
             </h2>
             {routine.meta ? <p className="text-xs font-medium text-muted">{routine.meta}</p> : null}
           </div>

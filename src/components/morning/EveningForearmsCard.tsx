@@ -6,6 +6,7 @@ import {
   EVENING_DAY_LABELS,
   EVENING_DAYS,
   EVENING_ITEM_IDS,
+  EVENING_PAIRING_LEGEND,
   EVENING_TODAY_TITLE,
   type EveningDayType,
   type EveningItem,
@@ -54,9 +55,11 @@ export function EveningForearmsCard() {
         </button>
       </div>
 
-      <p className="text-[10px] font-medium text-muted">
-        שגרה A: א׳·ג׳·ו׳ · שגרה B: ב׳·ד׳·ה׳·ש׳ · לא נספר ב־6/7 בוקר
-      </p>
+      <div className="space-y-0.5 text-[10px] font-medium leading-snug text-muted">
+        <p className="truncate">{EVENING_PAIRING_LEGEND.gripper}</p>
+        <p className="truncate">{EVENING_PAIRING_LEGEND.flexbar}</p>
+        <p className="text-[9px] opacity-80">לא נספר ב־6/7 בוקר</p>
+      </div>
 
       <ul className="space-y-1.5">
         {items.map((item) => {
