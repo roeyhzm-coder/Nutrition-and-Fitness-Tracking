@@ -1,12 +1,9 @@
 import { ExerciseStickmanSvg } from '../ExerciseStickmanSvg'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  ArrowDown,
-  ArrowUp,
   Check,
   ChevronDown,
   Dumbbell,
-  ListOrdered,
   Loader2,
   Minus,
   Plus,
@@ -18,6 +15,7 @@ import {
 import { useWorkoutSession } from '../../context/WorkoutSessionContext'
 import { useAppData } from '../../context/AppDataContext'
 import { useSkillStageActions } from '../skills/useSkillTree'
+import { moveItem, useVerticalListDrag } from '../../hooks/useVerticalListDrag'
 import {
   focusSkillItems,
   SKILL_EXERCISE_PREFIX,
@@ -48,11 +46,18 @@ import {
 import type { ExerciseMetric, LoggedExercise } from '../../lib/types'
 import { Button } from '../ui/button'
 import { IconButton } from '../ui/IconButton'
-import { Modal } from '../ui/Modal'
 import { NumericInput } from '../ui/NumericInput'
+import { DragGripHandle } from './DragGripHandle'
 import { ExerciseNotesAccordion } from './ExerciseNotesAccordion'
 import { MetricToggle } from './MetricToggle'
 import { AntagonistStrip, AntagonistToggle } from './AntagonistPosing'
+
+const ORDER_TOAST_MS = 5000
+const ORDER_SAVED_MS = 1500
+
+type OrderToast =
+  | { kind: 'ask'; key: number }
+  | { kind: 'saved'; key: number }
 
 const inputClass =
   'field px-2 text-center tabular-nums'
@@ -151,6 +156,9 @@ type ExerciseBlockProps = {
   completedStage: number | null
   onAdvanceSkill: (item: SkillFocusItem) => void
   sessionIntensity: 'heavy' | 'controlled' | null
+  dragging: boolean
+  itemBind: ReturnType<ReturnType<typeof useVerticalListDrag>['bindItem']>
+  handleBind: ReturnType<ReturnType<typeof useVerticalListDrag>['bindHandle']>
 }
 
 /** "🎯 מיקוד עץ מיומנויות" header: stage, pass criterion and instant promotion. */
@@ -216,6 +224,9 @@ function ExerciseBlock({
   completedStage,
   onAdvanceSkill,
   sessionIntensity,
+  dragging,
+  itemBind,
+  handleBind,
 }: ExerciseBlockProps) {
   const {
     updateSet,
@@ -303,15 +314,21 @@ function ExerciseBlock({
   const setGridClass =
     'grid grid-cols-[1.75rem_minmax(0,1.15fr)_minmax(0,1fr)_2.5rem_2.5rem] items-center gap-1.5 sm:gap-2'
 
+  const { ref: itemRef, ...itemRest } = itemBind
+
   return (
     <li
+      ref={itemRef}
+      {...itemRest}
       className={[
-        'rounded-2xl border p-4 transition',
-        allDone
-          ? 'border-blue-200 bg-blue-50'
-          : skill
-            ? 'border-indigo-200 bg-white ring-1 ring-indigo-100'
-            : 'border-slate-200 bg-white',
+        'rounded-2xl border p-4 transition-shadow duration-150',
+        dragging
+          ? 'relative z-30 border-sky-300 bg-white shadow-xl ring-2 ring-sky-400/50'
+          : allDone
+            ? 'border-blue-200 bg-blue-50'
+            : skill
+              ? 'border-indigo-200 bg-white ring-1 ring-indigo-100'
+              : 'border-slate-200 bg-white',
       ].join(' ')}
     >
       {skill ? <SkillStageBanner item={skill} onAdvance={() => onAdvanceSkill(skill)} /> : null}
@@ -320,7 +337,8 @@ function ExerciseBlock({
           ✅ שלב {completedStage} בעץ המיומנויות הושלם באימון הזה
         </p>
       ) : null}
-      <div className="flex items-start gap-3">
+      <div className="flex items-start gap-2">
+        <DragGripHandle className="-ms-1 -mt-0.5" {...handleBind} />
         <div className="flex shrink-0 flex-col items-center gap-1">
           <ExerciseStickmanSvg name={exercise.name} />
           {exercise.mediaUrl || exercise.imageUrl ? (
@@ -584,19 +602,65 @@ function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
   const skillItems = focusSkillItems(skillTree)
   const [skillToast, setSkillToast] = useState<string | null>(null)
   const skillToastTimer = useRef<number | null>(null)
-  const [reorderOpen, setReorderOpen] = useState(false)
-  const [draftOrder, setDraftOrder] = useState<string[]>([])
+  const [orderToast, setOrderToast] = useState<OrderToast | null>(null)
+  const orderToastTimer = useRef<number | null>(null)
   const sessionIntensity = intensityFromWorkoutName(workout.workoutName)
   const intensityMeta = getSessionIntensityMeta({
     name: workout.workoutName,
     sessionIntensity: sessionIntensity ?? undefined,
   })
+
+  const clearOrderToastTimer = useCallback(() => {
+    if (orderToastTimer.current != null) {
+      window.clearTimeout(orderToastTimer.current)
+      orderToastTimer.current = null
+    }
+  }, [])
+
+  const showOrderAskToast = useCallback(() => {
+    clearOrderToastTimer()
+    const key = Date.now()
+    setOrderToast({ kind: 'ask', key })
+    orderToastTimer.current = window.setTimeout(() => {
+      setOrderToast((prev) => (prev?.kind === 'ask' && prev.key === key ? null : prev))
+      orderToastTimer.current = null
+    }, ORDER_TOAST_MS)
+  }, [clearOrderToastTimer])
+
+  const exerciseIdsRef = useRef(workout.exercises.map((ex) => ex.exerciseId))
+  exerciseIdsRef.current = workout.exercises.map((ex) => ex.exerciseId)
+
+  const onLiveMove = useCallback(
+    (from: number, to: number) => {
+      const next = moveItem(exerciseIdsRef.current, from, to)
+      exerciseIdsRef.current = next
+      reorderActiveExercises(next)
+    },
+    [reorderActiveExercises],
+  )
+
+  const onDropReorder = useCallback(
+    (from: number, to: number) => {
+      if (from === to) return
+      showOrderAskToast()
+    },
+    [showOrderAskToast],
+  )
+
+  const { drag, bindItem, bindHandle } = useVerticalListDrag({
+    count: workout.exercises.length,
+    onMove: onLiveMove,
+    onDrop: onDropReorder,
+  })
+
   useEffect(
     () => () => {
       if (skillToastTimer.current != null) window.clearTimeout(skillToastTimer.current)
+      if (orderToastTimer.current != null) window.clearTimeout(orderToastTimer.current)
     },
     [],
   )
+
   function advanceSkill(item: SkillFocusItem) {
     const message = advanceStage(item.nodeId)
     if (!message) return
@@ -604,51 +668,32 @@ function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
     if (skillToastTimer.current != null) window.clearTimeout(skillToastTimer.current)
     skillToastTimer.current = window.setTimeout(() => setSkillToast(null), 6000)
   }
+
   function completedStageOf(exerciseId: string): number | null {
     if (!exerciseId.startsWith(SKILL_EXERCISE_PREFIX)) return null
     const node = skillTree.nodes[exerciseId.slice(SKILL_EXERCISE_PREFIX.length)]
     return node?.tierStatus === 'mastered' ? node.order : null
   }
-  function openReorder() {
-    setDraftOrder(workout.exercises.map((ex) => ex.exerciseId))
-    setReorderOpen(true)
-  }
-  function moveDraft(index: number, dir: -1 | 1) {
-    const next = index + dir
-    if (next < 0 || next >= draftOrder.length) return
-    setDraftOrder((prev) => {
-      const copy = [...prev]
-      const tmp = copy[index]!
-      copy[index] = copy[next]!
-      copy[next] = tmp
-      return copy
-    })
-  }
-  const draftChanged = useMemo(() => {
-    if (draftOrder.length !== workout.exercises.length) return false
-    return draftOrder.some((id, i) => id !== workout.exercises[i]?.exerciseId)
-  }, [draftOrder, workout.exercises])
-  const draftRows = draftOrder
-    .map((id) => workout.exercises.find((ex) => ex.exerciseId === id))
-    .filter((ex): ex is LoggedExercise => !!ex)
 
-  function applyReorderSessionOnly() {
-    reorderActiveExercises(draftOrder)
-    setReorderOpen(false)
-  }
-  function applyReorderAsDefault() {
-    reorderActiveExercises(draftOrder)
-    const orderedNames = draftRows.map((ex) => ex.name)
+  function saveOrderAsDefault() {
+    clearOrderToastTimer()
+    const orderedNames = workout.exercises.map((ex) => ex.name)
     const linkedDay = workout.linkedDayId
       ? activeProgram?.days.find((d) => d.id === workout.linkedDayId)
       : null
-    const session = linkedDay?.sessions.find((s) => s.name === workout.workoutName) ?? linkedDay?.sessions[0]
+    const session =
+      linkedDay?.sessions.find((s) => s.name === workout.workoutName) ?? linkedDay?.sessions[0]
     saveWorkoutExerciseOrder({
       workoutName: workout.workoutName,
       sourceTemplateId: session?.sourceTemplateId,
       orderedNames,
     })
-    setReorderOpen(false)
+    const key = Date.now()
+    setOrderToast({ kind: 'saved', key })
+    orderToastTimer.current = window.setTimeout(() => {
+      setOrderToast((prev) => (prev?.kind === 'saved' && prev.key === key ? null : prev))
+      orderToastTimer.current = null
+    }, ORDER_SAVED_MS)
   }
 
   return (
@@ -657,109 +702,113 @@ function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
       dir="rtl"
     >
       <div className="mx-auto w-full max-w-3xl shrink-0">
-          <header className="shrink-0 border-b border-slate-200 bg-white/95 px-4 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] pb-3 backdrop-blur-md">
-            <div className="flex items-center gap-2">
-              <div className="min-w-0 flex-1">
-                <p className="text-xs text-muted">{workout.programName}</p>
-                <h1 className="truncate font-display text-lg font-bold text-text">
-                  {workout.workoutName}
-                </h1>
-                {intensityMeta ? (
-                  <span
-                    className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${intensityMeta.className}`}
-                  >
-                    {intensityMeta.label}
-                  </span>
-                ) : null}
-              </div>
-              <Button
-                type="button"
-                variant="surface"
-                className="min-h-10 gap-1 px-2.5 text-xs"
-                onClick={openReorder}
-              >
-                <ListOrdered className="size-3.5" strokeWidth={2} />
-                סדר
-              </Button>
-              <span className="rounded-2xl bg-slate-100 px-3 py-2 font-mono text-sm tabular-nums text-text">
-                {elapsed}
-              </span>
-              <IconButton label="מזער" onClick={onMinimize}>
-                <ChevronDown className="size-4" strokeWidth={1.75} />
-              </IconButton>
-              <IconButton
-                label="בטל אימון"
-                tone="danger"
-                onClick={() => {
-                  if (window.confirm('לבטל את האימון? הנתונים שהוזנו לא יישמרו.')) onCancel()
-                }}
-              >
-                <X className="size-4" strokeWidth={1.75} />
-              </IconButton>
+        <header className="shrink-0 border-b border-slate-200 bg-white/95 px-4 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] pb-3 backdrop-blur-md">
+          <div className="flex items-center gap-2">
+            <div className="min-w-0 flex-1">
+              <p className="text-xs text-muted">{workout.programName}</p>
+              <h1 className="truncate font-display text-lg font-bold text-text">
+                {workout.workoutName}
+              </h1>
+              {intensityMeta ? (
+                <span
+                  className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${intensityMeta.className}`}
+                >
+                  {intensityMeta.label}
+                </span>
+              ) : null}
             </div>
-            <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100 ring-1 ring-slate-200">
-              <div
-                className="h-full rounded-full bg-blue-600 transition-all"
-                style={{ width: `${allSets.length ? (doneSets / allSets.length) * 100 : 0}%` }}
-              />
-            </div>
-            <p className="mt-1 text-[11px] text-muted">
-              {doneSets} / {allSets.length} סטים בוצעו
-            </p>
-          </header>
+            <span className="rounded-2xl bg-slate-100 px-3 py-2 font-mono text-sm tabular-nums text-text">
+              {elapsed}
+            </span>
+            <IconButton label="מזער" onClick={onMinimize}>
+              <ChevronDown className="size-4" strokeWidth={1.75} />
+            </IconButton>
+            <IconButton
+              label="בטל אימון"
+              tone="danger"
+              onClick={() => {
+                if (window.confirm('לבטל את האימון? הנתונים שהוזנו לא יישמרו.')) onCancel()
+              }}
+            >
+              <X className="size-4" strokeWidth={1.75} />
+            </IconButton>
+          </div>
+          <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100 ring-1 ring-slate-200">
+            <div
+              className="h-full rounded-full bg-blue-600 transition-all"
+              style={{ width: `${allSets.length ? (doneSets / allSets.length) * 100 : 0}%` }}
+            />
+          </div>
+          <p className="mt-1 text-[11px] text-muted">
+            {doneSets} / {allSets.length} סטים בוצעו
+          </p>
+        </header>
       </div>
 
       <main className="no-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
         <ul className="mx-auto max-w-3xl space-y-4 px-4 pt-5 pb-40">
           {workout.exercises.map((ex, i) => (
             <ExerciseBlock
-              key={`${ex.exerciseId}-${i}`}
+              key={ex.exerciseId}
               exercise={ex}
               index={i}
               skill={skillItemForExercise(ex, skillItems)}
               completedStage={completedStageOf(ex.exerciseId)}
               onAdvanceSkill={advanceSkill}
               sessionIntensity={sessionIntensity}
+              dragging={drag?.activeIndex === i}
+              itemBind={bindItem(i)}
+              handleBind={bindHandle(i)}
             />
           ))}
         </ul>
       </main>
 
-      <Modal open={reorderOpen} title="סדר תרגילים" onClose={() => setReorderOpen(false)}>
-        <ul className="space-y-1">
-          {draftRows.map((ex, index) => (
-            <li
-              key={ex.exerciseId}
-              className="flex h-11 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2"
-            >
-              <span className="w-5 text-center text-xs font-bold text-muted">{index + 1}</span>
-              <span className="min-w-0 flex-1 truncate text-sm font-medium text-text">{ex.name}</span>
-              <IconButton label="למעלה" onClick={() => moveDraft(index, -1)} disabled={index === 0}>
-                <ArrowUp className="size-3.5" strokeWidth={2} />
-              </IconButton>
-              <IconButton
-                label="למטה"
-                onClick={() => moveDraft(index, 1)}
-                disabled={index === draftRows.length - 1}
-              >
-                <ArrowDown className="size-3.5" strokeWidth={2} />
-              </IconButton>
-            </li>
-          ))}
-        </ul>
-        {draftChanged ? (
-          <div className="mt-4 space-y-2 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))]">
-            <Button variant="accent" className="w-full" onClick={applyReorderSessionOnly}>
-              החל לאימון זה
-            </Button>
-            <Button variant="surface" className="w-full" onClick={applyReorderAsDefault}>
-              שמור כברירת מחדל
-            </Button>
-          </div>
-        ) : (
-          <p className="mt-3 text-center text-xs text-muted">הזז תרגילים עם ↑ / ↓</p>
-        )}
-      </Modal>
+      {orderToast ? (
+        <div
+          role="status"
+          className="fixed inset-x-4 bottom-24 z-40 mx-auto max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white px-3 py-2.5 shadow-xl shadow-slate-300/40"
+        >
+          {orderToast.kind === 'ask' ? (
+            <>
+              <div className="flex items-center gap-2">
+                <p className="min-w-0 flex-1 text-xs font-bold leading-snug text-text">
+                  סדר התרגילים עודכן · לשמור כברירת מחדל?
+                </p>
+                <button
+                  type="button"
+                  onClick={saveOrderAsDefault}
+                  className="shrink-0 rounded-full bg-blue-600 px-3 py-1.5 text-[11px] font-extrabold text-white transition hover:bg-blue-700 active:scale-[0.97]"
+                >
+                  שמור כברירת מחדל
+                </button>
+                <button
+                  type="button"
+                  aria-label="סגור"
+                  onClick={() => {
+                    clearOrderToastTimer()
+                    setOrderToast(null)
+                  }}
+                  className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted transition hover:bg-slate-100 hover:text-text"
+                >
+                  <X className="size-3.5" strokeWidth={2.25} />
+                </button>
+              </div>
+              <div className="mt-2 h-0.5 overflow-hidden rounded-full bg-slate-100">
+                <div
+                  key={orderToast.key}
+                  className="h-full origin-right rounded-full bg-sky-500"
+                  style={{
+                    animation: `tn-order-toast-shrink ${ORDER_TOAST_MS}ms linear forwards`,
+                  }}
+                />
+              </div>
+            </>
+          ) : (
+            <p className="text-center text-xs font-bold text-emerald-700">נשמר כברירת מחדל ✓</p>
+          )}
+        </div>
+      ) : null}
 
       {skillToast ? (
         <p

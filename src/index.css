@@ -52,6 +52,16 @@ body,
   scrollbar-width: none;
 }
 
+/* 5s "save order as default?" toast progress bar (RTL: shrink from the start edge). */
+@keyframes tn-order-toast-shrink {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
 body {
   margin: 0;
   font-family: var(--font-sans);

@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
-import { ArrowDown, ArrowUp, Pencil, Plus, Trash2 } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import { Pencil, Plus, Trash2 } from 'lucide-react'
 import type { Exercise, WorkoutDay, WorkoutTemplate } from '../../lib/types'
 import { uid } from '../../lib/types'
 import { useAppData } from '../../context/AppDataContext'
+import { moveItem, useVerticalListDrag } from '../../hooks/useVerticalListDrag'
 import { exerciseDefaultsKey } from '../../lib/exerciseDefaultsStore'
 import type { ExerciseForm } from '../../lib/exerciseForm'
 import {
@@ -13,6 +14,7 @@ import {
 import { Button } from '../ui/button'
 import { IconButton } from '../ui/IconButton'
 import { Modal } from '../ui/Modal'
+import { DragGripHandle } from './DragGripHandle'
 import {
   ExerciseDetails,
   ExerciseFormFields,
@@ -104,15 +106,14 @@ export function TemplateEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- seed only when opening / switching template
   }, [open, template?.id, isCreating])
 
-  function move(index: number, dir: -1 | 1) {
-    setExercises((prev) => {
-      const next = [...prev]
-      const target = index + dir
-      if (target < 0 || target >= next.length) return prev
-      ;[next[index], next[target]] = [next[target], next[index]]
-      return next
-    })
-  }
+  const onLiveMove = useCallback((from: number, to: number) => {
+    setExercises((prev) => moveItem(prev, from, to))
+  }, [])
+
+  const { drag, bindItem, bindHandle } = useVerticalListDrag({
+    count: exercises.length,
+    onMove: onLiveMove,
+  })
 
   function saveEx() {
     const payload: Exercise = {
@@ -174,62 +175,69 @@ export function TemplateEditor({
             <p className="text-sm text-muted">אין תרגילים. הוסף תרגיל ראשון.</p>
           ) : (
             <ul className="space-y-2">
-              {exercises.map((ex, index) => (
-                <li
-                  key={ex.id}
-                  className="flex items-start gap-2 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-3"
-                >
-                  <ExerciseMedia exercise={ex} />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-start gap-1">
-                      <button
-                        type="button"
-                        className="min-w-0 flex-1 text-right"
-                        onClick={() => {
-                          setEditingEx(ex)
-                          setExForm(exerciseToForm(ex))
-                        }}
-                      >
-                        <p className="font-medium text-text">{ex.name}</p>
-                        <ExerciseDetails exercise={ex} />
-                      </button>
-                      <AntagonistToggle name={ex.name} className="-me-1" />
+              {exercises.map((ex, index) => {
+                const itemBind = bindItem(index)
+                const { ref: itemRef, ...itemRest } = itemBind
+                const dragging = drag?.activeIndex === index
+                return (
+                  <li
+                    key={ex.id}
+                    ref={itemRef}
+                    {...itemRest}
+                    className={[
+                      'flex items-start gap-2 rounded-2xl border px-3 py-3 transition-shadow duration-150',
+                      dragging
+                        ? 'relative z-30 border-sky-300 bg-white shadow-xl ring-2 ring-sky-400/50'
+                        : 'border-slate-200 bg-slate-50',
+                    ].join(' ')}
+                  >
+                    <DragGripHandle className="-ms-1" {...bindHandle(index)} />
+                    <ExerciseMedia exercise={ex} />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start gap-1">
+                        <button
+                          type="button"
+                          className="min-w-0 flex-1 text-right"
+                          onClick={() => {
+                            setEditingEx(ex)
+                            setExForm(exerciseToForm(ex))
+                          }}
+                        >
+                          <p className="font-medium text-text">{ex.name}</p>
+                          <ExerciseDetails exercise={ex} />
+                        </button>
+                        <AntagonistToggle name={ex.name} className="-me-1" />
+                      </div>
+                      <AntagonistStrip name={ex.name} className="mt-1.5" />
+                      {ex.name.trim() ? (
+                        <PlanExerciseNotes
+                          exercise={ex}
+                          onSaved={(notes) => mirrorNote(ex.name, notes)}
+                        />
+                      ) : null}
                     </div>
-                    <AntagonistStrip name={ex.name} className="mt-1.5" />
-                    {ex.name.trim() ? (
-                      <PlanExerciseNotes
-                        exercise={ex}
-                        onSaved={(notes) => mirrorNote(ex.name, notes)}
-                      />
-                    ) : null}
-                  </div>
-                  <IconButton label="העלה" onClick={() => move(index, -1)}>
-                    <ArrowUp className="size-3.5" strokeWidth={1.75} />
-                  </IconButton>
-                  <IconButton label="הורד" onClick={() => move(index, 1)}>
-                    <ArrowDown className="size-3.5" strokeWidth={1.75} />
-                  </IconButton>
-                  <IconButton
-                    label="ערוך"
-                    tone="accent"
-                    onClick={() => {
-                      setEditingEx(ex)
-                      setExForm(exerciseToForm(ex))
-                    }}
-                  >
-                    <Pencil className="size-3.5" strokeWidth={1.75} />
-                  </IconButton>
-                  <IconButton
-                    label="מחק"
-                    tone="danger"
-                    onClick={() =>
-                      setExercises((prev) => prev.filter((e) => e.id !== ex.id))
-                    }
-                  >
-                    <Trash2 className="size-3.5" strokeWidth={1.75} />
-                  </IconButton>
-                </li>
-              ))}
+                    <IconButton
+                      label="ערוך"
+                      tone="accent"
+                      onClick={() => {
+                        setEditingEx(ex)
+                        setExForm(exerciseToForm(ex))
+                      }}
+                    >
+                      <Pencil className="size-3.5" strokeWidth={1.75} />
+                    </IconButton>
+                    <IconButton
+                      label="מחק"
+                      tone="danger"
+                      onClick={() =>
+                        setExercises((prev) => prev.filter((e) => e.id !== ex.id))
+                      }
+                    >
+                      <Trash2 className="size-3.5" strokeWidth={1.75} />
+                    </IconButton>
+                  </li>
+                )
+              })}
             </ul>
           )}
 
