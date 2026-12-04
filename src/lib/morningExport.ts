@@ -2,6 +2,9 @@ import { daysUntilReview } from './aiCheckin'
 import {
   buildMorningWeeks,
   effectiveMorningStart,
+  EVENING_DAY_LABELS,
+  EVENING_ITEM_IDS,
+  EVENING_TODAY_TITLE,
   MORNING_AI_INTERVAL_DAYS,
   MORNING_ROUTINE_IDS,
   MORNING_ROUTINE_LABELS,
@@ -124,12 +127,20 @@ export function formatMorningRoutineSection(
     return `- שבוע ${week.weekNumber} (${fmtRange(week)}): ${week.completed}/${MORNING_WEEKLY_TARGET} (${splitText}) · ${status}${note}`
   })
 
+  const eveningLines = EVENING_ITEM_IDS.map((id) => {
+    const item = state.eveningItems[id]
+    const label = EVENING_DAY_LABELS[item.dayType]
+    return `- ${EVENING_TODAY_TITLE[id]} · ${label.title}: ${label.days} · ${item.name} — ${item.prescription}${item.cue ? ` · סיום: ${item.cue}` : ''}`
+  })
+
   return [
     `## שגרת בוקר (Morning Micro-Routine)
 - יום 1: ${effectiveMorningStart(state)} · יעד: ${MORNING_WEEKLY_TARGET}/7 בקרים בשבוע (7/7 = בונוס)
 - סה״כ: ${totals.days} בקרים · שגרה A: ${totals.a} · שגרה B: ${totals.b}${totals.unknown ? ` · לא צוין: ${totals.unknown}` : ''}
-- שבועות שעמדו ביעד: ${totals.met}/${weeks.length} · שבועות בונוס 7/7: ${totals.bonus}`,
+- שבועות שעמדו ביעד: ${totals.met}/${weeks.length} · שבועות בונוס 7/7: ${totals.bonus}
+- זיווג 1:1 עם ערב אמות: שגרה A = גריפר (א׳·ג׳·ו׳) · שגרה B = FlexBar (ב׳·ד׳·ה׳·ש׳)`,
     ...definitions,
+    `### ערב · אמות (תזכיר יומי)\n${eveningLines.join('\n')}`,
     weekLines.length ? `### עקביות שבועית — שגרת בוקר\n${weekLines.join('\n')}` : '',
   ]
     .filter(Boolean)

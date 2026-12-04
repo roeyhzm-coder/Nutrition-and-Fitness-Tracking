@@ -238,10 +238,10 @@ type AppDataContextValue = {
   setMorningCompletion: (date: string, routine: MorningRoutineId | null) => void
   /** Evening forearms reminder: mark / unmark a date (synced with the morning payload). */
   setEveningForearmsDone: (date: string, done: boolean) => void
-  /** Edit an evening forearms item (name / prescription / pull or push days). */
+  /** Edit an evening forearms item (name / prescription / cue / A·B days). */
   updateEveningItem: (
     id: EveningItemId,
-    patch: Partial<Pick<EveningItem, 'name' | 'prescription' | 'dayType'>>,
+    patch: Partial<Pick<EveningItem, 'name' | 'prescription' | 'cue' | 'dayType'>>,
   ) => void
   setMorningWeekCount: (
     weekStart: Date,
@@ -1495,7 +1495,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   )
 
   const updateEveningItem = useCallback(
-    (id: EveningItemId, patch: Partial<Pick<EveningItem, 'name' | 'prescription' | 'dayType'>>) => {
+    (
+      id: EveningItemId,
+      patch: Partial<Pick<EveningItem, 'name' | 'prescription' | 'cue' | 'dayType'>>,
+    ) => {
       const updatedAt = new Date().toISOString()
       updateMorning((prev) => ({
         ...prev,

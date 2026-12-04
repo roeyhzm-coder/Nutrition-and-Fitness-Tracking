@@ -86,6 +86,8 @@ export type EveningItem = {
   id: EveningItemId
   name: string
   prescription: string
+  /** Compact antagonist / finisher cue under the prescription. */
+  cue: string
   dayType: EveningDayType
   updatedAt: string
 }
@@ -93,36 +95,88 @@ export type EveningItem = {
 export const EVENING_ITEM_IDS: readonly EveningItemId[] = ['gripper', 'flexbar']
 
 /**
- * Block 3 4+1 days for 48h grip recovery: pull / combined (Sun · Tue · Fri)
- * and push / complementary (Mon · Thu · Sat). Wednesday is forearm rest.
- * JS weekdays (0 = Sunday).
+ * 1:1 pairing with Morning A/B — every weekday has exactly one evening item.
+ * A + Gripper: Sun · Tue · Fri (0, 2, 5). B + FlexBar: Mon · Wed · Thu · Sat (1, 3, 4, 6).
  */
 export const EVENING_DAYS: Readonly<Record<EveningDayType, readonly number[]>> = {
   pull: [0, 2, 5],
-  push: [1, 4, 6],
+  push: [1, 3, 4, 6],
 }
 export const EVENING_DAY_LABELS: Readonly<Record<EveningDayType, { title: string; days: string }>> = {
-  pull: { title: 'מתאים ליום משיכה', days: "א' · ג' · ו'" },
-  push: { title: 'מתאים ליום דחיפה', days: "ב' · ה' · ש'" },
+  pull: { title: 'שגרה A', days: "א' · ג' · ו'" },
+  push: { title: 'שגרה B', days: "ב' · ד' · ה' · ש'" },
+}
+
+/** Card header when this item is today's evening work. */
+export const EVENING_TODAY_TITLE: Readonly<Record<EveningItemId, string>> = {
+  gripper: 'ערב · גריפר',
+  flexbar: 'ערב · מוט פיתול (FlexBar 25lb)',
+}
+
+/** Stamp that refreshes seed evening items once (legacy Gripper/FlexBar text). */
+export const EVENING_ITEMS_REV_AT = '2026-12-04T14:00:00.000Z'
+
+const LEGACY_EVENING: Readonly<
+  Record<EveningItemId, { names: readonly string[]; prescriptions: readonly string[] }>
+> = {
+  gripper: {
+    names: ['גריפר (Hand Gripper)'],
+    prescriptions: ['3 × 5-8 איטי לכל יד'],
+  },
+  flexbar: {
+    names: ['מוט פיתול (FlexBar)'],
+    prescriptions: ['3 × 10-15 סיבובים איטיים לכל יד'],
+  },
 }
 
 export function defaultEveningItems(): Record<EveningItemId, EveningItem> {
   return {
     gripper: {
       id: 'gripper',
-      name: 'גריפר (Hand Gripper)',
-      prescription: '3 × 5-8 איטי לכל יד',
+      name: 'גריפר',
+      prescription: '3 × 6-8 איטי לכל יד',
+      cue: 'סט 1 × 15 פתיחת אצבעות עם גומיית 5 החורים',
       dayType: 'pull',
-      updatedAt: EPOCH,
+      updatedAt: EVENING_ITEMS_REV_AT,
     },
     flexbar: {
       id: 'flexbar',
-      name: 'מוט פיתול (FlexBar)',
-      prescription: '3 × 10-15 סיבובים איטיים לכל יד',
+      name: 'מוט פיתול (FlexBar 25lb)',
+      prescription: "טיילר טוויסט: 2-3 × 8-12 איטי לכל יד (3 שנ' שחרור)",
+      cue: 'סגור אגרוף חזק וכופף את כף היד פנימה לכיוון האמה',
       dayType: 'push',
-      updatedAt: EPOCH,
+      updatedAt: EVENING_ITEMS_REV_AT,
     },
   }
+}
+
+/** One-time refresh of seed/legacy evening items onto the 1:1 A/B pairing. */
+export function migrateEveningItems(
+  items: Record<EveningItemId, EveningItem>,
+): Record<EveningItemId, EveningItem> {
+  const defaults = defaultEveningItems()
+  let changed = false
+  const next = { ...items }
+  for (const id of EVENING_ITEM_IDS) {
+    const cur = items[id]
+    const legacy = LEGACY_EVENING[id]
+    const alreadyCurrent =
+      cur.name === defaults[id].name &&
+      cur.prescription === defaults[id].prescription &&
+      cur.cue === defaults[id].cue &&
+      cur.dayType === defaults[id].dayType
+    if (alreadyCurrent) continue
+    const seedOrLegacy =
+      cur.updatedAt === EPOCH ||
+      !cur.cue?.trim() ||
+      legacy.names.some((n) => n === cur.name.trim()) ||
+      legacy.prescriptions.some((p) => p === cur.prescription.trim())
+    // Keep a deliberate user edit (custom name/prescription with a cue already set).
+    if (!seedOrLegacy) continue
+    next[id] = { ...defaults[id] }
+    changed = true
+  }
+  return changed ? next : items
 }
 
 export type MorningRoutineState = {
@@ -161,8 +215,8 @@ export const MORNING_ROUTINE_LABELS: Record<MorningRoutineId, string> = {
 }
 
 export const MORNING_ROUTINE_SUBTITLES: Record<MorningRoutineId, string> = {
-  A: 'לפני יום משיכה',
-  B: 'לפני יום דחיפה',
+  A: "א' · ג' · ו' · גריפר בערב",
+  B: "ב' · ד' · ה' · ש' · FlexBar בערב",
 }
 
 const SHARED_OPENERS: Omit<MorningExercise, 'id'>[] = [
@@ -382,21 +436,23 @@ function parseEvening(raw: unknown): Record<string, EveningCheck> {
 
 function parseEveningItems(raw: unknown): Record<EveningItemId, EveningItem> {
   const out = defaultEveningItems()
-  if (!isRecord(raw)) return out
+  if (!isRecord(raw)) return migrateEveningItems(out)
   for (const id of EVENING_ITEM_IDS) {
     const value = raw[id]
     if (!isRecord(value)) continue
     const name = str(value.name, out[id].name, 80).trim()
     const prescription = str(value.prescription, out[id].prescription, 120).trim()
+    const cue = str(value.cue, out[id].cue, 160).trim()
     out[id] = {
       id,
       name: name || out[id].name,
       prescription: prescription || out[id].prescription,
+      cue: cue || out[id].cue,
       dayType: value.dayType === 'push' || value.dayType === 'pull' ? value.dayType : out[id].dayType,
       updatedAt: stamp(value.updatedAt),
     }
   }
-  return out
+  return migrateEveningItems(out)
 }
 
 function normalizeInterval(value: unknown): number {
@@ -532,8 +588,7 @@ export function buildMorningWeeks(
 }
 
 /**
- * Align A/B to the Block 3 4+1 schedule:
- * Sun/Tue Pull → A · Mon/Thu Push → B · rest/combo → alternate from last.
+ * 1:1 with evening forearms: A on א׳·ג׳·ו׳ (pull/combo), B on ב׳·ד׳·ה׳·ש׳ (push/rest).
  */
 export function suggestedMorningRoutine(
   state: MorningRoutineState,
@@ -543,12 +598,7 @@ export function suggestedMorningRoutine(
   if (todays?.routine) return todays.routine
   const [y, m, d] = today.split('-').map(Number)
   const dow = new Date(y || 1970, (m || 1) - 1, d || 1).getDay()
-  if (dow === 0 || dow === 2) return 'A'
-  if (dow === 1 || dow === 4) return 'B'
-  const last = Object.entries(state.completions)
-    .filter(([date, entry]) => entry.done && entry.routine && date < today)
-    .sort(([a], [b]) => b.localeCompare(a))[0]?.[1]
-  return last?.routine === 'A' ? 'B' : 'A'
+  return EVENING_DAYS.pull.includes(dow) ? 'A' : 'B'
 }
 
 /**
