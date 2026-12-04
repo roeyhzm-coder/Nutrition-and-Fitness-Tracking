@@ -1,9 +1,12 @@
 import { ExerciseStickmanSvg } from '../ExerciseStickmanSvg'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  ArrowDown,
+  ArrowUp,
   Check,
   ChevronDown,
   Dumbbell,
+  ListOrdered,
   Loader2,
   Minus,
   Plus,
@@ -31,6 +34,11 @@ import {
   type ExerciseDefaultValues,
 } from '../../lib/exerciseDefaults'
 import {
+  getExerciseEffortMeta,
+  getSessionIntensityMeta,
+  intensityFromWorkoutName,
+} from '../../lib/effortTags'
+import {
   displayDecimal,
   isIncompleteNumericDraft,
   parseDecimal,
@@ -40,6 +48,7 @@ import {
 import type { ExerciseMetric, LoggedExercise } from '../../lib/types'
 import { Button } from '../ui/button'
 import { IconButton } from '../ui/IconButton'
+import { Modal } from '../ui/Modal'
 import { NumericInput } from '../ui/NumericInput'
 import { ExerciseNotesAccordion } from './ExerciseNotesAccordion'
 import { MetricToggle } from './MetricToggle'
@@ -141,6 +150,7 @@ type ExerciseBlockProps = {
   /** Stage of a skill exercise completed during this workout. */
   completedStage: number | null
   onAdvanceSkill: (item: SkillFocusItem) => void
+  sessionIntensity: 'heavy' | 'controlled' | null
 }
 
 /** "🎯 מיקוד עץ מיומנויות" header: stage, pass criterion and instant promotion. */
@@ -199,7 +209,14 @@ function SkillStageBanner({
   )
 }
 
-function ExerciseBlock({ exercise, index, skill, completedStage, onAdvanceSkill }: ExerciseBlockProps) {
+function ExerciseBlock({
+  exercise,
+  index,
+  skill,
+  completedStage,
+  onAdvanceSkill,
+  sessionIntensity,
+}: ExerciseBlockProps) {
   const {
     updateSet,
     setExerciseDone,
@@ -216,6 +233,10 @@ function ExerciseBlock({ exercise, index, skill, completedStage, onAdvanceSkill 
   const allDone = exercise.sets.length > 0 && exercise.sets.every((s) => s.done)
   const canRemoveSet = exercise.sets.length > 1
   const metric = currentMetric(exercise)
+  const effortMeta = getExerciseEffortMeta(
+    { name: exercise.name, skillStageId: skill?.nodeId },
+    { sessionIntensity: sessionIntensity ?? undefined, name: '' },
+  )
   const durationSeconds = metric === 'seconds'
   const defaults = defaultsFromExercise({
     sets: exercise.targetSets,
@@ -332,6 +353,13 @@ function ExerciseBlock({ exercise, index, skill, completedStage, onAdvanceSkill 
               <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-0.5 text-muted">
                 <Dumbbell className="size-3" strokeWidth={2} />
                 {exercise.targetWeight}
+              </span>
+            ) : null}
+            {effortMeta ? (
+              <span
+                className={`rounded-lg px-2 py-0.5 text-[10px] font-bold ${effortMeta.className}`}
+              >
+                {effortMeta.label}
               </span>
             ) : null}
           </div>
@@ -546,8 +574,8 @@ type TrackerPanelProps = {
 }
 
 function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
-  const { activeWorkout } = useWorkoutSession()
-  const { skillTree } = useAppData()
+  const { activeWorkout, reorderActiveExercises } = useWorkoutSession()
+  const { skillTree, saveWorkoutExerciseOrder, activeProgram } = useAppData()
   const { advanceStage } = useSkillStageActions()
   const workout = activeWorkout!
   const elapsed = useElapsed(workout.startedAt)
@@ -556,6 +584,13 @@ function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
   const skillItems = focusSkillItems(skillTree)
   const [skillToast, setSkillToast] = useState<string | null>(null)
   const skillToastTimer = useRef<number | null>(null)
+  const [reorderOpen, setReorderOpen] = useState(false)
+  const [draftOrder, setDraftOrder] = useState<string[]>([])
+  const sessionIntensity = intensityFromWorkoutName(workout.workoutName)
+  const intensityMeta = getSessionIntensityMeta({
+    name: workout.workoutName,
+    sessionIntensity: sessionIntensity ?? undefined,
+  })
   useEffect(
     () => () => {
       if (skillToastTimer.current != null) window.clearTimeout(skillToastTimer.current)
@@ -574,6 +609,47 @@ function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
     const node = skillTree.nodes[exerciseId.slice(SKILL_EXERCISE_PREFIX.length)]
     return node?.tierStatus === 'mastered' ? node.order : null
   }
+  function openReorder() {
+    setDraftOrder(workout.exercises.map((ex) => ex.exerciseId))
+    setReorderOpen(true)
+  }
+  function moveDraft(index: number, dir: -1 | 1) {
+    const next = index + dir
+    if (next < 0 || next >= draftOrder.length) return
+    setDraftOrder((prev) => {
+      const copy = [...prev]
+      const tmp = copy[index]!
+      copy[index] = copy[next]!
+      copy[next] = tmp
+      return copy
+    })
+  }
+  const draftChanged = useMemo(() => {
+    if (draftOrder.length !== workout.exercises.length) return false
+    return draftOrder.some((id, i) => id !== workout.exercises[i]?.exerciseId)
+  }, [draftOrder, workout.exercises])
+  const draftRows = draftOrder
+    .map((id) => workout.exercises.find((ex) => ex.exerciseId === id))
+    .filter((ex): ex is LoggedExercise => !!ex)
+
+  function applyReorderSessionOnly() {
+    reorderActiveExercises(draftOrder)
+    setReorderOpen(false)
+  }
+  function applyReorderAsDefault() {
+    reorderActiveExercises(draftOrder)
+    const orderedNames = draftRows.map((ex) => ex.name)
+    const linkedDay = workout.linkedDayId
+      ? activeProgram?.days.find((d) => d.id === workout.linkedDayId)
+      : null
+    const session = linkedDay?.sessions.find((s) => s.name === workout.workoutName) ?? linkedDay?.sessions[0]
+    saveWorkoutExerciseOrder({
+      workoutName: workout.workoutName,
+      sourceTemplateId: session?.sourceTemplateId,
+      orderedNames,
+    })
+    setReorderOpen(false)
+  }
 
   return (
     <div
@@ -588,7 +664,23 @@ function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
                 <h1 className="truncate font-display text-lg font-bold text-text">
                   {workout.workoutName}
                 </h1>
+                {intensityMeta ? (
+                  <span
+                    className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${intensityMeta.className}`}
+                  >
+                    {intensityMeta.label}
+                  </span>
+                ) : null}
               </div>
+              <Button
+                type="button"
+                variant="surface"
+                className="min-h-10 gap-1 px-2.5 text-xs"
+                onClick={openReorder}
+              >
+                <ListOrdered className="size-3.5" strokeWidth={2} />
+                סדר
+              </Button>
               <span className="rounded-2xl bg-slate-100 px-3 py-2 font-mono text-sm tabular-nums text-text">
                 {elapsed}
               </span>
@@ -627,10 +719,47 @@ function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
               skill={skillItemForExercise(ex, skillItems)}
               completedStage={completedStageOf(ex.exerciseId)}
               onAdvanceSkill={advanceSkill}
+              sessionIntensity={sessionIntensity}
             />
           ))}
         </ul>
       </main>
+
+      <Modal open={reorderOpen} title="סדר תרגילים" onClose={() => setReorderOpen(false)}>
+        <ul className="space-y-1">
+          {draftRows.map((ex, index) => (
+            <li
+              key={ex.exerciseId}
+              className="flex h-11 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2"
+            >
+              <span className="w-5 text-center text-xs font-bold text-muted">{index + 1}</span>
+              <span className="min-w-0 flex-1 truncate text-sm font-medium text-text">{ex.name}</span>
+              <IconButton label="למעלה" onClick={() => moveDraft(index, -1)} disabled={index === 0}>
+                <ArrowUp className="size-3.5" strokeWidth={2} />
+              </IconButton>
+              <IconButton
+                label="למטה"
+                onClick={() => moveDraft(index, 1)}
+                disabled={index === draftRows.length - 1}
+              >
+                <ArrowDown className="size-3.5" strokeWidth={2} />
+              </IconButton>
+            </li>
+          ))}
+        </ul>
+        {draftChanged ? (
+          <div className="mt-4 space-y-2 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))]">
+            <Button variant="accent" className="w-full" onClick={applyReorderSessionOnly}>
+              החל לאימון זה
+            </Button>
+            <Button variant="surface" className="w-full" onClick={applyReorderAsDefault}>
+              שמור כברירת מחדל
+            </Button>
+          </div>
+        ) : (
+          <p className="mt-3 text-center text-xs text-muted">הזז תרגילים עם ↑ / ↓</p>
+        )}
+      </Modal>
 
       {skillToast ? (
         <p

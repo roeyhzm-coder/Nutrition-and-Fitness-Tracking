@@ -90,6 +90,11 @@ type WorkoutSessionValue = {
    * persists by exercise name (Supabase + every program / template copy).
    */
   saveExerciseNote: (exIndex: number, notes: string) => Promise<ExerciseDefaultsWriteResult>
+  /**
+   * Reorder active-workout exercises by id list. Logged sets / weights / timers
+   * stay attached to each exercise (reorder only).
+   */
+  reorderActiveExercises: (orderedExerciseIds: string[]) => void
   finishWorkout: () => WorkoutLog | null
   cancelWorkout: () => void
   workoutLogs: WorkoutLog[]
@@ -521,6 +526,29 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
     [setActiveWorkout],
   )
 
+  const reorderActiveExercises = useCallback(
+    (orderedExerciseIds: string[]) => {
+      setActiveWorkout((prev) => {
+        if (!prev) return prev
+        const byId = new Map(prev.exercises.map((ex) => [ex.exerciseId, ex]))
+        const next: LoggedExercise[] = []
+        const seen = new Set<string>()
+        for (const id of orderedExerciseIds) {
+          const ex = byId.get(id)
+          if (!ex || seen.has(id)) continue
+          next.push(ex)
+          seen.add(id)
+        }
+        for (const ex of prev.exercises) {
+          if (!seen.has(ex.exerciseId)) next.push(ex)
+        }
+        if (next.every((ex, i) => ex.exerciseId === prev.exercises[i]?.exerciseId)) return prev
+        return { ...prev, exercises: next }
+      })
+    },
+    [setActiveWorkout],
+  )
+
   const removeSet = useCallback(
     (exIndex: number, setIndex: number) => {
       setActiveWorkout((prev) =>
@@ -718,6 +746,7 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
       setExerciseMetric,
       saveAsDefaults,
       saveExerciseNote,
+      reorderActiveExercises,
       finishWorkout,
       cancelWorkout,
       workoutLogs,
@@ -737,6 +766,7 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
       setExerciseMetric,
       saveAsDefaults,
       saveExerciseNote,
+      reorderActiveExercises,
       finishWorkout,
       cancelWorkout,
       workoutLogs,

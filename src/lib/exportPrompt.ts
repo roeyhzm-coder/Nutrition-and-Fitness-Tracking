@@ -21,6 +21,8 @@ import type {
   WorkoutProgram,
 } from './types'
 import { DEFAULT_ACTIVE_BLOCK_NAME, DEFAULT_ACTIVE_PROGRAM_ID } from '../data/workouts'
+import { EFFORT_EXPORT_LABEL, getExerciseEffortMeta } from './effortTags'
+import { computeWeightTrajectory } from './weightAnalytics'
 import type { BodyMeasurement } from './bodyMeasurements'
 import { extractBodyMeasurementsHistory } from './bodyMeasurements'
 import {
@@ -114,7 +116,8 @@ const RECALIBRATION_DIRECTIVE = `## הנחיית כיול דינמי ל-AI (Dyna
 2. בסיום שלב או בצומת החלטה, יש לנתח את המצב הפיזיולוגי הקיים (קצב עלייה/ירידה שבועי, שינוי אחוזי שומן ועומס אימונים) ולבצע כיול מחדש (Recalibration): לקבוע האם יש צורך בהארכת השלב, מעבר מיידי לחיטוב, או שלב תחזוקה.
 3. ספק יעדי קלוריות ומאקרו מדויקים והתאמות אימונים מעשיות לשלב הבא בהתאם לנתוני האמת שהושגו.
 4. בבניית בלוק אימונים חדש או בעדכון בלוק קיים — פעל לפי "רקע מתודולוגי והשראה מבלוקים 1–2" שלמעלה: שמור על המתודולוגיה של המאמן (פירמידה הפוכה במשקל, עבודה מתפרצת, החזקות איזומטריות וסקילים), והתאם עומסים לפי טבלת "מבדקי חוזק — פתיחה / סיום בלוק" (שיא סיום בלוק N = בסיס פתיחת בלוק N+1, לעולם לא משקל נמוך מהשיא).
-5. עץ המיומנויות מחובר לתרגילים הקיימים בלבד (1 נכנס, 1 יוצא): אל תוסיף עותק כפול של תרגיל שכבר קיים באימון או בשגרת הבוקר — הצע החלפה במקום. מגבלת ציוד: עמדת מתח ביתית (ללא Front Lever Rows) — לכן Archer Pull-ups במקום Tuck FL Rows.`
+5. עץ המיומנויות מחובר לתרגילים הקיימים בלבד (1 נכנס, 1 יוצא): אל תוסיף עותק כפול של תרגיל שכבר קיים באימון או בשגרת הבוקר — הצע החלפה במקום. מגבלת ציוד: עמדת מתח ביתית (ללא Front Lever Rows) — לכן Archer Pull-ups במקום Tuck FL Rows.
+6. שמור תמיד על מבנה **4 ימי כוח שיא (א׳, ב׳, ג׳, ה׳) + יום משולב בעצימות מבוקרת ביום ו׳** (משיכה מתפרצת קלה + נפח RIR 1–2) כדי להגן על מפרקים והתאוששות CNS. לעולם אל תעמיס משקלי כוח-שיא על יום שישי (משולב), ואל תפרש את המשקלים הקלים המכוונים של יום ו׳ כחולשה או נסיגה.`
 
 function fmtNum(value: number | null | undefined, digits = 0) {
   if (value == null || !Number.isFinite(value)) return NA
@@ -179,12 +182,24 @@ function formatActivitiesSummary(summaries: SportSummary[]) {
     .join(' · ')
 }
 
+function sessionRoleLabel(sessionName: string, intensity?: string | null) {
+  if (/משולב|combo/i.test(sessionName) || intensity === 'controlled') {
+    return `${sessionName} (עצימות מבוקרת — מתפרץ + נפח)`
+  }
+  if (/משיכה|דחיפה|pull|push/i.test(sessionName) || intensity === 'heavy') {
+    return `${sessionName} (כוח שיא)`
+  }
+  return sessionName
+}
+
 function formatSplitSummary(days: WorkoutDay[]) {
   if (days.length === 0) return NA
   return days
     .map((d) => {
       const label = WEEKDAY_SHORT[d.dayNumber - 1] ?? d.title
-      const sessions = (d.sessions ?? []).map((s) => s.name.trim()).filter(Boolean)
+      const sessions = (d.sessions ?? [])
+        .map((s) => sessionRoleLabel(s.name.trim(), s.sessionIntensity))
+        .filter(Boolean)
       if (d.isRest && sessions.length === 0) return `${label} מנוחה`
       if (sessions.length) return `${label} ${sessions.join('+')}`
       if (d.focus.trim()) return `${label} ${d.focus}`
@@ -345,16 +360,22 @@ function formatWeeklyCounts(rows: WeeklyCountRow[]): string {
   return `- ספירה שבועית (שבוע: בוצע/יעד): ${rows.map((r) => `${r.week}: ${r.completed}/${r.target}`).join(' · ')} | עמד ביעד ב-${hit}/${rows.length} שבועות`
 }
 
-function prescription(ex: WorkoutDay['exercises'][number]): string {
+function prescription(
+  ex: WorkoutDay['exercises'][number],
+  session?: WorkoutDay['sessions'][number],
+): string {
   const sets = ex.defaultSets?.length
     ? ex.defaultSets
         .map((s) => `${s.weightKg != null && s.weightKg > 0 ? `${s.weightKg}ק״ג` : 'מ״ג'}×${s.reps ?? '?'}`)
         .join(' / ')
     : ''
+  const effort = getExerciseEffortMeta(ex, session)
+  const effortTag = effort ? `[${EFFORT_EXPORT_LABEL[effort.tag]}]` : ''
   return [
     `${ex.sets} סטים × ${ex.reps.trim() || '?'}`,
     sets ? `סטים: ${sets}` : ex.weight?.trim() ? `משקל: ${ex.weight.trim()}` : '',
     ex.rest?.trim() ? `מנוחה ${ex.rest.trim()}` : '',
+    effortTag,
   ]
     .filter(Boolean)
     .join(' · ')
@@ -365,15 +386,22 @@ function formatActiveProgramPlan(days: WorkoutDay[], programName: string): strin
   const groups = new Map<string, { labels: string[]; body: string }>()
   for (const day of [...days].sort((a, b) => a.dayNumber - b.dayNumber)) {
     const lists = [
-      ...(day.sessions ?? []).map((s) => ({ name: s.name.trim(), exercises: s.exercises })),
-      ...(day.exercises?.length ? [{ name: day.focus.trim() || day.title, exercises: day.exercises }] : []),
+      ...(day.sessions ?? []).map((s) => ({
+        name: sessionRoleLabel(s.name.trim(), s.sessionIntensity),
+        session: s,
+        exercises: s.exercises,
+      })),
+      ...(day.exercises?.length
+        ? [{ name: day.focus.trim() || day.title, session: undefined, exercises: day.exercises }]
+        : []),
     ].filter((l) => l.exercises.length)
     if (day.isRest || !lists.length) continue
     const body = lists
       .map((l) =>
-        [`#### ${l.name || 'אימון'}`, ...l.exercises.map((ex, i) => `${i + 1}. ${ex.name} — ${prescription(ex)}`)].join(
-          '\n',
-        ),
+        [
+          `#### ${l.name || 'אימון'}`,
+          ...l.exercises.map((ex, i) => `${i + 1}. ${ex.name} — ${prescription(ex, l.session)}`),
+        ].join('\n'),
       )
       .join('\n')
     const label = WEEKDAY_SHORT[day.dayNumber - 1] ?? day.title
@@ -1017,14 +1045,29 @@ export function buildAiExportPrompt(input: {
       : '',
   ].filter(Boolean)
 
+  const trajectory = computeWeightTrajectory(sortedWeights, {
+    startWeight: goal.startWeightKg ?? startWeight ?? 71,
+    targetWeight: goal.targetWeightKg ?? 77,
+    startDate: goal.startDate,
+    durationDays: goal.totalDays || 210,
+    phaseType: input.phase,
+  })
   const rollingLines = [
-    avgWeight7 != null
-      ? `- ממוצע משקל 7 ימים: ${fmtNum(avgWeight7, 2)} ק״ג`
+    trajectory.avg7d != null || avgWeight7 != null
+      ? `- ממוצע משקל 7 ימים (נע): ${fmtNum(trajectory.avg7d ?? avgWeight7, 2)} ק״ג (${trajectory.count7d} שקילות)`
       : '',
     avgWeight14 != null
       ? `- ממוצע משקל 14 ימים: ${fmtNum(avgWeight14, 2)} ק״ג`
       : '',
-    weeklyRate != null ? `- קצב שבועי: ${fmtSigned(weeklyRate)} ק״ג/שבוע` : '',
+    trajectory.weeklyRate != null
+      ? `- קצב שבועי (ממוצע 7 מול קודם): ${fmtSigned(trajectory.weeklyRate)} ק״ג/שבוע`
+      : weeklyRate != null
+        ? `- קצב שבועי: ${fmtSigned(weeklyRate)} ק״ג/שבוע`
+        : '',
+    trajectory.expectedWeightToday != null
+      ? `- משקל צפוי לפי תוכנית להיום: ${fmtNum(trajectory.expectedWeightToday, 1)} ק״ג · סטייה: ${fmtSigned(trajectory.deviationFromPlan, 1)} ק״ג`
+      : '',
+    `- מסלול משקל: ${trajectory.statusLabel} (יעד: ${trajectory.targetRateLabel})`,
     formatMacroAverage('ממוצע מאקרו 7 ימים', avgMacros7),
     formatMacroAverage('ממוצע מאקרו 14 ימים', avgMacros14),
   ].filter(Boolean)

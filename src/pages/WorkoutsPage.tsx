@@ -21,6 +21,7 @@ import { Modal } from '../components/ui/Modal'
 import { useAppData } from '../context/AppDataContext'
 import type { DaySession, Exercise, WorkoutDay } from '../lib/types'
 import { dayAllExercises, WEEKDAYS, weekdayNumber } from '../lib/types'
+import { getSessionIntensityMeta } from '../lib/effortTags'
 import { dayPlanLabel } from '../lib/weekPlan'
 import { dayLineupWithSkills, focusSkillItems, skillItemSource, skillKindOfDay } from '../lib/skillWorkout'
 import { StartWorkoutButton } from '../components/workouts/WeeklyPlanParts'
@@ -145,7 +146,7 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
     setExForm(exerciseToForm(ex))
   }
 
-  function renderExerciseRow(ex: Exercise) {
+  function renderExerciseRow(ex: Exercise, session?: DaySession) {
     return (
       <li key={ex.id} className="rounded-2xl border border-slate-200 bg-slate-50">
         <div className="flex items-start gap-2 px-3 py-3">
@@ -160,7 +161,7 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
                 }
               >
                 <p className="font-semibold text-text">{ex.name}</p>
-                <ExerciseDetails exercise={ex} />
+                <ExerciseDetails exercise={ex} session={session} />
               </button>
               <AntagonistToggle name={ex.name} className="-me-1" />
             </div>
@@ -187,6 +188,7 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
   }
 
   function renderSession(session: DaySession) {
+    const intensity = getSessionIntensityMeta(session)
     return (
       <section
         key={session.id}
@@ -195,6 +197,13 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
         <div className="mb-2 flex items-center gap-1">
           <div className="min-w-0 flex-1">
             <p className="font-semibold text-text">{session.name}</p>
+            {intensity ? (
+              <span
+                className={`mt-0.5 inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${intensity.className}`}
+              >
+                {intensity.label}
+              </span>
+            ) : null}
             <p className="text-xs text-muted">
               {session.exercises.length} תרגילים
             </p>
@@ -211,7 +220,7 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
           <p className="text-sm text-muted">אין תרגילים באימון זה.</p>
         ) : (
           <ul className="space-y-2">
-            {session.exercises.map(renderExerciseRow)}
+            {session.exercises.map((ex) => renderExerciseRow(ex, session))}
           </ul>
         )}
       </section>
@@ -468,7 +477,7 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
                             </p>
                           ) : (
                             <ul className="space-y-2">
-                              {day.exercises.map(renderExerciseRow)}
+                              {day.exercises.map((ex) => renderExerciseRow(ex))}
                             </ul>
                           )}
                         </section>

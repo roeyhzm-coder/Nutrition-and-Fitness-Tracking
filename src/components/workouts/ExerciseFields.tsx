@@ -7,7 +7,8 @@ import {
   resizeFormDefaultSets,
   type ExerciseForm,
 } from '../../lib/exerciseForm'
-import type { Exercise } from '../../lib/types'
+import { getExerciseEffortMeta } from '../../lib/effortTags'
+import type { DaySession, Exercise, SessionIntensity } from '../../lib/types'
 import { NumericInput } from '../ui/NumericInput'
 import { useAppData } from '../../context/AppDataContext'
 import { ExerciseNotesAccordion } from './ExerciseNotesAccordion'
@@ -144,7 +145,17 @@ export function ExerciseFormFields({ form, setForm }: ExerciseFormFieldsProps) {
   )
 }
 
-export function ExerciseDetails({ exercise }: { exercise: Exercise }) {
+export function ExerciseDetails({
+  exercise,
+  session,
+}: {
+  exercise: Exercise
+  session?: Pick<DaySession, 'name' | 'sessionIntensity' | 'sourceTemplateId'> | {
+    sessionIntensity?: SessionIntensity
+    name?: string
+  }
+}) {
+  const effort = getExerciseEffortMeta(exercise, session)
   return (
     <>
       <div className="mt-1 flex flex-wrap gap-1.5 text-xs">
@@ -164,6 +175,11 @@ export function ExerciseDetails({ exercise }: { exercise: Exercise }) {
           <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-0.5 text-muted">
             <Dumbbell className="size-3" strokeWidth={2} />
             {exercise.weight}
+          </span>
+        ) : null}
+        {effort ? (
+          <span className={`rounded-lg px-2 py-0.5 text-[10px] font-bold ${effort.className}`}>
+            {effort.label}
           </span>
         ) : null}
       </div>

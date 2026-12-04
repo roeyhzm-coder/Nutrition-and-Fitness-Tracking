@@ -4,6 +4,7 @@ import { useAppData } from '../../context/AppDataContext'
 import { planSlotSwap, type SlotPreview } from '../../lib/skillSlotSwap'
 import {
   formatSkillValue,
+  isStageInPlan,
   percent,
   SKILL_FOCUS_LIMIT,
   SKILL_SLOT_ROLE_LABELS,
@@ -121,6 +122,7 @@ export function SkillTierModal({
   const branchInFocus = branch.focus === 'active'
   const overLimit = !branchInFocus && !focusRival && focusCount >= SKILL_FOCUS_LIMIT
   const writable = previews.some((p) => !p.missingTarget && !p.alreadyApplied)
+  const alreadyInPlan = isStageInPlan(node, workoutDays)
   const lowerOpen = branch.nodes.filter(
     (n) => n.node.order < node.order && n.status !== 'mastered' && n.node.id !== otherActive?.node.id,
   )
@@ -203,7 +205,7 @@ export function SkillTierModal({
                   <Plus className="size-4" strokeWidth={2.25} />
                   הפעל שלב זה עכשיו והחלף באימון
                 </Button>
-              ) : isActive && writable && !node.slotsAppliedAt ? (
+              ) : isActive && writable && !alreadyInPlan ? (
                 <Button variant="accent" className="w-full gap-2" onClick={() => onModeChange('confirm')}>
                   <ArrowLeftRight className="size-4" strokeWidth={2.25} />
                   שבץ בתוכנית האימונים (החלפה חכמה)

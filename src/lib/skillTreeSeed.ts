@@ -84,13 +84,13 @@ export type SkillTrackCategory = 'pull' | 'push'
 /** Training-day category of each seed track (badge on the card + 1 pull / 1 push focus). */
 export const SKILL_TRACK_CATEGORY: Readonly<Record<string, { kind: SkillTrackCategory; badge: string }>> = {
   'sk-front-lever': { kind: 'pull', badge: "משיכה (ימים א', ג')" },
-  'sk-one-arm': { kind: 'pull', badge: "משיכה (ימים א', ג', ו')" },
-  'sk-muscle-up': { kind: 'pull', badge: "משיכה מתפרצת (ימים א', ג', ו')" },
+  'sk-one-arm': { kind: 'pull', badge: "משיכה (ימים א', ג')" },
+  'sk-muscle-up': { kind: 'pull', badge: "משיכה מתפרצת (יום ו')" },
   'sk-core-flag': { kind: 'pull', badge: "משיכה וליבה (ימים א', ג')" },
-  'sk-handstand': { kind: 'push', badge: "דחיפה אנכית (ימים ב', ד' + בוקר B)" },
-  'sk-planche': { kind: 'push', badge: "דחיפה אופקית (ימים ב', ד')" },
-  'sk-pistol': { kind: 'push', badge: "רגליים (ימים ב', ד')" },
-  'sk-splits': { kind: 'push', badge: "גמישות - סוף אימון דחיפה/רגליים (ב', ד')" },
+  'sk-handstand': { kind: 'push', badge: "דחיפה אנכית (ימים ב', ה' + בוקר B)" },
+  'sk-planche': { kind: 'push', badge: "דחיפה אופקית (ימים ב', ה')" },
+  'sk-pistol': { kind: 'push', badge: "רגליים (ימים ב', ה')" },
+  'sk-splits': { kind: 'push', badge: "גמישות - סוף אימון דחיפה/רגליים (ב', ה')" },
 }
 const LEGACY_BRANCHES = ['st-muscle-up', 'st-front-lever', 'st-hspu-planche', 'st-one-arm', 'st-physique']
 export const LEGACY_SEED_IDS: ReadonlySet<string> = new Set([
@@ -289,11 +289,27 @@ function finisher(stage: string, notes: string): SkillSlotRecipe {
   ])
 }
 
-const pullSlot = (e: SkillSlotExercise) => slot('pull', 'primary_strength_slot', chain(HEAVY_CHIN, 'Archer', TUCK_ROWS), [e])
+const pullSlot = (e: SkillSlotExercise) =>
+  slot('pull', 'primary_strength_slot', chain(HEAVY_CHIN, 'Archer', TUCK_ROWS), [e])
 const pullCoreSlot = (e: SkillSlotExercise) => slot('pull', 'accessory_core_slot', WIPERS, [e])
 const comboSlot = (e: SkillSlotExercise) => slot('combo', 'explosive_skill_slot', HIGH_PULL, [e])
-const pushSlot = (e: SkillSlotExercise) => slot('push', 'primary_strength_slot', ELEVATED_PIKE, [e])
-const pushHorizontalSlot = (e: SkillSlotExercise) => slot('push', 'horizontal_secondary_slot', PSEUDO, [e])
+/** All Handstand-track names so swap previews show the live occupant (e.g. Wall HSPU), not a hardcoded Pike. */
+const PUSH_PRIMARY_CHAIN = chain(
+  ELEVATED_PIKE,
+  'Elevated Pike Push-ups',
+  'לחיצת כתפיים Pike',
+  'Wall HSPU',
+  'Negative Wall HSPU',
+  'Wall HSPU שלילי',
+  'Chest-to-Wall HSPU',
+  'Full Chest-to-Wall HSPU',
+  'Freestanding HSPU',
+  'Deficit Pike',
+)
+const pushSlot = (e: SkillSlotExercise) =>
+  slot('push', 'primary_strength_slot', PUSH_PRIMARY_CHAIN, [e])
+const pushHorizontalSlot = (e: SkillSlotExercise) =>
+  slot('push', 'horizontal_secondary_slot', PSEUDO, [e])
 const legsSlot = (e: SkillSlotExercise) => slot('push', 'legs_strength_slot', BULGARIAN, [e])
 
 export function seedSkillNodes(): SkillNode[] {

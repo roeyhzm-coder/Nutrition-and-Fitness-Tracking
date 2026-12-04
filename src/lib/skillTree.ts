@@ -227,8 +227,8 @@ export function trackCategory(branchId: string): { kind: SkillTrackCategory; bad
   return SKILL_TRACK_CATEGORY[branchId] ?? null
 }
 export const SKILL_CATEGORY_LABELS: Record<SkillTrackCategory, string> = {
-  pull: "משיכה · ימים א', ג', ו'",
-  push: "דחיפה ורגליים · ימים ב', ד'",
+  pull: "משיכה · ימים א', ג'",
+  push: "דחיפה ורגליים · ימים ב', ה'",
 }
 
 export const SKILL_SOURCE_LABELS: Record<SkillSourceType, string> = {
@@ -969,6 +969,41 @@ export function markSlotsApplied(state: SkillTreeState, nodeId: string): SkillTr
   const node = state.nodes[nodeId]
   if (!node) return state
   return upsertNode(state, { ...node, slotsAppliedAt: now() })
+}
+
+/** True when the stage already sits in the live plan (by skillStageId or recipe name). */
+export function isStageInPlan(node: SkillNode, days: WorkoutDay[]): boolean {
+  if (node.slotsAppliedAt) return true
+  for (const day of days) {
+    for (const ex of dayAllExercises(day)) {
+      if (ex.skillStageId === node.id) return true
+      if (
+        node.slots.some((slot) =>
+          slot.exercises.some((se) => matchesLink(ex.name, se.name) || matchesLink(se.name, ex.name)),
+        )
+      ) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+/**
+ * Stamp `slotsAppliedAt` on every active stage that already occupies its plan
+ * slot (fixes stale "טרם שובץ" when the exercise is clearly present).
+ */
+export function stampScheduledStages(
+  state: SkillTreeState,
+  days: WorkoutDay[],
+): SkillTreeState {
+  let next = state
+  for (const node of Object.values(state.nodes)) {
+    if (node.deleted || node.tierStatus !== 'active' || node.slotsAppliedAt) continue
+    if (!isStageInPlan(node, days)) continue
+    next = markSlotsApplied(next, node.id)
+  }
+  return next
 }
 
 // ---------------------------------------------------------------------------

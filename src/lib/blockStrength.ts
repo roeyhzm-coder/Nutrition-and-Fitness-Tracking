@@ -41,10 +41,19 @@ export type ProgramExerciseSlot = {
   prescribedReps: string
 }
 
+/**
+ * Dynamic rep work that must NEVER be treated as a timed hold — even when the
+ * name also contains hold-ish tokens (L-Sit Pull-ups, Hanging Windshield Wipers).
+ */
+const REPS_ALWAYS_RE =
+  /pull-?ups?|מתח|wipers?|וישרים|toes\s*to\s*bar|ttb|raise|הרחק/i
+
+/** True static holds / timed isometrics only. */
 const HOLD_RE =
-  /תלייה|תליה|החזקה|plank|hold|hang|isometric|שניות|dead hang|l-sit|lsit/i
+  /החזקה|hold|תלייה|תליה|handstand|עמידת ידיים|wall\s*sit|plank|vacuum|dead\s*hang|isometric/i
 
 export function isHoldExercise(name: string) {
+  if (REPS_ALWAYS_RE.test(name)) return false
   return HOLD_RE.test(name)
 }
 

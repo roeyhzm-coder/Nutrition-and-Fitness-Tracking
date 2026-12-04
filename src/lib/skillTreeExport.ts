@@ -4,6 +4,7 @@ import {
   blockWeekInfo,
   evaluateSkillTree,
   formatSkillValue,
+  isStageInPlan,
   percent,
   SKILL_FOCUS_LIMIT,
   trackCategory,
@@ -57,7 +58,9 @@ function branchBlock(e: BranchEvaluation, sources: SkillDataSources): string {
     lines.push(
       `  - 🎯 שלב ${active.node.order} פעיל (${percent(active.progress)}%${active.gateReady ? ' — עבר את שער השליטה, מוכן לשלב הבא' : ''}): ${active.node.title}`,
       ...active.measures.map(measureLine),
-      active.node.slotsAppliedAt ? '    - משובץ בתוכנית האימונים ✓' : '    - טרם שובץ בתוכנית',
+      isStageInPlan(active.node, sources.programDays)
+        ? '    - משובץ בתוכנית האימונים ✓'
+        : '    - טרם שובץ בתוכנית',
     )
   }
   const next = e.nextNode

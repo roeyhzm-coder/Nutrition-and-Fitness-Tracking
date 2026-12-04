@@ -218,14 +218,24 @@ export function reconcileSlotList(
   for (const want of desiredSlots(tree)) {
     if (want.def.target !== target) continue
     const family = familyOf(want.def, tree)
-    const occupants = next.filter((e) => matchesLink(e.name, family))
+    // Locate by skillStageId / canonical name / role family — never by a fixed array index,
+    // so a user's custom exercise order is preserved across auto-advances.
+    const occupants = next.filter(
+      (e) =>
+        (want.stageId != null && e.skillStageId === want.stageId) ||
+        matchesLink(e.name, family),
+    )
     if (!want.exercise) {
       if (!occupants.length) continue
       next = next.filter((e) => !occupants.includes(e))
       changes.push({ out: occupants[0]!.name, in: null, target })
       continue
     }
-    const current = occupants[0] ?? null
+    const current =
+      occupants.find((e) => want.stageId != null && e.skillStageId === want.stageId) ??
+      occupants.find((e) => sameName(e.name, want.exercise!.name)) ??
+      occupants[0] ??
+      null
     const fits =
       !!current &&
       sameName(current.name, want.exercise.name) &&
@@ -233,7 +243,11 @@ export function reconcileSlotList(
     if (fits && occupants.length === 1) continue
     const incoming = fits
       ? current!
-      : buildExercise(want, current && sameName(current.name, want.exercise.name) ? current.id : null, at)
+      : buildExercise(
+          want,
+          current && sameName(current.name, want.exercise.name) ? current.id : null,
+          at,
+        )
     if (!fits) placed.push(incoming)
     if (current) {
       const at0 = next.indexOf(current)
@@ -241,6 +255,7 @@ export function reconcileSlotList(
         .map((e, i) => (i === at0 ? incoming : e))
         .filter((e) => e === incoming || !occupants.includes(e))
     } else {
+      // Prefer the seed slot's relative home only when the slot is empty.
       const index = Math.min(want.index, next.length)
       next = [...next.slice(0, index), incoming, ...next.slice(index)]
     }

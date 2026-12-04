@@ -429,6 +429,12 @@ export type ExerciseDefaultSet = {
 /** What the numeric `reps` field of a set measures. */
 export type ExerciseMetric = 'reps' | 'seconds'
 
+/** Peak-strength vs controlled-intensity session role (Block 3 4+1). */
+export type SessionIntensity = 'heavy' | 'controlled'
+
+/** Per-exercise effort cue; omit on accessories to keep the UI quiet. */
+export type EffortTag = 'peak_strength' | 'explosive' | 'controlled_volume'
+
 export type Exercise = {
   id: string
   name: string
@@ -464,6 +470,8 @@ export type Exercise = {
    * set by the slot reconciler (lib/skillSlots), unset for plan exercises.
    */
   skillStageId?: string
+  /** Optional effort cue (peak / explosive / controlled volume). */
+  effortTag?: EffortTag
 }
 
 /** A full workout block slotted into a day (from library or custom). */
@@ -473,6 +481,8 @@ export type DaySession = {
   sourceTemplateId?: string | null
   estimatedCalories?: number | null
   exercises: Exercise[]
+  /** Peak strength day vs controlled-intensity combo. */
+  sessionIntensity?: SessionIntensity
 }
 
 export type WorkoutDay = {
@@ -599,6 +609,8 @@ export type WorkoutTemplate = {
   exercises: Exercise[]
   updatedAt: string
   estimatedCalories?: number | null
+  /** Peak strength day vs controlled-intensity combo. */
+  sessionIntensity?: SessionIntensity
 }
 
 export type FocusTrackTimeframe = 'forever' | 'period'

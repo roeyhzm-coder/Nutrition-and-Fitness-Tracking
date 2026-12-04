@@ -93,17 +93,17 @@ export type EveningItem = {
 export const EVENING_ITEM_IDS: readonly EveningItemId[] = ['gripper', 'flexbar']
 
 /**
- * Block 3 days for 48h grip recovery: pull / combined days (Sun · Tue · Fri)
- * and push / complementary days (Mon · Wed · Sat). Thursday is forearm rest.
+ * Block 3 4+1 days for 48h grip recovery: pull / combined (Sun · Tue · Fri)
+ * and push / complementary (Mon · Thu · Sat). Wednesday is forearm rest.
  * JS weekdays (0 = Sunday).
  */
 export const EVENING_DAYS: Readonly<Record<EveningDayType, readonly number[]>> = {
   pull: [0, 2, 5],
-  push: [1, 3, 6],
+  push: [1, 4, 6],
 }
 export const EVENING_DAY_LABELS: Readonly<Record<EveningDayType, { title: string; days: string }>> = {
   pull: { title: 'מתאים ליום משיכה', days: "א' · ג' · ו'" },
-  push: { title: 'מתאים ליום דחיפה', days: "ב' · ד' · ש'" },
+  push: { title: 'מתאים ליום דחיפה', days: "ב' · ה' · ש'" },
 }
 
 export function defaultEveningItems(): Record<EveningItemId, EveningItem> {
@@ -531,13 +531,20 @@ export function buildMorningWeeks(
   })
 }
 
-/** Alternate from the most recent completed routine (A → B → A …). */
+/**
+ * Align A/B to the Block 3 4+1 schedule:
+ * Sun/Tue Pull → A · Mon/Thu Push → B · rest/combo → alternate from last.
+ */
 export function suggestedMorningRoutine(
   state: MorningRoutineState,
   today = localDateKey(),
 ): MorningRoutineId {
   const todays = completionFor(state, today)
   if (todays?.routine) return todays.routine
+  const [y, m, d] = today.split('-').map(Number)
+  const dow = new Date(y || 1970, (m || 1) - 1, d || 1).getDay()
+  if (dow === 0 || dow === 2) return 'A'
+  if (dow === 1 || dow === 4) return 'B'
   const last = Object.entries(state.completions)
     .filter(([date, entry]) => entry.done && entry.routine && date < today)
     .sort(([a], [b]) => b.localeCompare(a))[0]?.[1]

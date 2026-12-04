@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { useAppData } from '../../context/AppDataContext'
 import { useWorkoutSession } from '../../context/WorkoutSessionContext'
 import { caloriesBurnedOnDate, workoutPerformedOn } from '../../lib/caloriesBurned'
+import { getSessionIntensityMeta } from '../../lib/effortTags'
 import { localDateKey, weekdayNumber, WEEKDAYS } from '../../lib/types'
 import { dayLineupWithSkills } from '../../lib/skillWorkout'
 import { Card } from '../ui/Card'
@@ -58,6 +59,17 @@ export function TodayWorkoutCard() {
           <div>
             <p className="text-[11px] text-muted">ברירת מחדל להיום — אפשר לבחור אימון אחר</p>
             <p className="font-display text-lg font-bold text-text">{dayPlanLabel(day)}</p>
+            {(() => {
+              const session = day.sessions?.[0]
+              const meta = getSessionIntensityMeta(session)
+              return meta ? (
+                <span
+                  className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${meta.className}`}
+                >
+                  {meta.label}
+                </span>
+              ) : null
+            })()}
             <p className="mt-1 text-xs text-muted">
               {activeProgram?.name} · {exercises.length} תרגילים
             </p>

@@ -162,11 +162,18 @@ function summarizeContainers(containers: Container[]): string {
   return [...groups.entries()].map(([name, days]) => `יום ${days.join('/')} · ${name}`).join(' | ')
 }
 
-/** What leaves the workout: the matched exercise(s), else the recipe's first alias. */
+/**
+ * What leaves the workout: the matched live occupant(s), else a sensible
+ * alias from `replaces` (never a stale hardcoded Pike when Wall HSPU is in).
+ */
 export function outgoingLabel(preview: SlotPreview): string {
   if (preview.outgoing.length) return preview.outgoing.join(' + ')
-  const first = preview.slot.replaces.split('|')[0]?.trim()
-  return first || ''
+  const aliases = preview.slot.replaces
+    .split('|')
+    .map((s) => s.trim())
+    .filter(Boolean)
+  // Prefer the most specific / latest alias (last in the chain) when nothing matched.
+  return aliases.at(-1) || aliases[0] || ''
 }
 
 /** "שם 3×5" for the incoming exercise(s). */

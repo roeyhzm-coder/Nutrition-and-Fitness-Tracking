@@ -95,8 +95,11 @@ import {
 } from '../lib/bodyMeasurements'
 import { AI_CHECKIN_INTERVAL_DAYS, latestDateKey, readLastAiExportAt } from '../lib/aiCheckin'
 
-/** A 56-day AI interval chosen on / after this time is a deliberate user override. */
-const AI_INTERVAL_OVERRIDE_FLOOR = '2026-11-21T00:00:00.000Z'
+/**
+ * A 56-day AI interval stamped on / after this time is treated as a deliberate
+ * user override. Earlier stamps (legacy default) migrate once to 28 days.
+ */
+const AI_INTERVAL_OVERRIDE_FLOOR = '2026-12-04T00:00:00.000Z'
 import { hydrateServingPresets } from '../lib/servingPresets'
 import {
   blockExerciseKey,
@@ -184,6 +187,7 @@ import {
   normalizeSkillTree,
   SKILL_TREE_STORAGE_KEY,
   type SkillTreeState,
+  stampScheduledStages,
 } from '../lib/skillTree'
 import { reconcileSlotTemplates, stableSlotDays } from '../lib/skillSlots'
 import {
@@ -355,6 +359,15 @@ type AppDataContextValue = {
     id: string,
     patch: Partial<Pick<WorkoutTemplate, 'name' | 'exercises' | 'estimatedCalories'>>,
   ) => void
+  /**
+   * Permanently save a new exercise order onto the matching library template
+   * and every program day session with the same workout name / sourceTemplateId.
+   */
+  saveWorkoutExerciseOrder: (input: {
+    workoutName: string
+    sourceTemplateId?: string | null
+    orderedNames: string[]
+  }) => void
   deleteWorkoutTemplate: (id: string) => void
   /** Replace the day's workout with a library template. */
   assignTemplateToDay: (
@@ -897,7 +910,19 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     if (reconcileSlotTemplates(workoutTemplates, skillTree, at).changed) {
       setWorkoutTemplates((prev) => reconcileSlotTemplates(prev, skillTree, at).templates)
     }
-  }, [activeProgram, skillTree, workoutTemplates, rememberExerciseDefaults, setWorkoutPrograms, setWorkoutTemplates])
+    // Stages already sitting in the plan (e.g. OAC weighted chin-ups) must not
+    // show "טרם שובץ" — stamp slotsAppliedAt once when the exercise is present.
+    const stamped = stampScheduledStages(skillTree, activeProgram.days)
+    if (stamped !== skillTree) updateSkillTree(() => stamped)
+  }, [
+    activeProgram,
+    skillTree,
+    workoutTemplates,
+    rememberExerciseDefaults,
+    setWorkoutPrograms,
+    setWorkoutTemplates,
+    updateSkillTree,
+  ])
 
   // Block 3 prescription revs: saved defaults rows (global + this block's own)
   // written before an exercise's official stamp (rev 1 / rev 2) would overlay
@@ -1128,6 +1153,71 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       )
     },
     [setWorkoutTemplates],
+  )
+
+  const saveWorkoutExerciseOrder = useCallback(
+    (input: {
+      workoutName: string
+      sourceTemplateId?: string | null
+      orderedNames: string[]
+    }) => {
+      const names = input.orderedNames.map((n) => n.trim()).filter(Boolean)
+      if (!names.length) return
+      const now = new Date().toISOString()
+      const sameWorkout = (name: string, sourceTemplateId?: string | null) => {
+        if (input.sourceTemplateId && sourceTemplateId === input.sourceTemplateId) return true
+        return name.trim() === input.workoutName.trim()
+      }
+      const reorderList = <T extends { name: string }>(list: T[]): T[] => {
+        const byName = new Map(list.map((ex) => [ex.name.trim(), ex]))
+        const next: T[] = []
+        const seen = new Set<string>()
+        for (const name of names) {
+          const ex = byName.get(name)
+          if (!ex || seen.has(name)) continue
+          next.push(ex)
+          seen.add(name)
+        }
+        for (const ex of list) {
+          const key = ex.name.trim()
+          if (!seen.has(key)) next.push(ex)
+        }
+        return next.every((ex, i) => ex === list[i]) ? list : next
+      }
+
+      setWorkoutTemplates((prev) =>
+        prev.map((t) => {
+          if (!sameWorkout(t.name, t.id)) return t
+          const exercises = reorderList(t.exercises)
+          return exercises === t.exercises ? t : { ...t, exercises, updatedAt: now }
+        }),
+      )
+      setWorkoutPrograms((prev) =>
+        prev.map((program) => {
+          let touched = false
+          const days = program.days.map((day) => {
+            let dayTouched = false
+            const sessions = (day.sessions ?? []).map((session) => {
+              if (!sameWorkout(session.name, session.sourceTemplateId)) return session
+              const exercises = reorderList(session.exercises)
+              if (exercises === session.exercises) return session
+              dayTouched = true
+              return { ...session, exercises }
+            })
+            const standalone =
+              day.exercises?.length && sameWorkout(day.focus || day.title)
+                ? reorderList(day.exercises)
+                : day.exercises
+            if (standalone !== day.exercises) dayTouched = true
+            if (!dayTouched) return day
+            touched = true
+            return { ...day, sessions, exercises: standalone ?? day.exercises }
+          })
+          return touched ? { ...program, days, updatedAt: now } : program
+        }),
+      )
+    },
+    [setWorkoutPrograms, setWorkoutTemplates],
   )
 
   const deleteWorkoutTemplate = useCallback(
@@ -2858,6 +2948,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       workoutTemplates,
       addWorkoutTemplate,
       updateWorkoutTemplate,
+      saveWorkoutExerciseOrder,
       deleteWorkoutTemplate,
       assignTemplateToDay,
       attachTemplateToDay,
@@ -2978,6 +3069,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       workoutTemplates,
       addWorkoutTemplate,
       updateWorkoutTemplate,
+      saveWorkoutExerciseOrder,
       deleteWorkoutTemplate,
       assignTemplateToDay,
       attachTemplateToDay,

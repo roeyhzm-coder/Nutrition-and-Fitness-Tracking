@@ -43,6 +43,11 @@ export const B3_UPDATED_AT = '2026-11-25T00:00:00.000Z'
  * changed carry this stamp, so older saved defaults are re-stamped once.
  */
 export const B3_REV2_AT = '2026-11-28T00:00:00.000Z'
+/**
+ * Rev 3 (2026-12-04): 4+1 week (Wed rest), Pull skill slot first + controlled
+ * secondary volume, intensity tags. Exercises whose numbers changed carry this stamp.
+ */
+export const B3_REV3_AT = '2026-12-04T00:00:00.000Z'
 
 type B3Set = [weightKg: number | null, reps: number]
 
@@ -84,230 +89,251 @@ const LATERAL_RAISES: SeedExercise = b3(
 
 /** Block 3 (12 weeks): deload weeks 5 & 10, benchmark testing in week 12. */
 const BLOCK_3_TEMPLATES: WorkoutTemplate[] = [
-  template('tpl-b3-pull', 'משיכה 3', [
-    b3(
-      {
-        name: 'מתח באחיזה ניטרלית או רחבה כבד (פירמידה הפוכה)',
-        sets: 3,
-        reps: 'סט 1: 2 (22.5 ק"ג), סט 2: 4 (17.5 ק"ג), סט 3: 6 (12.5 ק"ג)',
-        rest: '3-4 דקות',
-        weight: '22.5 / 17.5 / 12.5 ק"ג',
-        metric: 'reps',
-        notes: 'עצירה של שנייה אחת למעלה בכל חזרה. פירמידה הפוכה: 22.5×2, 17.5×4, 12.5×6. אחיזה ניטרלית או רחבה.',
-      },
-      [
-        [22.5, 2],
-        [17.5, 4],
-        [12.5, 6],
-      ],
-      B3_REV2_AT,
-    ),
-    b3(
-      {
-        // Pull Skill Slot (1 in, 1 out): the focused pull track's stage takes
-        // this place (lib/skillSlots); out of focus it is back to Archer.
-        name: 'מתח קשת (Archer Pull-ups)',
-        sets: 3,
-        reps: '4-6 לכל צד',
-        rest: '2-3 דקות',
-        weight: BW,
-        metric: 'reps',
-        notes: 'סלוט סקיל משיכה: היד העובדת מושכת, היד השנייה רק מייצבת. כשמסלול משיכה בפוקוס — השלב שלו נכנס כאן במקום.',
-      },
-      repeatSet(3, null, 4),
-      B3_REV2_AT,
-    ),
-    b3(
-      {
-        name: 'מתח ב-L-Sit (L-Sit Pull-ups)',
-        sets: 3,
-        reps: '5-6',
-        rest: '2-3 דקות',
-        weight: BW,
-        metric: 'reps',
-        notes: 'רגליים ישרות ב-90 מעלות לאורך כל החזרה, בלי נדנוד.',
-      },
-      repeatSet(3, null, 5),
-      B3_REV2_AT,
-    ),
-    b3(
-      {
-        name: 'תלייה אקטיבית בשכמות ביד אחת',
-        sets: 3,
-        reps: '15-20 שניות לכל יד',
-        rest: '1-2 דקות',
-        weight: BW,
-        metric: 'seconds',
-        notes: 'כשסוגרים 3x20 עוברים ל-3x25. שכמה אסופה למטה, Core מוחזק.',
-      },
-      repeatSet(3, null, 15),
-    ),
-    b3(
-      {
-        name: 'כפיפות פטיש / Zottman Curls עם משקולות יד',
-        sets: 3,
-        reps: '8-10',
-        rest: '1-2 דקות',
-        weight: '12 ק"ג',
-        metric: 'reps',
-        notes: 'עלייה באחיזת פטיש, סיבוב למעלה וירידה איטית באחיזה הפוכה (Zottman).',
-      },
-      repeatSet(3, 12, 8),
-      B3_REV2_AT,
-    ),
-    b3(
-      {
-        name: 'וישרים על המוט (Hanging Windshield Wipers)',
+  {
+    ...template('tpl-b3-pull', 'משיכה 3', [
+      b3(
+        {
+          // Pull Skill Slot #1 (1 in, 1 out): focused pull track stage lands here
+          // first so OAC weighted chins are hit completely fresh.
+          name: 'מתח קשת (Archer Pull-ups)',
+          sets: 3,
+          reps: '4-6 לכל צד',
+          rest: '2-3 דקות',
+          weight: BW,
+          metric: 'reps',
+          effortTag: 'peak_strength',
+          notes:
+            'סלוט סקיל משיכה (#1): היד העובדת מושכת, היד השנייה רק מייצבת. כשמסלול משיכה בפוקוס — השלב שלו נכנס כאן במקום.',
+        },
+        repeatSet(3, null, 4),
+        B3_REV3_AT,
+      ),
+      b3(
+        {
+          name: 'מתח באחיזה ניטרלית או רחבה (נפח מבוקר)',
+          sets: 3,
+          reps: '5-6',
+          rest: '2-3 דקות',
+          weight: '15-17.5 ק"ג',
+          metric: 'reps',
+          effortTag: 'controlled_volume',
+          notes: 'שליטה מלאה ועצירה קצרה למעלה. נפח מבוקר — לא פירמידת 2RM.',
+        },
+        repeatSet(3, 15, 5),
+        B3_REV3_AT,
+      ),
+      b3(
+        {
+          name: 'מתח ב-L-Sit (L-Sit Pull-ups)',
+          sets: 3,
+          reps: '5-6',
+          rest: '2-3 דקות',
+          weight: BW,
+          metric: 'reps',
+          notes: 'רגליים ישרות ב-90 מעלות לאורך כל החזרה, בלי נדנוד.',
+        },
+        repeatSet(3, null, 5),
+        B3_REV2_AT,
+      ),
+      b3(
+        {
+          name: 'תלייה אקטיבית בשכמות ביד אחת',
+          sets: 3,
+          reps: '15-20 שניות לכל יד',
+          rest: '1-2 דקות',
+          weight: BW,
+          metric: 'seconds',
+          notes: 'כשסוגרים 3x20 עוברים ל-3x25. שכמה אסופה למטה, Core מוחזק.',
+        },
+        repeatSet(3, null, 15),
+      ),
+      b3(
+        {
+          name: 'כפיפות פטיש / Zottman Curls עם משקולות יד',
+          sets: 3,
+          reps: '8-10',
+          rest: '1-2 דקות',
+          weight: '12 ק"ג',
+          metric: 'reps',
+          notes: 'עלייה באחיזת פטיש, סיבוב למעלה וירידה איטית באחיזה הפוכה (Zottman).',
+        },
+        repeatSet(3, 12, 8),
+        B3_REV2_AT,
+      ),
+      b3(
+        {
+          name: 'וישרים על המוט (Hanging Windshield Wipers)',
+          sets: 3,
+          reps: '6-8',
+          rest: '1-2 דקות',
+          weight: BW,
+          metric: 'reps',
+          notes: 'רגליים ישרות או ברכיים כפופות בשליטה.',
+        },
+        repeatSet(3, null, 6),
+        B3_REV2_AT,
+      ),
+    ]),
+    sessionIntensity: 'heavy',
+  },
+  {
+    ...template('tpl-b3-push', 'דחיפה ורגליים 3', [
+      b3(
+        {
+          name: 'מקבילים כבד (פירמידה הפוכה)',
+          sets: 3,
+          reps: 'סט 1: 2 (25 ק"ג), סט 2: 4 (20 ק"ג), סט 3: 6 (15 ק"ג)',
+          rest: '3-4 דקות',
+          weight: '25 / 20 / 15 ק"ג',
+          metric: 'reps',
+          effortTag: 'peak_strength',
+          notes: 'פירמידה הפוכה: 25×2, 20×4, 15×6. כתפיים מטה, טווח מלא.',
+        },
+        [
+          [25, 2],
+          [20, 4],
+          [15, 6],
+        ],
+      ),
+      b3(
+        {
+          name: 'סקוואט בולגרי עם משקולות יד',
+          sets: 3,
+          reps: '6-8 לכל רגל',
+          rest: '2 דקות',
+          weight: '8-10 ק"ג בכל יד',
+          metric: 'reps',
+          effortTag: 'peak_strength',
+        },
+        repeatSet(3, 8, 6),
+      ),
+      b3(
+        {
+          // Push Skill Slot (1 in, 1 out): the focused push track's stage takes this place.
+          name: 'לחיצת כתפיים Pike ברגליים מוגבהות (Elevated Pike Push-ups)',
+          sets: 3,
+          reps: '5-8',
+          rest: '2 דקות',
+          weight: BW,
+          metric: 'reps',
+          effortTag: 'peak_strength',
+          notes: 'סלוט סקיל דחיפה: כשמסלול דחיפה בפוקוס — השלב שלו נכנס כאן במקום.',
+        },
+        repeatSet(3, null, 5),
+      ),
+      b3(
+        {
+          name: 'שכיבות סמיכה פסאודו-פלאנש (Pseudo Planche Push-ups)',
+          sets: 2,
+          reps: '6-8',
+          rest: '2 דקות',
+          weight: BW,
+          metric: 'reps',
+          effortTag: 'peak_strength',
+        },
+        repeatSet(2, null, 6),
+      ),
+      b3(
+        {
+          name: 'שכיבות סמיכה מתפרצות בשיפוע שלילי (ניתוק מלא)',
+          sets: 2,
+          reps: '6-8',
+          rest: '2 דקות',
+          weight: BW,
+          metric: 'reps',
+          effortTag: 'explosive',
+          notes: 'ניתוק מקסימלי וגובה, לא סיבולת. רגליים מוגבהות, מנוחה מלאה בין סטים.',
+        },
+        repeatSet(2, null, 6),
+        B3_REV3_AT,
+      ),
+      b3(
+        {
+          name: 'דדליפט רומני ברגל אחת עם משקולת (Single-Leg RDL)',
+          sets: 2,
+          reps: '6-8 לכל רגל (2-3 סטים)',
+          rest: '1-2 דקות',
+          weight: '12 ק"ג',
+          metric: 'reps',
+          notes: 'רשום משקל כולל לסט בעקביות.',
+        },
+        repeatSet(2, 12, 6),
+        B3_REV2_AT,
+      ),
+      LATERAL_RAISES,
+    ]),
+    sessionIntensity: 'heavy',
+  },
+  {
+    ...template('tpl-b3-combo', 'משולב 3', [
+      b3(
+        {
+          name: 'מתח מתפרץ גבוה (High Pull-ups)',
+          sets: 3,
+          reps: '3-4',
+          rest: '2-3 דקות',
+          weight: BW,
+          metric: 'reps',
+          effortTag: 'explosive',
+          notes: 'משיכה מתפרצת לגובה בטן עליונה — הבסיס ל-Muscle-Up.',
+        },
+        repeatSet(3, null, 3),
+      ),
+      b3(
+        {
+          // Weighted chin-ups belong to the One-Arm Chin-Up track (Pull Skill Slot) only.
+          name: 'מתח חזה מתפרץ בפרונציה (Chest To Bar)',
+          sets: 3,
+          reps: '4-5',
+          rest: '2-3 דקות',
+          weight: '7.5 ק"ג',
+          metric: 'reps',
+          effortTag: 'explosive',
+          notes: 'עלייה מתפרצת עד נגיעת חזה בבר בכל חזרה — מקסימום מהירות וגובה.',
+        },
+        repeatSet(3, 7.5, 4),
+        B3_REV2_AT,
+      ),
+      b3(
+        {
+          name: 'מקבילים עם משקל (טווח מלא)',
+          sets: 3,
+          reps: '6-8',
+          rest: '2-3 דקות',
+          weight: '10-12.5 ק"ג',
+          metric: 'reps',
+          effortTag: 'controlled_volume',
+        },
+        repeatSet(3, 10, 6),
+      ),
+      b3({
+        name: 'לחיצת כתפיים בעמידה/ישיבה עם משקולות יד',
         sets: 3,
         reps: '6-8',
-        rest: '1-2 דקות',
-        weight: BW,
-        metric: 'reps',
-        notes: 'רגליים ישרות או ברכיים כפופות בשליטה.',
-      },
-      repeatSet(3, null, 6),
-      B3_REV2_AT,
-    ),
-  ]),
-  template('tpl-b3-push', 'דחיפה ורגליים 3', [
-    b3(
-      {
-        name: 'מקבילים כבד (פירמידה הפוכה)',
-        sets: 3,
-        reps: 'סט 1: 2 (25 ק"ג), סט 2: 4 (20 ק"ג), סט 3: 6 (15 ק"ג)',
-        rest: '3-4 דקות',
-        weight: '25 / 20 / 15 ק"ג',
-        metric: 'reps',
-        notes: 'פירמידה הפוכה: 25×2, 20×4, 15×6. כתפיים מטה, טווח מלא.',
-      },
-      [
-        [25, 2],
-        [20, 4],
-        [15, 6],
-      ],
-    ),
-    b3(
-      {
-        name: 'סקוואט בולגרי עם משקולות יד',
-        sets: 3,
-        reps: '6-8 לכל רגל',
         rest: '2 דקות',
-        weight: '8-10 ק"ג בכל יד',
+        weight: 'מתאים',
         metric: 'reps',
-      },
-      repeatSet(3, 8, 6),
-    ),
-    b3(
+        effortTag: 'controlled_volume',
+      }),
+      b3(
+        {
+          name: 'פשיטת מרפקים בשכיבה על ספסל (Skull Crushers)',
+          sets: 3,
+          reps: '8-10',
+          rest: '1-2 דקות',
+          weight: '8-12 ק"ג',
+          metric: 'reps',
+          effortTag: 'controlled_volume',
+        },
+        repeatSet(3, 8, 8),
+      ),
       {
-        // Push Skill Slot (1 in, 1 out): the focused push track's stage takes this place.
-        name: 'לחיצת כתפיים Pike ברגליים מוגבהות (Elevated Pike Push-ups)',
-        sets: 3,
-        reps: '5-8',
-        rest: '2 דקות',
-        weight: BW,
-        metric: 'reps',
-        notes: 'סלוט סקיל דחיפה: כשמסלול דחיפה בפוקוס — השלב שלו נכנס כאן במקום.',
+        ...LATERAL_RAISES,
+        effortTag: 'controlled_volume',
       },
-      repeatSet(3, null, 5),
-    ),
-    b3(
-      {
-        name: 'שכיבות סמיכה פסאודו-פלאנש (Pseudo Planche Push-ups)',
-        sets: 2,
-        reps: '6-8',
-        rest: '2 דקות',
-        weight: BW,
-        metric: 'reps',
-      },
-      repeatSet(2, null, 6),
-    ),
-    b3(
-      {
-        name: 'שכיבות סמיכה מתפרצות בשיפוע שלילי (ניתוק מלא)',
-        sets: 2,
-        reps: '6-8',
-        rest: '2 דקות',
-        weight: BW,
-        metric: 'reps',
-        notes: 'ניתוק מקסימלי וגובה, לא סיבולת. רגליים מוגבהות, מנוחה מלאה בין סטים.',
-      },
-      repeatSet(2, null, 6),
-      B3_REV2_AT,
-    ),
-    b3(
-      {
-        name: 'דדליפט רומני ברגל אחת עם משקולת (Single-Leg RDL)',
-        sets: 2,
-        reps: '6-8 לכל רגל (2-3 סטים)',
-        rest: '1-2 דקות',
-        weight: '12 ק"ג',
-        metric: 'reps',
-        notes: 'רשום משקל כולל לסט בעקביות.',
-      },
-      repeatSet(2, 12, 6),
-      B3_REV2_AT,
-    ),
-    LATERAL_RAISES,
-  ]),
-  template('tpl-b3-combo', 'משולב 3', [
-    b3(
-      {
-        name: 'מתח מתפרץ גבוה (High Pull-ups)',
-        sets: 3,
-        reps: '3-4',
-        rest: '2-3 דקות',
-        weight: BW,
-        metric: 'reps',
-        notes: 'משיכה מתפרצת לגובה בטן עליונה — הבסיס ל-Muscle-Up.',
-      },
-      repeatSet(3, null, 3),
-    ),
-    b3(
-      {
-        // Weighted chin-ups belong to the One-Arm Chin-Up track (Pull Skill Slot) only.
-        name: 'מתח חזה מתפרץ בפרונציה (Chest To Bar)',
-        sets: 3,
-        reps: '4-5',
-        rest: '2-3 דקות',
-        weight: '7.5 ק"ג',
-        metric: 'reps',
-        notes: 'עלייה מתפרצת עד נגיעת חזה בבר בכל חזרה — מקסימום מהירות וגובה.',
-      },
-      repeatSet(3, 7.5, 4),
-      B3_REV2_AT,
-    ),
-    b3(
-      {
-        name: 'מקבילים עם משקל (טווח מלא)',
-        sets: 3,
-        reps: '6-8',
-        rest: '2-3 דקות',
-        weight: '10-12.5 ק"ג',
-        metric: 'reps',
-      },
-      repeatSet(3, 10, 6),
-    ),
-    b3({
-      name: 'לחיצת כתפיים בעמידה/ישיבה עם משקולות יד',
-      sets: 3,
-      reps: '6-8',
-      rest: '2 דקות',
-      weight: 'מתאים',
-      metric: 'reps',
-    }),
-    b3(
-      {
-        name: 'פשיטת מרפקים בשכיבה על ספסל (Skull Crushers)',
-        sets: 3,
-        reps: '8-10',
-        rest: '1-2 דקות',
-        weight: '8-12 ק"ג',
-        metric: 'reps',
-      },
-      repeatSet(3, 8, 8),
-    ),
-    LATERAL_RAISES,
-  ]),
+    ]),
+    sessionIntensity: 'controlled',
+  },
 ]
 
 /** Built-in library templates (stable ids for seeding). */
@@ -745,6 +771,7 @@ function sessionFromSeed(templateId: string): DaySession {
     id: uid(),
     name: tpl.name,
     sourceTemplateId: tpl.id,
+    ...(tpl.sessionIntensity ? { sessionIntensity: tpl.sessionIntensity } : {}),
     exercises: tpl.exercises.map((ex) => ({ ...ex, id: uid() })),
   }
 }
@@ -757,8 +784,11 @@ const FOCUS_BY_KIND = {
 
 type DayKind = keyof typeof FOCUS_BY_KIND | 'rest'
 
-/** Weekly schedule from the PDF, Sunday → Saturday. */
-const OFFICIAL_WEEK: DayKind[] = ['pull', 'push', 'pull', 'push', 'rest', 'combo', 'rest']
+/**
+ * Block 3 4+1 schedule, Sunday → Saturday:
+ * א׳ משיכה · ב׳ דחיפה · ג׳ משיכה · ד׳ מנוחה · ה׳ דחיפה · ו׳ משולב · ש׳ מנוחה
+ */
+const OFFICIAL_WEEK: DayKind[] = ['pull', 'push', 'pull', 'rest', 'push', 'combo', 'rest']
 
 export function officialBlockForProgram(programId: string): OfficialBlock {
   if (programId === 'program-block-3') return 3
@@ -928,7 +958,7 @@ export function backfillProgramMedia(
  * (`rxRev`), so it runs once per account — the synced program carries the
  * marker to every other device. Logged workouts are never touched.
  */
-export const BLOCK3_RX_REV = 2
+export const BLOCK3_RX_REV = 3
 
 const BLOCK3_SEED_IDS = { pull: 'tpl-b3-pull', push: 'tpl-b3-push', combo: 'tpl-b3-combo' } as const
 
@@ -958,18 +988,24 @@ function seedSessionKeepingIds(templateId: string, previous: Exercise[]): DaySes
     id: uid(),
     name: tpl.name,
     sourceTemplateId: tpl.id,
+    ...(tpl.sessionIntensity ? { sessionIntensity: tpl.sessionIntensity } : {}),
     exercises: tpl.exercises.map((ex) => {
       const prev = byName.get(canonicalName(ex.name))
       const id = prev && !used.has(prev.id) ? prev.id : uid()
       used.add(id)
-      return { ...structuredClone(ex), id, ...(prev?.imageUrl && !ex.imageUrl ? { imageUrl: prev.imageUrl } : {}) }
+      return {
+        ...structuredClone(ex),
+        id,
+        ...(prev?.imageUrl && !ex.imageUrl ? { imageUrl: prev.imageUrl } : {}),
+        ...(prev?.skillStageId ? { skillStageId: prev.skillStageId } : {}),
+      }
     }),
   }
 }
 
 /**
- * Official Block 3 week: Sun Pull 3 · Mon Push 3 · Tue Pull 3 · Wed Push 3 ·
- * Thu rest · Fri Combined 3 · Sat rest. All three workouts get the Block 3
+ * Official Block 3 4+1 week: Sun Pull 3 · Mon Push 3 · Tue Pull 3 · Wed rest ·
+ * Thu Push 3 · Fri Combined 3 · Sat rest. All three workouts get the Block 3
  * seed prescription (exercise ids reused by name, so history links survive);
  * the skill-slot reconciler then puts the focused stages back in their slots.
  * Library templates tpl-b3-* are refreshed too. Idempotent per `rxRev`.
