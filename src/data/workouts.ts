@@ -48,6 +48,17 @@ export const B3_REV2_AT = '2026-11-28T00:00:00.000Z'
  * secondary volume, intensity tags. Exercises whose numbers changed carry this stamp.
  */
 export const B3_REV3_AT = '2026-12-04T00:00:00.000Z'
+/**
+ * Rev 4 (2026-12-06): Pull 3 slot #3 L-Sit Pull-ups → Single-Arm Dumbbell Row;
+ * neutral/wide controlled volume straight sets 3 × 15 ק"ג × 6.
+ */
+export const B3_REV4_AT = '2026-12-06T00:00:00.000Z'
+
+const NEUTRAL_VOLUME_NAME = 'מתח באחיזה ניטרלית או רחבה (נפח מבוקר)'
+const DUMBBELL_ROW_NAME = 'חתירה ביד אחת עם משקולת יד (Single-Arm Dumbbell Row)'
+/** Names an older Pull 3 still holds for the two rev-4 exercises. */
+const NEUTRAL_VOLUME_LEGACY_RE = /מתח באחיזה ניטרלית או רחבה/
+const L_SIT_PULL_RE = /l-?sit\s*pull|מתח ב-?\s*l-?sit/i
 
 type B3Set = [weightKg: number | null, reps: number]
 
@@ -110,30 +121,31 @@ const BLOCK_3_TEMPLATES: WorkoutTemplate[] = [
       ),
       b3(
         {
-          name: 'מתח באחיזה ניטרלית או רחבה (נפח מבוקר)',
+          name: NEUTRAL_VOLUME_NAME,
           sets: 3,
           reps: '5-6',
           rest: '2-3 דקות',
-          weight: '15-17.5 ק"ג',
+          weight: '15 ק"ג',
           metric: 'reps',
           effortTag: 'controlled_volume',
           notes: 'שליטה מלאה ועצירה קצרה למעלה. נפח מבוקר — לא פירמידת 2RM.',
         },
-        repeatSet(3, 15, 5),
-        B3_REV3_AT,
+        repeatSet(3, 15, 6),
+        B3_REV4_AT,
       ),
       b3(
         {
-          name: 'מתח ב-L-Sit (L-Sit Pull-ups)',
+          name: DUMBBELL_ROW_NAME,
           sets: 3,
-          reps: '5-6',
-          rest: '2-3 דקות',
-          weight: BW,
+          reps: '8-10 לכל יד',
+          rest: '1.5-2 דקות',
+          weight: '16 ק"ג',
           metric: 'reps',
-          notes: 'רגליים ישרות ב-90 מעלות לאורך כל החזרה, בלי נדנוד.',
+          effortTag: 'controlled_volume',
+          notes: 'משיכה צמודה למותן, עצירה קצרה בשיא הכיווץ',
         },
-        repeatSet(3, null, 5),
-        B3_REV2_AT,
+        repeatSet(3, 16, 8),
+        B3_REV4_AT,
       ),
       b3(
         {
@@ -958,7 +970,12 @@ export function backfillProgramMedia(
  * (`rxRev`), so it runs once per account — the synced program carries the
  * marker to every other device. Logged workouts are never touched.
  */
-export const BLOCK3_RX_REV = 3
+export const BLOCK3_RX_REV = 4
+/**
+ * Programs already on this rev only get surgical in-place patches (rev 4+),
+ * so the user's saved exercise order and skill-slot occupants are kept.
+ */
+const BLOCK3_FULL_REBUILD_BELOW = 3
 
 const BLOCK3_SEED_IDS = { pull: 'tpl-b3-pull', push: 'tpl-b3-push', combo: 'tpl-b3-combo' } as const
 
@@ -1013,7 +1030,85 @@ function seedSessionKeepingIds(templateId: string, previous: Exercise[]): DaySes
 export function applyBlock3Prescription(state: WorkoutPlanState): WorkoutPlanState & { changed: boolean } {
   const program = state.programs.find((p) => p.id === DEFAULT_ACTIVE_PROGRAM_ID)
   if (!program || (program.rxRev ?? 0) >= BLOCK3_RX_REV) return { ...state, changed: false }
+  if ((program.rxRev ?? 0) >= BLOCK3_FULL_REBUILD_BELOW) return patchBlock3Rev4(state, program)
+  return rebuildBlock3(state, program)
+}
 
+function pullSeedExercise(name: string): Exercise {
+  const ex = block3SeedExercises('pull').find((e) => e.name === name)
+  if (!ex) throw new Error(`Missing Block 3 pull seed exercise: ${name}`)
+  return ex
+}
+
+/** Seed exercise in the slot of `prev`: keeps its id, skill link and a user-edited note. */
+function rev4Exercise(seed: Exercise, prev: Exercise, keepNote: boolean): Exercise {
+  const fresh: Exercise = { ...structuredClone(seed), id: prev.id }
+  if (prev.skillStageId) fresh.skillStageId = prev.skillStageId
+  if (keepNote && prev.notesUpdatedAt) {
+    fresh.notes = prev.notes
+    fresh.notesUpdatedAt = prev.notesUpdatedAt
+  }
+  return fresh
+}
+
+/**
+ * Rev 4 on a Pull list, in place (order untouched): L-Sit Pull-ups →
+ * Single-Arm Dumbbell Row, neutral/wide pull-ups → 3 × 15 ק"ג × 6.
+ */
+export function patchPullListRev4(list: Exercise[]): { list: Exercise[]; changed: boolean } {
+  const row = pullSeedExercise(DUMBBELL_ROW_NAME)
+  const neutral = pullSeedExercise(NEUTRAL_VOLUME_NAME)
+  const rowKey = canonicalName(DUMBBELL_ROW_NAME)
+  let rowPlaced = list.some((e) => canonicalName(e.name) === rowKey)
+  let changed = false
+  const next = list.flatMap((ex): Exercise[] => {
+    if (L_SIT_PULL_RE.test(ex.name)) {
+      changed = true
+      if (rowPlaced) return []
+      rowPlaced = true
+      return [rev4Exercise(row, ex, false)]
+    }
+    if (NEUTRAL_VOLUME_LEGACY_RE.test(ex.name)) {
+      changed = true
+      return [rev4Exercise(neutral, ex, canonicalName(ex.name) === canonicalName(NEUTRAL_VOLUME_NAME))]
+    }
+    return [ex]
+  })
+  return { list: changed ? next : list, changed }
+}
+
+function patchBlock3Rev4(
+  state: WorkoutPlanState,
+  program: WorkoutProgram,
+): WorkoutPlanState & { changed: boolean } {
+  const now = new Date().toISOString()
+  const days = program.days.map((day) => {
+    let touched = false
+    const sessions = (day.sessions ?? []).map((s) => {
+      const isPull = s.sourceTemplateId === BLOCK3_SEED_IDS.pull || sessionKind(s.name) === 'pull'
+      if (!isPull) return s
+      const patched = patchPullListRev4(s.exercises)
+      if (!patched.changed) return s
+      touched = true
+      return { ...s, exercises: patched.list }
+    })
+    return touched ? { ...day, sessions } : day
+  })
+  const programs = state.programs.map((p) =>
+    p.id === program.id ? { ...p, days, rxRev: BLOCK3_RX_REV, updatedAt: now } : p,
+  )
+  const templates = state.templates.map((t) => {
+    if (t.id !== BLOCK3_SEED_IDS.pull) return t
+    const patched = patchPullListRev4(t.exercises)
+    return patched.changed ? { ...t, exercises: patched.list, updatedAt: now } : t
+  })
+  return { ...state, programs, templates, changed: true }
+}
+
+function rebuildBlock3(
+  state: WorkoutPlanState,
+  program: WorkoutProgram,
+): WorkoutPlanState & { changed: boolean } {
   const sessions = program.days.flatMap((d) => d.sessions ?? [])
   const all = program.days.flatMap((d) => [...(d.sessions ?? []).flatMap((s) => s.exercises), ...(d.exercises ?? [])])
   const previousOf = (kind: Exclude<DayKind, 'rest'>) =>

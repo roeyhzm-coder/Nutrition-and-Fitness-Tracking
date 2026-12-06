@@ -17,6 +17,8 @@ export type ExerciseFigureKind =
   | 'toesToBar'
   | 'weightedDips'
   | 'dips'
+  | 'dumbbellRow'
+  | 'hammerCurl'
   | 'inclineCurl'
   | 'skullCrusher'
   | 'tricepsPushdown'
@@ -43,12 +45,15 @@ const RULES: readonly [ExerciseFigureKind, RegExp][] = [
   ['toesToBar', /toes\s*to\s*bar|\bttb\b|הרמת רגליים|רגליים ישרות|וישרים|windshield/i],
   // One-arm chin-up progressions and archer pulls are pulls, not hangs.
   ['pullUp', /\boac\b|one[-\s]*arm\s*chin|מתח מלא ביד אחת|ירידה איטית ביד אחת|archer/i],
+  // Before the one-arm hang: "חתירה ביד אחת" is a bent-over dumbbell row.
+  ['dumbbellRow', /חתיר[הת]?\s*(ביד אחת|עם משקולת|במשקולת)|dumbbell\s*rows?|(single|one)[-\s]*arm\s*(dumbbell\s*)?rows?/i],
   ['oneArmHang', /תלי[יה]|\bhang\b|one[-\s]*arm|יד אחת/i],
+  ['hammerCurl', /פטיש|hammer|zottman|זוטמן/i],
   ['inclineCurl', /כפיפת מרפקים|כפיפות מרפקים|curl|ביספס|יד קדמית/i],
   ['skullCrusher', /skull|פשיטת מרפקים בשכיבה|פשיטה בשכיבה/i],
   ['tricepsPushdown', /פשיטת מרפקים|טרייספס|טריצפס|triceps|pushdown|יד אחורית/i],
   ['explosivePull', /muscle[-\s]*up|עליית כוח|מתפרץ.*מתח|מתח.*(מתפרץ|חזה)|chest\s*to\s*bar|high\s*pull/i],
-  ['weightedPull', /מתח.*(כבד|משקל)|weighted\s*(pull|chin)/i],
+  ['weightedPull', /מתח.*(כבד|משקל|נפח מבוקר)|weighted\s*(pull|chin)/i],
   ['pullUp', /מתח|pull[-\s]*up|chin[-\s]*up|lat\s*pull|פולי עליון/i],
   ['weightedDips', /מקבילים.*(כבד|משקל)|weighted\s*dips?/i],
   ['dips', /מקבילים|\bdips?\b/i],
@@ -226,6 +231,33 @@ const FIGURES: Record<ExerciseFigureKind, ReactNode> = {
       <path d="M18 32 L16 22 L32 17 L48 22 L46 32" {...FIGURE} />
       <path d="M32 16 L32 37" {...FIGURE} />
       <path d="M32 37 L28 52 M32 37 L36 52" {...FIGURE} />
+    </>
+  ),
+  // Bent over, hand and knee on a bench, dumbbell rowed up to the hip.
+  dumbbellRow: (
+    <>
+      <Floor />
+      <path d="M6 40 L36 40 M9 40 L9 58 M33 40 L33 58" {...PROP} />
+      <Head cx={10} cy={25} />
+      <path d="M16 28 L42 30" {...FIGURE} />
+      <path d="M18 28 L16 40" {...FIGURE} />
+      <path d="M42 30 L29 39 L37 39 M42 30 L50 57" {...FIGURE} />
+      <path d="M26 29 L32 19 L32 33" {...FIGURE} />
+      <path d="M28 35 L36 35" {...WEIGHT} />
+      <Arrow x1={56} y1={30} x2={56} y2={16} />
+    </>
+  ),
+  // Standing, elbow pinned to the side, neutral-grip dumbbell curled up.
+  hammerCurl: (
+    <>
+      <Floor />
+      <Head cx={28} cy={11} />
+      <path d="M28 17 L28 37" {...FIGURE} />
+      <path d="M28 37 L23 57 M28 37 L33 57" {...FIGURE} />
+      <path d="M28 20 L24 35" {...FIGURE} />
+      <path d="M28 20 L30 32 L40 23" {...FIGURE} />
+      <path d="M40 17 L40 27" {...WEIGHT} />
+      <Arrow x1={52} y1={34} x2={52} y2={20} />
     </>
   ),
   // Seated on an incline bench, elbow locked at 90° with a dumbbell.

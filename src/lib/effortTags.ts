@@ -103,7 +103,11 @@ export function inferEffortTag(
     return 'explosive'
   }
 
-  if (/נפח מבוקר|controlled\s*volume|ניטרלית או רחבה \(נפח/i.test(name)) {
+  if (
+    /נפח מבוקר|controlled\s*volume|ניטרלית או רחבה \(נפח|חתירה ביד אחת|(single|one)[-\s]*arm\s*(dumbbell\s*)?row/i.test(
+      name,
+    )
+  ) {
     return 'controlled_volume'
   }
 

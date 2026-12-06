@@ -12,6 +12,7 @@ import {
   type SkillSlotExercise,
   type SkillSlotRecipe,
 } from './skillTree'
+import { managedSlotReplaces } from './skillSlots'
 import type { Exercise, WorkoutDay } from './types'
 import { uid, WEEKDAY_SHORT } from './types'
 
@@ -210,10 +211,12 @@ export function planSlotSwap(
       }
     }
     const containers = containersFor(slot, days)
+    const managed = managedSlotReplaces(slot)
+    const lookup = managed ? { ...slot, replaces: managed } : slot
     const outgoing = new Set<string>()
     let changes = 0
     for (const c of containers) {
-      const result = swapList(listOf(days[c.dayIndex], c.sessionIndex), slot, (e) => e.name, toExercise)
+      const result = swapList(listOf(days[c.dayIndex], c.sessionIndex), lookup, (e) => e.name, toExercise)
       result.removed.forEach((n) => outgoing.add(n))
       changes += result.added.length + result.removed.length
     }

@@ -95,6 +95,8 @@ type WorkoutSessionValue = {
    * stay attached to each exercise (reorder only).
    */
   reorderActiveExercises: (orderedExerciseIds: string[]) => void
+  /** Move one exercise (with all its logged sets) from `from` to `to` by index. */
+  moveActiveExercise: (from: number, to: number) => void
   finishWorkout: () => WorkoutLog | null
   cancelWorkout: () => void
   workoutLogs: WorkoutLog[]
@@ -549,6 +551,21 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
     [setActiveWorkout],
   )
 
+  const moveActiveExercise = useCallback(
+    (from: number, to: number) => {
+      setActiveWorkout((prev) => {
+        if (!prev) return prev
+        const count = prev.exercises.length
+        if (from === to || from < 0 || to < 0 || from >= count || to >= count) return prev
+        const exercises = [...prev.exercises]
+        const [moved] = exercises.splice(from, 1)
+        exercises.splice(to, 0, moved!)
+        return { ...prev, exercises }
+      })
+    },
+    [setActiveWorkout],
+  )
+
   const removeSet = useCallback(
     (exIndex: number, setIndex: number) => {
       setActiveWorkout((prev) =>
@@ -747,6 +764,7 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
       saveAsDefaults,
       saveExerciseNote,
       reorderActiveExercises,
+      moveActiveExercise,
       finishWorkout,
       cancelWorkout,
       workoutLogs,
@@ -767,6 +785,7 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
       saveAsDefaults,
       saveExerciseNote,
       reorderActiveExercises,
+      moveActiveExercise,
       finishWorkout,
       cancelWorkout,
       workoutLogs,

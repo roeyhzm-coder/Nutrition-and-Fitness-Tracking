@@ -1,5 +1,5 @@
 import { ExerciseStickmanSvg } from '../ExerciseStickmanSvg'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Check,
   ChevronDown,
@@ -15,7 +15,8 @@ import {
 import { useWorkoutSession } from '../../context/WorkoutSessionContext'
 import { useAppData } from '../../context/AppDataContext'
 import { useSkillStageActions } from '../skills/useSkillTree'
-import { moveItem, useVerticalListDrag } from '../../hooks/useVerticalListDrag'
+import { SortableList } from '../dnd/SortableList'
+import { uniqueSortableIds, useSortableRow } from '../dnd/useSortableRow'
 import {
   focusSkillItems,
   SKILL_EXERCISE_PREFIX,
@@ -156,9 +157,7 @@ type ExerciseBlockProps = {
   completedStage: number | null
   onAdvanceSkill: (item: SkillFocusItem) => void
   sessionIntensity: 'heavy' | 'controlled' | null
-  dragging: boolean
-  itemBind: ReturnType<ReturnType<typeof useVerticalListDrag>['bindItem']>
-  handleBind: ReturnType<ReturnType<typeof useVerticalListDrag>['bindHandle']>
+  sortableId: string
 }
 
 /** "🎯 מיקוד עץ מיומנויות" header: stage, pass criterion and instant promotion. */
@@ -224,10 +223,9 @@ function ExerciseBlock({
   completedStage,
   onAdvanceSkill,
   sessionIntensity,
-  dragging,
-  itemBind,
-  handleBind,
+  sortableId,
 }: ExerciseBlockProps) {
+  const { rowProps, handleProps, isDragging: dragging } = useSortableRow(sortableId)
   const {
     updateSet,
     setExerciseDone,
@@ -314,14 +312,11 @@ function ExerciseBlock({
   const setGridClass =
     'grid grid-cols-[1.75rem_minmax(0,1.15fr)_minmax(0,1fr)_2.5rem_2.5rem] items-center gap-1.5 sm:gap-2'
 
-  const { ref: itemRef, ...itemRest } = itemBind
-
   return (
     <li
-      ref={itemRef}
-      {...itemRest}
+      {...rowProps}
       className={[
-        'rounded-2xl border p-4 transition-shadow duration-150',
+        'rounded-2xl border p-4',
         dragging
           ? 'relative z-30 border-sky-300 bg-white shadow-xl ring-2 ring-sky-400/50'
           : allDone
@@ -338,7 +333,7 @@ function ExerciseBlock({
         </p>
       ) : null}
       <div className="flex items-start gap-2">
-        <DragGripHandle className="-ms-1 -mt-0.5" {...handleBind} />
+        <DragGripHandle className="-ms-1 -mt-0.5" {...handleProps} />
         <div className="flex shrink-0 flex-col items-center gap-1">
           <ExerciseStickmanSvg name={exercise.name} />
           {exercise.mediaUrl || exercise.imageUrl ? (
@@ -592,7 +587,7 @@ type TrackerPanelProps = {
 }
 
 function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
-  const { activeWorkout, reorderActiveExercises } = useWorkoutSession()
+  const { activeWorkout, moveActiveExercise } = useWorkoutSession()
   const { skillTree, saveWorkoutExerciseOrder, activeProgram } = useAppData()
   const { advanceStage } = useSkillStageActions()
   const workout = activeWorkout!
@@ -627,31 +622,20 @@ function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
     }, ORDER_TOAST_MS)
   }, [clearOrderToastTimer])
 
-  const exerciseIdsRef = useRef(workout.exercises.map((ex) => ex.exerciseId))
-  exerciseIdsRef.current = workout.exercises.map((ex) => ex.exerciseId)
-
-  const onLiveMove = useCallback(
-    (from: number, to: number) => {
-      const next = moveItem(exerciseIdsRef.current, from, to)
-      exerciseIdsRef.current = next
-      reorderActiveExercises(next)
-    },
-    [reorderActiveExercises],
+  const exerciseIdsKey = workout.exercises.map((ex) => ex.exerciseId).join('\u0000')
+  const sortableIds = useMemo(
+    () => uniqueSortableIds(exerciseIdsKey ? exerciseIdsKey.split('\u0000') : []),
+    [exerciseIdsKey],
   )
 
   const onDropReorder = useCallback(
     (from: number, to: number) => {
       if (from === to) return
+      moveActiveExercise(from, to)
       showOrderAskToast()
     },
-    [showOrderAskToast],
+    [moveActiveExercise, showOrderAskToast],
   )
-
-  const { drag, bindItem, bindHandle } = useVerticalListDrag({
-    count: workout.exercises.length,
-    onMove: onLiveMove,
-    onDrop: onDropReorder,
-  })
 
   useEffect(
     () => () => {
@@ -746,28 +730,28 @@ function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
       </div>
 
       <main className="no-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
-        <ul className="mx-auto max-w-3xl space-y-4 px-4 pt-5 pb-40">
-          {workout.exercises.map((ex, i) => (
-            <ExerciseBlock
-              key={ex.exerciseId}
-              exercise={ex}
-              index={i}
-              skill={skillItemForExercise(ex, skillItems)}
-              completedStage={completedStageOf(ex.exerciseId)}
-              onAdvanceSkill={advanceSkill}
-              sessionIntensity={sessionIntensity}
-              dragging={drag?.activeIndex === i}
-              itemBind={bindItem(i)}
-              handleBind={bindHandle(i)}
-            />
-          ))}
-        </ul>
+        <SortableList ids={sortableIds} onMove={onDropReorder}>
+          <ul className="mx-auto max-w-3xl space-y-4 px-4 pt-5 pb-40">
+            {workout.exercises.map((ex, i) => (
+              <ExerciseBlock
+                key={sortableIds[i]}
+                exercise={ex}
+                index={i}
+                skill={skillItemForExercise(ex, skillItems)}
+                completedStage={completedStageOf(ex.exerciseId)}
+                onAdvanceSkill={advanceSkill}
+                sessionIntensity={sessionIntensity}
+                sortableId={sortableIds[i]!}
+              />
+            ))}
+          </ul>
+        </SortableList>
       </main>
 
       {orderToast ? (
         <div
           role="status"
-          className="fixed inset-x-4 bottom-24 z-40 mx-auto max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white px-3 py-2.5 shadow-xl shadow-slate-300/40"
+          className="fixed inset-x-4 bottom-[calc(8rem+env(safe-area-inset-bottom,0px))] z-40 mx-auto max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white px-3 py-2.5 shadow-xl shadow-slate-300/40"
         >
           {orderToast.kind === 'ask' ? (
             <>

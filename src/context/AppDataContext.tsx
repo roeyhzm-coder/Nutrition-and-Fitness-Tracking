@@ -127,6 +127,7 @@ import type {
   ActivityLog,
   CustomHabit,
   Exercise,
+  ExerciseDefaultSet,
   FocusTrack,
   FoodCategory,
   FoodLogEntry,
@@ -476,6 +477,21 @@ const PROGRAMS_KEY = 'tn.workoutPrograms.v1'
 const ACTIVE_PROGRAM_KEY = 'tn.activeProgramId.v1'
 const TEMPLATES_KEY = 'tn.workoutTemplates.v1'
 const EXERCISE_DEFAULTS_KEY = 'tn.exerciseDefaults.v1'
+
+/**
+ * A controlled-volume exercise prescribed as straight sets must never carry an
+ * old heavy inverse pyramid (weight falling while reps climb, e.g. the pre-rev-3
+ * 22.5×2 / 17.5×4 / 15×6 neutral pull-ups) as its saved default.
+ */
+function isStaleVolumePyramid(ex: Exercise, sets: ExerciseDefaultSet[]): boolean {
+  if (ex.effortTag !== 'controlled_volume' || !ex.defaultSets?.length) return false
+  const seedWeights = new Set(ex.defaultSets.map((s) => s.weightKg))
+  if (seedWeights.size !== 1 || sets.length < 2) return false
+  const first = sets[0]!
+  const last = sets[sets.length - 1]!
+  if (first.weightKg == null || last.weightKg == null) return false
+  return first.weightKg > last.weightKg && (first.reps ?? 0) < (last.reps ?? 0)
+}
 
 /** Fields of an exercise patch that belong to its saved defaults. */
 function hasDefaultsFields(patch: Partial<Exercise>) {
@@ -937,7 +953,13 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       const stamp = ex.defaultsUpdatedAt
       if (!stamp) return []
       const own = [exerciseDefaults[exerciseDefaultsKey(ex.name)], exerciseDefaults[blockExerciseKey(program.id, ex.name)]]
-      if (!own.some((row) => row && !row.notesOnly && row.updatedAt < stamp)) return []
+      const stale = own.some(
+        (row) =>
+          row &&
+          !row.notesOnly &&
+          (row.updatedAt < stamp || isStaleVolumePyramid(ex, row.defaultSets)),
+      )
+      if (!stale) return []
       const values = { ...defaultsFromExercise(ex), metric: resolveExerciseMetric(ex) }
       return [storedDefaultsFromValues(ex.name, values, at), storedDefaultsFromValues(ex.name, values, at, program.id)]
     })

@@ -123,7 +123,7 @@ function seedDefault(def: SlotDef): { exercise: Exercise | null; index: number }
  * that slot — minus anything that is another slot's default, so two slots can
  * never claim the same exercise.
  */
-function familyOf(def: SlotDef, tree: SkillTreeState): string {
+function familyOf(def: SlotDef, tree: Pick<SkillTreeState, 'nodes'>): string {
   const names = new Set<string>()
   if (def.defaultAlias) names.add(def.defaultAlias)
   for (const n of def.legacy.split('|')) if (n.trim()) names.add(n.trim())
@@ -138,6 +138,22 @@ function familyOf(def: SlotDef, tree: SkillTreeState): string {
   return [...names]
     .filter((name) => name === def.defaultAlias || !foreign.some((d) => matchesLink(name, d.defaultAlias!)))
     .join('|')
+}
+
+const SEED_NODE_MAP: Pick<SkillTreeState, 'nodes'> = {
+  nodes: Object.fromEntries(seedSkillNodes().map((n) => [n.id, n])),
+}
+
+/**
+ * Live `replaces` chain of a managed program slot (default + legacy + every
+ * seed tier's exercise of that slot), so a swap preview always finds the
+ * current occupant (e.g. Wall HSPU שלילי) even when a synced node still
+ * carries an older single alias such as "Elevated Pike". Null = not managed.
+ */
+export function managedSlotReplaces(slot: Pick<SkillSlotRecipe, 'target' | 'role'>): string | null {
+  const key = slotKeyOf(slot)
+  const def = key ? SLOT_DEFS.find((d) => d.key === key) : undefined
+  return def ? familyOf(def, SEED_NODE_MAP) : null
 }
 
 /** The exercise each slot must hold for the current tree. */
