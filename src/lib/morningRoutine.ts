@@ -96,7 +96,7 @@ export const EVENING_ITEM_IDS: readonly EveningItemId[] = ['gripper', 'flexbar']
 
 /**
  * 1:1 pairing with Morning A/B — every weekday has exactly one evening item.
- * A + Gripper: Sun · Tue · Fri (0, 2, 5). B + FlexBar: Mon · Wed · Thu · Sat (1, 3, 4, 6).
+ * A: Sun · Tue · Fri (0, 2, 5). B: Mon · Wed · Thu · Sat (1, 3, 4, 6).
  */
 export const EVENING_DAYS: Readonly<Record<EveningDayType, readonly number[]>> = {
   pull: [0, 2, 5],
@@ -107,16 +107,19 @@ export const EVENING_DAY_LABELS: Readonly<Record<EveningDayType, { title: string
   push: { title: 'שגרה B', days: "ב׳ · ד׳ · ה׳ · ש׳" },
 }
 
-/** Compact pairing legend lines for the evening forearms card. */
-export const EVENING_PAIRING_LEGEND: Readonly<Record<EveningItemId, string>> = {
-  gripper: "גריפר: שגרה A · משיכה/משולב (א׳·ג׳·ו׳)",
-  flexbar: "FlexBar: שגרה B · דחיפה/מנוחה (ב׳·ד׳·ה׳·ש׳)",
+/** Schedule label per evening day type — prefixed at render time with the live item name. */
+export const EVENING_SCHEDULE_LEGEND: Readonly<Record<EveningDayType, string>> = {
+  pull: 'שגרה A - משיכה/משולב (א׳·ג׳·ו׳)',
+  push: 'שגרה B - דחיפה/מנוחה (ב׳·ד׳·ה׳·ש׳)',
 }
 
-/** Card header when this item is today's evening work. */
-export const EVENING_TODAY_TITLE: Readonly<Record<EveningItemId, string>> = {
-  gripper: 'ערב · גריפר',
-  flexbar: 'ערב · מוט פיתול (FlexBar 25lb)',
+/** Generic evening label used when no item name is available. */
+export const EVENING_GENERIC_TITLE = 'שגרת ערב'
+
+/** Live evening card header from the saved item name. */
+export function eveningHeaderTitle(item: Pick<EveningItem, 'name'> | undefined): string {
+  const name = item?.name.trim()
+  return name ? `ערב · ${name}` : EVENING_GENERIC_TITLE
 }
 
 /** Stamp that refreshes seed evening items once (legacy Gripper/FlexBar text). */
@@ -135,6 +138,21 @@ const LEGACY_EVENING: Readonly<
   },
 }
 
+/**
+ * Previous untouched seed content (exact match on all fields). Upgraded to the
+ * current default; any edited field makes it a custom item and it is kept as-is.
+ */
+const PREVIOUS_EVENING_SEEDS: Readonly<
+  Partial<Record<EveningItemId, Pick<EveningItem, 'name' | 'prescription' | 'cue' | 'dayType'>>>
+> = {
+  flexbar: {
+    name: 'מוט פיתול (FlexBar 25lb)',
+    prescription: "טיילר טוויסט: 2-3 × 8-12 איטי לכל יד (3 שנ' שחרור)",
+    cue: 'סגור אגרוף חזק וכופף את כף היד פנימה לכיוון האמה',
+    dayType: 'push',
+  },
+}
+
 export function defaultEveningItems(): Record<EveningItemId, EveningItem> {
   return {
     gripper: {
@@ -147,9 +165,9 @@ export function defaultEveningItems(): Record<EveningItemId, EveningItem> {
     },
     flexbar: {
       id: 'flexbar',
-      name: 'מוט פיתול (FlexBar 25lb)',
-      prescription: "טיילר טוויסט: 2-3 × 8-12 איטי לכל יד (3 שנ' שחרור)",
-      cue: 'סגור אגרוף חזק וכופף את כף היד פנימה לכיוון האמה',
+      name: 'פישוק על הקיר (Wall Straddle PNF)',
+      prescription: '3 סבבים × 45 שנ׳ פסיבי + 10 שנ׳ כיווץ כלפי מעלה מול הידיים',
+      cue: 'ישבן צמוד לקיר, בטן רפויה ונשיפה ארוכה בשחרור · בסיום: 30-45 שנ׳ מתיחה וסגירה איטית עם הידיים',
       dayType: 'push',
       updatedAt: EVENING_ITEMS_REV_AT,
     },
@@ -172,6 +190,19 @@ export function migrateEveningItems(
       cur.cue === defaults[id].cue &&
       cur.dayType === defaults[id].dayType
     if (alreadyCurrent) continue
+    const prevSeed = PREVIOUS_EVENING_SEEDS[id]
+    const isPreviousSeed =
+      prevSeed !== undefined &&
+      cur.updatedAt <= EVENING_ITEMS_REV_AT &&
+      cur.name.trim() === prevSeed.name &&
+      cur.prescription.trim() === prevSeed.prescription &&
+      cur.cue.trim() === prevSeed.cue &&
+      cur.dayType === prevSeed.dayType
+    if (isPreviousSeed) {
+      next[id] = { ...defaults[id] }
+      changed = true
+      continue
+    }
     const seedOrLegacy =
       cur.updatedAt === EPOCH ||
       !cur.cue?.trim() ||
@@ -194,11 +225,11 @@ export type MorningRoutineState = {
   weekNotes: ConsistencyWeekNotes
   aiReview: MorningAiReview
   /**
-   * Evening forearms (Gripper / FlexBar) "done today" checks — kept apart
+   * Evening routine "done today" checks — kept apart
    * from `completions`, so they never affect the morning 6/7 consistency.
    */
   evening: Record<string, EveningCheck>
-  /** The two evening forearms items (name / prescription / pull or push days). */
+  /** The two evening routine items (name / prescription / pull or push days). */
   eveningItems: Record<EveningItemId, EveningItem>
 }
 
@@ -229,14 +260,14 @@ export const MORNING_ROUTINE_PAIRING: Record<
   { line1: string; line2: string; header: string }
 > = {
   A: {
-    line1: 'משיכה / משולב · גריפר בערב',
+    line1: 'משיכה / משולב · + שגרת ערב A',
     line2: "א׳ · ג׳ · ו׳",
-    header: 'בוקר ליום משיכה / משולב · גריפר בערב',
+    header: 'בוקר ליום משיכה / משולב · + שגרת ערב A',
   },
   B: {
-    line1: 'דחיפה / מנוחה · FlexBar בערב',
+    line1: 'דחיפה / מנוחה · + שגרת ערב B',
     line2: "ב׳ · ד׳ · ה׳ · ש׳",
-    header: 'בוקר ליום דחיפה / מנוחה · FlexBar בערב',
+    header: 'בוקר ליום דחיפה / מנוחה · + שגרת ערב B',
   },
 }
 

@@ -6,8 +6,8 @@ import {
   EVENING_DAY_LABELS,
   EVENING_DAYS,
   EVENING_ITEM_IDS,
-  EVENING_PAIRING_LEGEND,
-  EVENING_TODAY_TITLE,
+  EVENING_SCHEDULE_LEGEND,
+  eveningHeaderTitle,
   type EveningDayType,
   type EveningItem,
 } from '../../lib/morningRoutine'
@@ -16,16 +16,15 @@ import { parseLocalDateKey } from '../../lib/types'
 const DAY_TYPES: readonly EveningDayType[] = ['pull', 'push']
 
 /**
- * Compact evening forearms reminder: 1:1 with Morning A/B.
- * A + Gripper on א׳·ג׳·ו׳ · B + FlexBar on ב׳·ד׳·ה׳·ש׳ (no rest-day exception).
+ * Compact evening routine reminder: 1:1 with Morning A/B
+ * (A on א׳·ג׳·ו׳ · B on ב׳·ד׳·ה׳·ש׳). Header and legend read the live saved items.
  */
 export function EveningForearmsCard() {
   const { morningRoutine, setEveningForearmsDone, updateEveningItem } = useAppData()
   const today = useTodayKey()
   const weekday = parseLocalDateKey(today).getDay()
   const items = EVENING_ITEM_IDS.map((id) => morningRoutine.eveningItems[id])
-  const todayItem =
-    items.find((item) => EVENING_DAYS[item.dayType].includes(weekday)) ?? items[0]!
+  const todayItem = items.find((item) => EVENING_DAYS[item.dayType].includes(weekday))
   const done = morningRoutine.evening[today]?.done === true
   const [editing, setEditing] = useState<EveningItem['id'] | null>(null)
 
@@ -37,7 +36,7 @@ export function EveningForearmsCard() {
       <div className="flex items-center justify-between gap-2">
         <h3 className="flex min-w-0 items-center gap-1.5 text-sm font-bold text-text">
           <Moon className="size-4 shrink-0 text-indigo-500" strokeWidth={2} aria-hidden />
-          <span className="truncate">{EVENING_TODAY_TITLE[todayItem.id]}</span>
+          <span className="truncate">{eveningHeaderTitle(todayItem)}</span>
         </h3>
         <button
           type="button"
@@ -56,14 +55,17 @@ export function EveningForearmsCard() {
       </div>
 
       <div className="space-y-0.5 text-[10px] font-medium leading-snug text-muted">
-        <p className="truncate">{EVENING_PAIRING_LEGEND.gripper}</p>
-        <p className="truncate">{EVENING_PAIRING_LEGEND.flexbar}</p>
+        {items.map((item) => (
+          <p key={item.id} className="truncate">
+            {item.name}: {EVENING_SCHEDULE_LEGEND[item.dayType]}
+          </p>
+        ))}
         <p className="text-[9px] opacity-80">לא נספר ב־6/7 בוקר</p>
       </div>
 
       <ul className="space-y-1.5">
         {items.map((item) => {
-          const isToday = item.id === todayItem.id
+          const isToday = item.id === todayItem?.id
           const label = EVENING_DAY_LABELS[item.dayType]
           if (editing === item.id) {
             return (
@@ -176,7 +178,7 @@ function EveningItemEditor({
         />
       </label>
       <label className="block space-y-1">
-        <span className="text-[11px] font-semibold text-muted">רצועת סיום / אנטגוניסט</span>
+        <span className="text-[11px] font-semibold text-muted">דגשים / סיום</span>
         <input
           value={cue}
           maxLength={160}
