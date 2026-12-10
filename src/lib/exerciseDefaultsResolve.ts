@@ -4,6 +4,7 @@ import {
   defaultsFromHistory,
   exercisePatchFromDefaults,
   exercisePatchFromStoredValues,
+  normalizeDefaultSets,
   resolveExerciseMetric,
 } from './exerciseDefaults'
 import type { ExerciseDefaultsMap, StoredExerciseDefaults } from './exerciseDefaultsStore'
@@ -38,60 +39,91 @@ function fromRow(
 }
 
 /**
- * Strict hydration priority for an exercise's starting sets:
- * 1. saved default for `blockId + canonicalExerciseKey`
- * 2. saved global default for `canonicalExerciseKey`
- *    (a definition edited in a program / template editor after that save wins)
- * 3. the most recent completed workout that logged this exercise
- * 4. the static program / seed definition
+ * Starting sets for an exercise — the newest user action wins:
+ * - saved "save as default" row: this block's own row, else the global row
+ *   (a definition edited in a program / template editor after it wins)
+ * - the most recent completed workout that logged this exercise, when it was
+ *   finished after that saved default / stamped definition
+ * - the static program / seed definition only when neither exists.
+ * Logged sets fill values; the saved / prescribed set count is kept when the
+ * last session logged fewer sets.
  */
 export function resolveExerciseDefaults(
   ex: Exercise,
   ctx: ExerciseDefaultsContext,
 ): ResolvedExerciseDefaults {
   const block = ctx.blockId ? ctx.stored[blockExerciseKey(ctx.blockId, ex.name)] : undefined
-  if (usableRow(block)) return fromRow(ex, block, 'block')
-
   const global = ctx.stored[canonicalExerciseKey(ex.name)]
-  const definitionNewer =
-    !!ex.defaultsUpdatedAt && (!usableRow(global) || ex.defaultsUpdatedAt > global.updatedAt)
-  if (usableRow(global) && !definitionNewer) return fromRow(ex, global, 'global')
-  if (definitionNewer) {
-    return { exercise: ex, metric: resolveExerciseMetric(ex), source: 'definition' }
+
+  let base: ResolvedExerciseDefaults
+  let baseAt: string
+  if (usableRow(block)) {
+    base = fromRow(ex, block, 'block')
+    baseAt = block.updatedAt
+  } else if (
+    usableRow(global) &&
+    !(ex.defaultsUpdatedAt && ex.defaultsUpdatedAt > global.updatedAt)
+  ) {
+    base = fromRow(ex, global, 'global')
+    baseAt = global.updatedAt
+  } else {
+    base = {
+      exercise: ex,
+      metric: resolveExerciseMetric(ex),
+      source: ex.defaultsUpdatedAt ? 'definition' : 'seed',
+    }
+    baseAt = ex.defaultsUpdatedAt ?? ''
   }
 
   const history = defaultsFromHistory(ctx.logs, ex.name)
-  if (history) {
-    const metric = history.metric ?? resolveExerciseMetric(ex)
-    const patch = exercisePatchFromDefaults({ ...history.values, metric })
-    // Keep the prescription labels; only the numbers come from the last session.
-    return {
-      exercise: { ...ex, ...patch, reps: ex.reps, weight: ex.weight, metric },
-      metric,
-      source: 'history',
-    }
-  }
+  if (!history || history.completedAt <= baseAt) return base
 
-  return { exercise: ex, metric: resolveExerciseMetric(ex), source: 'seed' }
+  const metric = history.metric ?? base.metric
+  const count = Math.max(history.values.sets, base.exercise.sets || 1)
+  const defaultSets = normalizeDefaultSets(
+    history.values.defaultSets,
+    count,
+    history.values.weightKg,
+    history.values.reps,
+  )
+  const patch = exercisePatchFromDefaults({ ...history.values, sets: count, defaultSets, metric })
+  // Keep the prescription labels; only the numbers come from the last session.
+  return {
+    exercise: {
+      ...base.exercise,
+      ...patch,
+      reps: base.exercise.reps,
+      weight: base.exercise.weight,
+      metric,
+    },
+    metric,
+    source: 'history',
+  }
 }
 
 /**
  * Re-align an active workout with its day's current exercise lineup after a
- * template switch (e.g. דחיפה → משיכה). Matching is by exercise id, then by
- * canonical key for exercises with completed sets; every other exercise is
- * hydrated fresh, so no uncommitted value ever carries over by array position.
- * Returns null when the lineup is unchanged.
+ * template switch (e.g. דחיפה → משיכה) or an exercise added / removed in the
+ * plan. Matching is by exercise id, then by canonical key for exercises with
+ * completed sets; every other exercise is hydrated fresh, so no uncommitted
+ * value ever carries over by array position.
+ *
+ * The user's in-workout order is never undone: the lineup is compared as a
+ * set of ids (a drag-reorder alone returns null), and exercises kept from the
+ * current workout stay in their current relative order.
  */
 export function reconcileWorkoutExercises(
   current: LoggedExercise[],
   next: Exercise[],
   hydrate: (ex: Exercise) => LoggedExercise,
 ): LoggedExercise[] | null {
-  const unchanged =
-    current.length === next.length && current.every((l, i) => l.exerciseId === next[i]!.id)
-  if (unchanged) return null
-
   const byId = new Map(current.map((l) => [l.exerciseId, l]))
+  const nextIds = new Set(next.map((ex) => ex.id))
+  const sameMembers =
+    current.length === next.length &&
+    nextIds.size === next.length &&
+    current.every((l) => nextIds.has(l.exerciseId))
+  if (sameMembers) return null
   const committedByKey = new Map<string, LoggedExercise>()
   for (const logged of current) {
     const key = canonicalExerciseKey(logged.name)
@@ -100,15 +132,20 @@ export function reconcileWorkoutExercises(
     }
   }
 
-  return next.map((ex) => {
+  const aligned = next.map((ex) => {
     const same = byId.get(ex.id)
-    if (same) return same
+    if (same) return { kept: true, logged: same }
     const key = canonicalExerciseKey(ex.name)
     const committed = committedByKey.get(key)
     if (committed) {
       committedByKey.delete(key)
-      return { ...committed, exerciseId: ex.id }
+      return { kept: false, logged: { ...committed, exerciseId: ex.id } }
     }
-    return hydrate(ex)
+    return { kept: false, logged: hydrate(ex) }
   })
+  // Kept exercises fill their slots in the user's current order; new ones
+  // land at their lineup position.
+  const keptInCurrentOrder = current.filter((l) => nextIds.has(l.exerciseId))
+  let k = 0
+  return aligned.map((slot) => (slot.kept ? (keptInCurrentOrder[k++] ?? slot.logged) : slot.logged))
 }

@@ -1,4 +1,5 @@
 import { withDefaultNote } from '../data/exerciseNotes'
+import { resolveExerciseAlias } from './exerciseAliases'
 import { SHARED_OWNER_ALIASES, SHARED_OWNER_ID } from './appStateSync'
 import {
   blockExerciseKey,
@@ -83,13 +84,14 @@ function normalizeRow(raw: unknown): StoredExerciseDefaults | null {
   const notesUpdatedAt = isoOrUndefined(row.notes_updated_at)
   const hasNotes = typeof row.notes === 'string' && notesUpdatedAt != null
   // Block-specific rows keep their composite key; global rows re-derive it.
+  // Both resolve renamed exercises to the current name.
   const exerciseKey =
     typeof row.exercise_key === 'string' && isBlockExerciseKey(row.exercise_key)
-      ? row.exercise_key
+      ? normalizeDefaultsKey(row.exercise_key)
       : exerciseDefaultsKey(name)
   return {
     exerciseKey,
-    exerciseName: name,
+    exerciseName: resolveExerciseAlias(name),
     metric: isMetric(row.metric) ? row.metric : 'reps',
     sets,
     defaultSets: normalizeDefaultSets(rawSets, sets, null, null),
@@ -148,13 +150,48 @@ function sameRow(a: StoredExerciseDefaults, b: StoredExerciseDefaults) {
   )
 }
 
+/**
+ * Current key of a stored row: renamed exercises map onto their new name
+ * (block rows keep their `block:<id>|` prefix).
+ */
+export function normalizeDefaultsKey(key: string): string {
+  if (!isBlockExerciseKey(key)) return canonicalExerciseKey(key)
+  const bar = key.indexOf('|')
+  if (bar < 0) return key
+  return `${key.slice(0, bar + 1)}${canonicalExerciseKey(key.slice(bar + 1))}`
+}
+
+/**
+ * Move rows saved under an old exercise name onto the current name's key,
+ * keeping their values and timestamps. When both keys exist the newest wins.
+ */
+export function rekeyExerciseDefaults(map: ExerciseDefaultsMap): ExerciseDefaultsMap {
+  const moved = Object.keys(map).filter((key) => normalizeDefaultsKey(key) !== key)
+  if (!moved.length) return map
+  const next: ExerciseDefaultsMap = { ...map }
+  for (const key of moved) {
+    const row = next[key]!
+    delete next[key]
+    const newKey = normalizeDefaultsKey(key)
+    const renamed: StoredExerciseDefaults = {
+      ...row,
+      exerciseKey: newKey,
+      exerciseName: resolveExerciseAlias(row.exerciseName),
+    }
+    next[newKey] = mergeExerciseRow(next[newKey], renamed)
+  }
+  return next
+}
+
 /** Per key, newest set defaults and newest notes win independently. */
 export function mergeExerciseDefaults(
   local: ExerciseDefaultsMap,
-  remote: ExerciseDefaultsMap,
+  remoteRaw: ExerciseDefaultsMap,
 ): ExerciseDefaultsMap {
-  let changed = false
-  const next = { ...local }
+  const rekeyed = rekeyExerciseDefaults(local)
+  let changed = rekeyed !== local
+  const next = { ...rekeyed }
+  const remote = rekeyExerciseDefaults(remoteRaw)
   for (const [key, row] of Object.entries(remote)) {
     const prev = next[key]
     const merged = mergeExerciseRow(prev, row)

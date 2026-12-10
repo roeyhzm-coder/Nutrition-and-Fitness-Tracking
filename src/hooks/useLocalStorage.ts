@@ -12,7 +12,12 @@ export function useLocalStorage<T>(key: string, initial: T) {
   })
 
   useEffect(() => {
-    localStorage.setItem(key, JSON.stringify(value))
+    try {
+      localStorage.setItem(key, JSON.stringify(value))
+    } catch (err) {
+      // Quota / private mode: keep the in-memory state instead of crashing the app.
+      console.error(`[useLocalStorage] could not persist ${key}`, err)
+    }
   }, [key, value])
 
   const reset = useCallback(() => setValue(initial), [initial])

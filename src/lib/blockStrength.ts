@@ -122,6 +122,8 @@ const STRENGTH_ALIASES: readonly [string, RegExp][] = [
   ['skull-crusher', /skull\s*crusher|פשיטת מרפקים בשכיבה/i],
   ['windshield-wipers', /windshield\s*wipers|וישרים/i],
   ['l-sit-pull', /l-?sit\s*pull|מתח ב-?L-?Sit/i],
+  // Renamed in rev 5: old logs and new ones are one exercise.
+  ['pullups-volume', /^מתח בנים$|מתח באחיזה ניטרלית או רחבה/i],
 ]
 
 /** Canonical identity of an exercise for strength tracking (alias group, else the cleaned name). */

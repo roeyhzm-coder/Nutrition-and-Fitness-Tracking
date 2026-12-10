@@ -104,7 +104,7 @@ export function inferEffortTag(
   }
 
   if (
-    /נפח מבוקר|controlled\s*volume|ניטרלית או רחבה \(נפח|חתירה ביד אחת|(single|one)[-\s]*arm\s*(dumbbell\s*)?row/i.test(
+    /נפח מבוקר|controlled\s*volume|ניטרלית או רחבה \(נפח|^מתח בנים$|חתירה ביד אחת|(single|one)[-\s]*arm\s*(dumbbell\s*)?row/i.test(
       name,
     )
   ) {

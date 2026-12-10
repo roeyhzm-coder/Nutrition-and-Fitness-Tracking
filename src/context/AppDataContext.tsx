@@ -103,6 +103,7 @@ const AI_INTERVAL_OVERRIDE_FLOOR = '2026-12-04T00:00:00.000Z'
 import { hydrateServingPresets } from '../lib/servingPresets'
 import {
   blockExerciseKey,
+  canonicalExerciseKey,
   defaultsFromExercise,
   resolveExerciseMetric,
   type ExerciseDefaultValues,
@@ -117,6 +118,7 @@ import {
   pullExerciseDefaults,
   pushExerciseDefaults,
   pushExerciseNotes,
+  rekeyExerciseDefaults,
   storedDefaultsFromValues,
   storedNotesRow,
   type ExerciseDefaultsMap,
@@ -127,7 +129,6 @@ import type {
   ActivityLog,
   CustomHabit,
   Exercise,
-  ExerciseDefaultSet,
   FocusTrack,
   FoodCategory,
   FoodLogEntry,
@@ -478,21 +479,6 @@ const ACTIVE_PROGRAM_KEY = 'tn.activeProgramId.v1'
 const TEMPLATES_KEY = 'tn.workoutTemplates.v1'
 const EXERCISE_DEFAULTS_KEY = 'tn.exerciseDefaults.v1'
 
-/**
- * A controlled-volume exercise prescribed as straight sets must never carry an
- * old heavy inverse pyramid (weight falling while reps climb, e.g. the pre-rev-3
- * 22.5×2 / 17.5×4 / 15×6 neutral pull-ups) as its saved default.
- */
-function isStaleVolumePyramid(ex: Exercise, sets: ExerciseDefaultSet[]): boolean {
-  if (ex.effortTag !== 'controlled_volume' || !ex.defaultSets?.length) return false
-  const seedWeights = new Set(ex.defaultSets.map((s) => s.weightKg))
-  if (seedWeights.size !== 1 || sets.length < 2) return false
-  const first = sets[0]!
-  const last = sets[sets.length - 1]!
-  if (first.weightKg == null || last.weightKg == null) return false
-  return first.weightKg > last.weightKg && (first.reps ?? 0) < (last.reps ?? 0)
-}
-
 /** Fields of an exercise patch that belong to its saved defaults. */
 function hasDefaultsFields(patch: Partial<Exercise>) {
   return (
@@ -522,6 +508,12 @@ function migrateStoredPlan() {
     programs: readStored<WorkoutProgram[]>(PROGRAMS_KEY, []),
     templates: readStored<WorkoutTemplate[]>(TEMPLATES_KEY, []),
     activeProgramId: readStored<string>(ACTIVE_PROGRAM_KEY, ''),
+  }
+  // Saved defaults under a renamed exercise move to the new name (values kept).
+  const storedDefaults = readStored<ExerciseDefaultsMap>(EXERCISE_DEFAULTS_KEY, {})
+  const rekeyedDefaults = rekeyExerciseDefaults(storedDefaults)
+  if (rekeyedDefaults !== storedDefaults) {
+    localStorage.setItem(EXERCISE_DEFAULTS_KEY, JSON.stringify(rekeyedDefaults))
   }
   const ensured = isStalePlan(stored) ? ensureOfficialPlan(stored) : stored
   const patched = replaceSingleLegWallSitInPlan(ensured)
@@ -817,6 +809,13 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const hydratedRef = useRef(false)
   const skipNextPush = useRef(false)
   const localDirtyRef = useRef(false)
+  // Bumped on every local edit; a cloud push only clears "dirty" when no edit
+  // landed while it was in flight (else a pull could revert that edit).
+  const dirtyGenRef = useRef(0)
+  const markDirty = useCallback(() => {
+    localDirtyRef.current = true
+    dirtyGenRef.current += 1
+  }, [])
   const flushTimerRef = useRef<number>(0)
   const snapshotRef = useRef<Omit<SyncedAppState, 'updatedAt'> | null>(null)
 
@@ -941,27 +940,22 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   ])
 
   // Block 3 prescription revs: saved defaults rows (global + this block's own)
-  // written before an exercise's official stamp (rev 1 / rev 2) would overlay
-  // older numbers (e.g. 2×15 explosive push-ups) back onto the plan. Re-stamp
-  // them once with the official values; rows saved after the stamp are the
-  // user's and win.
+  // written before an exercise's official stamp would overlay older numbers
+  // back onto the plan. Re-stamp them once with the official values, AT the
+  // stamp itself: every row saved after it (any "save as default") and every
+  // workout finished after it stays newer and wins. Rows are never judged by
+  // their values, so a user's own pyramid (e.g. 22.5 / 15 / 15) always sticks.
   useEffect(() => {
     const program = workoutPrograms.find((p) => p.id === DEFAULT_ACTIVE_PROGRAM_ID)
     if (!program || (program.rxRev ?? 0) < BLOCK3_RX_REV) return
-    const at = new Date().toISOString()
     const rows = block3PrescribedExercises().flatMap((ex) => {
       const stamp = ex.defaultsUpdatedAt
       if (!stamp) return []
       const own = [exerciseDefaults[exerciseDefaultsKey(ex.name)], exerciseDefaults[blockExerciseKey(program.id, ex.name)]]
-      const stale = own.some(
-        (row) =>
-          row &&
-          !row.notesOnly &&
-          (row.updatedAt < stamp || isStaleVolumePyramid(ex, row.defaultSets)),
-      )
+      const stale = own.some((row) => row && !row.notesOnly && row.updatedAt < stamp)
       if (!stale) return []
       const values = { ...defaultsFromExercise(ex), metric: resolveExerciseMetric(ex) }
-      return [storedDefaultsFromValues(ex.name, values, at), storedDefaultsFromValues(ex.name, values, at, program.id)]
+      return [storedDefaultsFromValues(ex.name, values, stamp), storedDefaultsFromValues(ex.name, values, stamp, program.id)]
     })
     if (!rows.length) return
     const map: ExerciseDefaultsMap = Object.fromEntries(rows.map((row) => [row.exerciseKey, row]))
@@ -1024,7 +1018,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       if (!activeProgram) return
       // Mark dirty before React effects so a concurrent remote hydrate cannot
       // overwrite the in-flight defaults edit with a stale cloud snapshot.
-      localDirtyRef.current = true
+      markDirty()
 
       // Defaults edited in the program editor become the exercise's saved
       // defaults too, so every weekday + the next Start Workout agree.
@@ -1100,7 +1094,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         setWorkoutTemplates((prev) => applyStoredDefaultsToTemplates(prev, map).templates)
       }
     },
-    [activeProgram, rememberExerciseDefaults, setWorkoutPrograms, setWorkoutTemplates],
+    [activeProgram, markDirty, rememberExerciseDefaults, setWorkoutPrograms, setWorkoutTemplates],
   )
 
   const deleteExercise = useCallback(
@@ -1183,15 +1177,17 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       sourceTemplateId?: string | null
       orderedNames: string[]
     }) => {
-      const names = input.orderedNames.map((n) => n.trim()).filter(Boolean)
+      const names = input.orderedNames.map(canonicalExerciseKey).filter(Boolean)
       if (!names.length) return
+      // Never let a pull land between this edit and its cloud flush.
+      markDirty()
       const now = new Date().toISOString()
       const sameWorkout = (name: string, sourceTemplateId?: string | null) => {
         if (input.sourceTemplateId && sourceTemplateId === input.sourceTemplateId) return true
         return name.trim() === input.workoutName.trim()
       }
       const reorderList = <T extends { name: string }>(list: T[]): T[] => {
-        const byName = new Map(list.map((ex) => [ex.name.trim(), ex]))
+        const byName = new Map(list.map((ex) => [canonicalExerciseKey(ex.name), ex]))
         const next: T[] = []
         const seen = new Set<string>()
         for (const name of names) {
@@ -1201,8 +1197,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
           seen.add(name)
         }
         for (const ex of list) {
-          const key = ex.name.trim()
-          if (!seen.has(key)) next.push(ex)
+          if (!next.includes(ex)) next.push(ex)
         }
         return next.every((ex, i) => ex === list[i]) ? list : next
       }
@@ -1239,7 +1234,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         }),
       )
     },
-    [setWorkoutPrograms, setWorkoutTemplates],
+    [markDirty, setWorkoutPrograms, setWorkoutTemplates],
   )
 
   const deleteWorkoutTemplate = useCallback(
@@ -1706,10 +1701,11 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       if (!current) return false
       const next = { ...current, ...patch }
       snapshotRef.current = next
+      const gen = dirtyGenRef.current
       setStateSyncStatus('syncing')
       const result = await pushAppState(next)
       if (result.ok) {
-        localDirtyRef.current = false
+        if (dirtyGenRef.current === gen) localDirtyRef.current = false
         setStateSyncStatus('synced')
       } else {
         console.error('[AppData] cloud flush failed', reason, result.error)
@@ -1724,7 +1720,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 
   const scheduleFlush = useCallback(
     (reason: string, patch?: Partial<Omit<SyncedAppState, 'updatedAt'>>) => {
-      localDirtyRef.current = true
+      markDirty()
       if (patch && snapshotRef.current) {
         snapshotRef.current = { ...snapshotRef.current, ...patch }
       }
@@ -1733,7 +1729,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         void flushCloud(reason)
       }, 120)
     },
-    [flushCloud],
+    [flushCloud, markDirty],
   )
 
   const flushCloudNow = useCallback(
@@ -1760,7 +1756,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         ? [row, storedDefaultsFromValues(name, values, updatedAt, opts.blockId)]
         : [row]
       rememberExerciseDefaults(Object.fromEntries(rows.map((r) => [r.exerciseKey, r])))
-      localDirtyRef.current = true
+      markDirty()
 
       // Mirror onto every copy of this exercise (all weekdays, all programs, and
       // library templates). The full map keeps each block's own row in front.
@@ -1801,6 +1797,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     },
     [
       flushCloud,
+      markDirty,
       rememberExerciseDefaults,
       setWorkoutPrograms,
       setWorkoutTemplates,
@@ -1821,7 +1818,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       )
       const single: ExerciseDefaultsMap = { [row.exerciseKey]: row }
       rememberExerciseDefaults(single)
-      localDirtyRef.current = true
+      markDirty()
 
       const nextPrograms = applyExerciseNotesToPrograms(workoutPrograms, single)
         .programs.map(normalizeWorkoutProgram)
@@ -1859,6 +1856,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     },
     [
       flushCloud,
+      markDirty,
       rememberExerciseDefaults,
       setWorkoutPrograms,
       setWorkoutTemplates,
@@ -1878,14 +1876,19 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 
   const applyRemoteState = useCallback(
     (remote: SyncedAppState) => {
+      // Unsynced local edits (pushed right after this pull) beat whole-list
+      // remote snapshots; per-item stamped state is merged either way.
+      const keepLocal = localDirtyRef.current
       skipNextPush.current = true
       const seedGoals =
         needsPlanSeed() ||
         isStaleMasterPlanGoal(remote.goal) ||
         isStaleBulkMacros(remote.macroPresets)
-      setPhaseState(seedGoals ? DEFAULT_PHASE : remote.phase)
-      setGoal(normalizeGoal(seedGoals ? DEFAULT_GOAL : remote.goal))
-      setMacroPresets(seedGoals ? DEFAULT_PHASE_MACROS : remote.macroPresets)
+      if (seedGoals || !keepLocal) {
+        setPhaseState(seedGoals ? DEFAULT_PHASE : remote.phase)
+        setGoal(normalizeGoal(seedGoals ? DEFAULT_GOAL : remote.goal))
+        setMacroPresets(seedGoals ? DEFAULT_PHASE_MACROS : remote.macroPresets)
+      }
       if (seedGoals) skipNextPush.current = false
       const remotePlan = {
         programs: (remote.workoutPrograms ?? []).map(normalizeWorkoutProgram),
@@ -1944,7 +1947,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       ) {
         setWorkoutTemplates(plan.templates)
       }
-      if (remote.consistencyDayMarks) {
+      if (remote.consistencyDayMarks && !keepLocal) {
         setConsistencyDayMarks(remote.consistencyDayMarks)
       }
       if (remote.consistencyWeekNotes) {
@@ -1971,7 +1974,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
           mergeAntagonistState(normalizeAntagonistState(local), remotePrefs),
         )
       }
-      if (remote.foodCategories !== undefined && remote.foodCategories.length) {
+      if (remote.foodCategories !== undefined && remote.foodCategories.length && !keepLocal) {
         setFoodCategories(remote.foodCategories)
       }
       if (remote.savedMeals !== undefined) {
@@ -2004,7 +2007,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
           return remote.foodLogs ?? local
         })
       }
-      if (remote.weightLogs !== undefined) {
+      if (remote.weightLogs !== undefined && !keepLocal) {
         const nextWeights = applySeedWeightLogs(
           [...remote.weightLogs].sort((a, b) =>
             a.loggedAt.localeCompare(b.loggedAt),
@@ -2020,7 +2023,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
           unionBodyMeasurements(local, remote.bodyMeasurements),
         )
       }
-      if (remote.profile) {
+      if (remote.profile && !keepLocal) {
         const remoteProfile = remote.profile
         setProfileRaw((localRaw) => {
           const local = normalizeProfile(localRaw)
@@ -2058,13 +2061,13 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
           }))
         })
       }
-      if (remote.activityLogs !== undefined) {
+      if (remote.activityLogs !== undefined && !keepLocal) {
         setActivityLogs(remote.activityLogs)
       }
-      if (remote.lifestyleLogs !== undefined) {
+      if (remote.lifestyleLogs !== undefined && !keepLocal) {
         setLifestyleLogs(remote.lifestyleLogs)
       }
-      if (remote.routines !== undefined) {
+      if (remote.routines !== undefined && !keepLocal) {
         setRoutines(
           sortRoutines(
             (remote.routines ?? [])

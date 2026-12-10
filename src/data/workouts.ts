@@ -6,6 +6,7 @@ import type {
   WorkoutTemplate,
 } from '../lib/types'
 import { uid, WEEKDAYS } from '../lib/types'
+import { isRenamedExerciseName, resolveExerciseAlias } from '../lib/exerciseAliases'
 import { EXERCISE_MEDIA } from './exerciseMedia.generated'
 
 type SeedExercise = Omit<Exercise, 'id'>
@@ -54,7 +55,12 @@ export const B3_REV3_AT = '2026-12-04T00:00:00.000Z'
  */
 export const B3_REV4_AT = '2026-12-06T00:00:00.000Z'
 
-const NEUTRAL_VOLUME_NAME = 'מתח באחיזה ניטרלית או רחבה (נפח מבוקר)'
+/**
+ * Rev 5 (2026-12-10): "מתח באחיזה ניטרלית או רחבה (נפח מבוקר)" renamed to
+ * "מתח בנים" in place — same id, order, sets and saved weights.
+ */
+const NEUTRAL_VOLUME_NAME = 'מתח בנים'
+const NEUTRAL_VOLUME_OLD_NAME = 'מתח באחיזה ניטרלית או רחבה (נפח מבוקר)'
 const DUMBBELL_ROW_NAME = 'חתירה ביד אחת עם משקולת יד (Single-Arm Dumbbell Row)'
 /** Names an older Pull 3 still holds for the two rev-4 exercises. */
 const NEUTRAL_VOLUME_LEGACY_RE = /מתח באחיזה ניטרלית או רחבה/
@@ -970,7 +976,7 @@ export function backfillProgramMedia(
  * (`rxRev`), so it runs once per account — the synced program carries the
  * marker to every other device. Logged workouts are never touched.
  */
-export const BLOCK3_RX_REV = 4
+export const BLOCK3_RX_REV = 5
 /**
  * Programs already on this rev only get surgical in-place patches (rev 4+),
  * so the user's saved exercise order and skill-slot occupants are kept.
@@ -999,7 +1005,7 @@ function sessionKind(name: string): Exclude<DayKind, 'rest'> | null {
 function seedSessionKeepingIds(templateId: string, previous: Exercise[]): DaySession {
   const tpl = SEED_WORKOUT_TEMPLATES.find((t) => t.id === templateId)
   if (!tpl) throw new Error(`Unknown seed template: ${templateId}`)
-  const byName = new Map(previous.map((ex) => [canonicalName(ex.name), ex]))
+  const byName = new Map(previous.map((ex) => [canonicalName(resolveExerciseAlias(ex.name)), ex]))
   const used = new Set<string>()
   return {
     id: uid(),
@@ -1029,9 +1035,69 @@ function seedSessionKeepingIds(templateId: string, previous: Exercise[]): DaySes
  */
 export function applyBlock3Prescription(state: WorkoutPlanState): WorkoutPlanState & { changed: boolean } {
   const program = state.programs.find((p) => p.id === DEFAULT_ACTIVE_PROGRAM_ID)
-  if (!program || (program.rxRev ?? 0) >= BLOCK3_RX_REV) return { ...state, changed: false }
-  if ((program.rxRev ?? 0) >= BLOCK3_FULL_REBUILD_BELOW) return patchBlock3Rev4(state, program)
-  return rebuildBlock3(state, program)
+  const rev = program?.rxRev ?? 0
+  if (!program || rev >= BLOCK3_RX_REV) return { ...state, changed: false }
+  const base =
+    rev < BLOCK3_FULL_REBUILD_BELOW
+      ? rebuildBlock3(state, program)
+      : rev < 4
+        ? patchBlock3Rev4(state, program)
+        : { ...state, changed: false }
+  // Rev 5: in-place renames only (never touches values or order).
+  const renamed = renameExercisesInPlan(base)
+  const programs = renamed.programs.map((p) =>
+    p.id === program.id && (p.rxRev ?? 0) < BLOCK3_RX_REV
+      ? { ...p, rxRev: BLOCK3_RX_REV, updatedAt: new Date().toISOString() }
+      : p,
+  )
+  return { ...renamed, programs, changed: true }
+}
+
+/** Rename old exercise names in a list, in place (id, order, sets, saved weights kept). */
+function renameExerciseList(list: Exercise[]): { list: Exercise[]; changed: boolean } {
+  let changed = false
+  const next = list.map((ex) => {
+    if (!isRenamedExerciseName(ex.name)) return ex
+    changed = true
+    return { ...ex, name: resolveExerciseAlias(ex.name) }
+  })
+  return { list: changed ? next : list, changed }
+}
+
+/**
+ * Non-destructive rename across every program day / session and every
+ * library template. Exercise ids, order, defaultSets and stamps are untouched.
+ */
+export function renameExercisesInPlan<S extends WorkoutPlanState>(state: S): S {
+  const now = new Date().toISOString()
+  let changed = false
+  const programs = state.programs.map((program) => {
+    let touched = false
+    const days = program.days.map((day) => {
+      let dayTouched = false
+      const sessions = (day.sessions ?? []).map((session) => {
+        const res = renameExerciseList(session.exercises)
+        if (!res.changed) return session
+        dayTouched = true
+        return { ...session, exercises: res.list }
+      })
+      const standalone = renameExerciseList(day.exercises ?? [])
+      if (standalone.changed) dayTouched = true
+      if (!dayTouched) return day
+      touched = true
+      return { ...day, sessions, exercises: standalone.list }
+    })
+    if (!touched) return program
+    changed = true
+    return { ...program, days, updatedAt: now }
+  })
+  const templates = state.templates.map((template) => {
+    const res = renameExerciseList(template.exercises)
+    if (!res.changed) return template
+    changed = true
+    return { ...template, exercises: res.list, updatedAt: now }
+  })
+  return changed ? { ...state, programs, templates } : state
 }
 
 function pullSeedExercise(name: string): Exercise {
@@ -1070,7 +1136,7 @@ export function patchPullListRev4(list: Exercise[]): { list: Exercise[]; changed
     }
     if (NEUTRAL_VOLUME_LEGACY_RE.test(ex.name)) {
       changed = true
-      return [rev4Exercise(neutral, ex, canonicalName(ex.name) === canonicalName(NEUTRAL_VOLUME_NAME))]
+      return [rev4Exercise(neutral, ex, canonicalName(ex.name) === canonicalName(NEUTRAL_VOLUME_OLD_NAME))]
     }
     return [ex]
   })

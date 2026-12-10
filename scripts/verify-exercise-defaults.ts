@@ -6,7 +6,12 @@
  *   npm run verify:defaults
  */
 import assert from 'node:assert/strict'
-import { SEED_WORKOUT_TEMPLATES } from '../src/data/workouts'
+import {
+  applyBlock3Prescription,
+  BLOCK3_RX_REV,
+  DEFAULT_ACTIVE_PROGRAM_ID,
+  SEED_WORKOUT_TEMPLATES,
+} from '../src/data/workouts'
 import {
   blockExerciseKey,
   buildSetsFromDefaults,
@@ -20,6 +25,7 @@ import {
 } from '../src/lib/exerciseDefaultsResolve'
 import {
   mergeExerciseDefaults,
+  rekeyExerciseDefaults,
   type ExerciseDefaultsMap,
   type StoredExerciseDefaults,
 } from '../src/lib/exerciseDefaultsStore'
@@ -30,6 +36,7 @@ import type {
   LoggedExercise,
   LoggedSet,
   WorkoutLog,
+  WorkoutProgram,
 } from '../src/lib/types'
 
 let passed = 0
@@ -247,8 +254,10 @@ check('last completed log is used before seed data', () => {
   const logs = [log('2026-10-21T10:00:00.000Z', 10), log('2026-10-01T10:00:00.000Z', 5)]
   const resolved = resolveExerciseDefaults(ex, { blockId: BLOCK_2, stored, logs })
   assert.equal(resolved.source, 'history')
+  // Logged values fill the sets; the prescribed set count (3) is kept.
   assert.deepEqual(values(hydrate(ex, { blockId: BLOCK_2, stored, logs }).sets), [
     [10, 6],
+    [12.5, 5],
     [12.5, 5],
   ])
 })
@@ -265,6 +274,133 @@ check('newer cloud default is adopted per key', () => {
   const merged = mergeExerciseDefaults(stored, mapOf(fresh))
   assert.deepEqual(merged[canonicalExerciseKey(pyramid.name)]!.defaultSets, fresh.defaultSets)
   assert.equal(merged[savedTimed.exerciseKey], stored[savedTimed.exerciseKey], 'other keys untouched')
+})
+
+// ---------------------------------------------------------------------------
+// Block 3 · משיכה 3 scenarios (rev 5)
+// ---------------------------------------------------------------------------
+const OLD_NAME = 'מתח באחיזה ניטרלית או רחבה (נפח מבוקר)'
+const NEW_NAME = 'מתח בנים'
+const pull3 = template('tpl-b3-pull').map((ex, i) => ({ ...ex, id: `p3-${i}` }))
+const pullups = pull3.find((e) => e.name === NEW_NAME)!
+const pullLog = (completedAt: string, name: string, sets: Array<[number, number]>): WorkoutLog => ({
+  id: completedAt,
+  programId: BLOCK_3,
+  programName: 'בלוק 3',
+  dayId: 'd',
+  dayNumber: 1,
+  workoutName: 'משיכה 3',
+  startedAt: completedAt,
+  completedAt,
+  exercises: [
+    {
+      exerciseId: pullups.id,
+      name,
+      targetSets: sets.length,
+      targetReps: '5-6',
+      sets: sets.map(([weightKg, reps]) => ({ weightKg, reps, done: true })),
+    },
+  ],
+})
+
+check('rename: tpl-b3-pull seed is "מתח בנים" (3 × 5-6, controlled volume)', () => {
+  assert.ok(pullups, 'מתח בנים missing from tpl-b3-pull')
+  assert.equal(pullups.sets, 3)
+  assert.equal(pullups.reps, '5-6')
+  assert.equal(pullups.effortTag, 'controlled_volume')
+  assert.equal(canonicalExerciseKey(OLD_NAME), canonicalExerciseKey(NEW_NAME))
+})
+
+check('rename: rows saved under the old name move to "מתח בנים" with weights intact', () => {
+  const at = '2026-12-08T18:00:00.000Z'
+  const legacy: ExerciseDefaultsMap = {
+    [OLD_NAME.toLowerCase()]: { ...row(NEW_NAME, [[22.5, 5], [15, 6], [15, 6]], at), exerciseKey: OLD_NAME.toLowerCase(), exerciseName: OLD_NAME },
+    [`block:${BLOCK_3}|${OLD_NAME.toLowerCase()}`]: { ...row(NEW_NAME, [[22.5, 5], [15, 6], [15, 6]], at), exerciseKey: `block:${BLOCK_3}|${OLD_NAME.toLowerCase()}`, exerciseName: OLD_NAME },
+  }
+  const moved = rekeyExerciseDefaults(legacy)
+  assert.deepEqual(Object.keys(moved).sort(), [canonicalExerciseKey(NEW_NAME), blockExerciseKey(BLOCK_3, NEW_NAME)].sort())
+  assert.equal(moved[canonicalExerciseKey(NEW_NAME)]!.exerciseName, NEW_NAME)
+  assert.deepEqual(values(hydrate(pullups, { blockId: BLOCK_3, stored: moved, logs: [] }).sets), [[22.5, 5], [15, 6], [15, 6]])
+})
+
+check('rename: old-name workout logs feed "מתח בנים" history', () => {
+  const logs = [pullLog('2026-12-08T19:00:00.000Z', OLD_NAME, [[20, 6], [17.5, 6], [15, 6]])]
+  const resolved = resolveExerciseDefaults(pullups, { blockId: BLOCK_3, stored: {}, logs })
+  assert.equal(resolved.source, 'history')
+})
+
+check('rev 5 migration renames in place: id, order, weights and stamps kept', () => {
+  const lineup = pull3.map((ex) =>
+    ex.name === NEW_NAME
+      ? { ...ex, name: OLD_NAME, defaultSets: [{ setNumber: 1, weightKg: 22.5, reps: 5 }, { setNumber: 2, weightKg: 15, reps: 6 }, { setNumber: 3, weightKg: 15, reps: 6 }], defaultsUpdatedAt: '2026-12-08T18:00:00.000Z' }
+      : ex,
+  )
+  // User order: the pull-ups dragged to the top.
+  const userOrder = [lineup[1]!, lineup[0]!, ...lineup.slice(2)]
+  const program: WorkoutProgram = {
+    id: DEFAULT_ACTIVE_PROGRAM_ID,
+    name: 'בלוק 3',
+    rxRev: 4,
+    updatedAt: '2026-12-08T00:00:00.000Z',
+    days: [{ id: 'day-1', dayNumber: 1, title: 'ראשון', focus: 'משיכה', isRest: false, exercises: [], sessions: [{ id: 's1', name: 'משיכה 3', sourceTemplateId: 'tpl-b3-pull', exercises: userOrder }] }],
+  } as WorkoutProgram
+  const out = applyBlock3Prescription({ programs: [program], templates: [], activeProgramId: program.id })
+  const migrated = out.programs[0]!
+  assert.equal(migrated.rxRev, BLOCK3_RX_REV)
+  const after = migrated.days[0]!.sessions[0]!.exercises
+  assert.deepEqual(after.map((e) => e.id), userOrder.map((e) => e.id), 'order kept')
+  assert.equal(after[0]!.name, NEW_NAME)
+  assert.deepEqual(after[0]!.defaultSets, userOrder[0]!.defaultSets, 'weights kept')
+  assert.equal(after[0]!.defaultsUpdatedAt, userOrder[0]!.defaultsUpdatedAt)
+  assert.equal(applyBlock3Prescription(out).changed, false, 'idempotent')
+})
+
+check('Scenario A: a saved default newer than the last workout loads exactly', () => {
+  const stored3 = mapOf(
+    row(NEW_NAME, [[22.5, 5], [15, 6], [15, 6]], '2026-12-09T10:00:00.000Z'),
+    row(NEW_NAME, [[22.5, 5], [15, 6], [15, 6]], '2026-12-09T10:00:00.000Z', { blockId: BLOCK_3 }),
+  )
+  const logs = [pullLog('2026-12-08T19:00:00.000Z', NEW_NAME, [[15, 6], [15, 6], [15, 6]])]
+  const ctx = { blockId: BLOCK_3, stored: stored3, logs }
+  assert.equal(resolveExerciseDefaults(pullups, ctx).source, 'block')
+  assert.deepEqual(values(hydrate(pullups, ctx).sets), [[22.5, 5], [15, 6], [15, 6]])
+})
+
+check('Scenario D: a workout finished after the saved default sets the next start', () => {
+  const stored3 = mapOf(row(NEW_NAME, [[15, 6], [15, 6], [15, 6]], '2026-12-06T00:00:00.000Z', { blockId: BLOCK_3 }))
+  const logs = [pullLog('2026-12-09T19:00:00.000Z', NEW_NAME, [[22.5, 5], [17.5, 6], [15, 6]])]
+  const ctx = { blockId: BLOCK_3, stored: stored3, logs }
+  assert.equal(resolveExerciseDefaults(pullups, ctx).source, 'history')
+  assert.deepEqual(values(hydrate(pullups, ctx).sets), [[22.5, 5], [17.5, 6], [15, 6]])
+})
+
+check('seed only when there is neither a saved default nor a log', () => {
+  const resolved = resolveExerciseDefaults(pullups, { blockId: BLOCK_3, stored: {}, logs: [] })
+  assert.notEqual(resolved.source, 'history')
+  assert.deepEqual(values(hydrate(pullups, { blockId: BLOCK_3, stored: {}, logs: [] }).sets), [[15, 6], [15, 6], [15, 6]])
+})
+
+check('Scenario B: a drag-reorder alone is never undone by a re-sync', () => {
+  const ctx = { blockId: BLOCK_3, stored: {}, logs: [] }
+  const active = pull3.map((ex) => hydrate(ex, ctx))
+  const dragged = [active[1]!, active[0]!, ...active.slice(2)]
+  // Same lineup (any order) → no realignment at all.
+  assert.equal(reconcileWorkoutExercises(dragged, pull3, (ex) => hydrate(ex, ctx)), null)
+})
+
+check('Scenario B: a plan change mid-workout keeps the dragged order', () => {
+  const ctx = { blockId: BLOCK_3, stored: {}, logs: [] }
+  const active = pull3.map((ex) => hydrate(ex, ctx))
+  const dragged = [active[1]!, active[0]!, ...active.slice(2)]
+  const extra: Exercise = { id: 'new-1', name: 'תרגיל חדש', sets: 2, reps: '10' }
+  const next = reconcileWorkoutExercises(dragged, [...pull3, extra], (ex) => hydrate(ex, ctx))!
+  assert.deepEqual(next.map((l) => l.exerciseId), [...dragged.map((l) => l.exerciseId), 'new-1'])
+})
+
+check('Scenario C: saved order [מתח בנים, skill slot] matches by alias, not position', () => {
+  // saveWorkoutExerciseOrder matches by canonicalExerciseKey: the old name in
+  // an unmigrated list still lines up with the new name in the saved order.
+  assert.equal(canonicalExerciseKey(` ${OLD_NAME} `), canonicalExerciseKey(NEW_NAME))
 })
 
 console.log(`\n${passed} checks passed`)

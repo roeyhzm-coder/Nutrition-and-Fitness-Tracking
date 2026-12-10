@@ -1,4 +1,5 @@
 import { isHoldExercise } from './blockStrength'
+import { resolveExerciseAlias } from './exerciseAliases'
 import type {
   Exercise,
   ExerciseDefaultSet,
@@ -9,10 +10,15 @@ import type {
 
 /**
  * Deterministic identity of an exercise across templates, weekdays and blocks.
- * Defaults are always matched by this key — never by array position.
+ * Defaults are always matched by this key — never by array position. Renamed
+ * exercises resolve to their current name, so old saved rows / logs still match.
  */
 export function canonicalExerciseKey(name: string): string {
-  return name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase()
+  return resolveExerciseAlias(name.normalize('NFKC').trim().replace(/\s+/g, ' '))
+    .normalize('NFKC')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase()
 }
 
 const BLOCK_KEY_PREFIX = 'block:'

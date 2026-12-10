@@ -53,7 +53,7 @@ const RULES: readonly [ExerciseFigureKind, RegExp][] = [
   ['skullCrusher', /skull|פשיטת מרפקים בשכיבה|פשיטה בשכיבה/i],
   ['tricepsPushdown', /פשיטת מרפקים|טרייספס|טריצפס|triceps|pushdown|יד אחורית/i],
   ['explosivePull', /muscle[-\s]*up|עליית כוח|מתפרץ.*מתח|מתח.*(מתפרץ|חזה)|chest\s*to\s*bar|high\s*pull/i],
-  ['weightedPull', /מתח.*(כבד|משקל|נפח מבוקר)|weighted\s*(pull|chin)/i],
+  ['weightedPull', /מתח.*(כבד|משקל|נפח מבוקר)|^מתח בנים$|weighted\s*(pull|chin)/i],
   ['pullUp', /מתח|pull[-\s]*up|chin[-\s]*up|lat\s*pull|פולי עליון/i],
   ['weightedDips', /מקבילים.*(כבד|משקל)|weighted\s*dips?/i],
   ['dips', /מקבילים|\bdips?\b/i],
