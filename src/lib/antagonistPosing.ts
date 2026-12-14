@@ -40,7 +40,8 @@ const RULES: readonly { pattern: AntagonistPattern; re: RegExp }[] = [
   { pattern: 'biceps', re: /כפיפ(ת|ות)\s*מרפקים|פטיש|hammer|zottman|זוטמן|ביספס|בייספס|biceps?|\bcurls?\b/i },
   {
     pattern: 'pull',
-    re: /מתח|סופינציה|פרונציה|חתיר|\brows?\b|pull[-\s]*ups?|chin[-\s]*ups?|chest\s*to\s*bar|high\s*pull|muscle[-\s]*ups?|archer|\boac\b|one[-\s]*arm\s*chin/i,
+    // Weighted chin-ups ("מתח בנות עם משקל") are a pull: palms-together squeeze.
+    re: /מתח בנות|מתח|סופינציה|פרונציה|חתיר|\brows?\b|pull[-\s]*ups?|chin[-\s]*ups?|chest\s*to\s*bar|high\s*pull|muscle[-\s]*ups?|archer|\boac\b|one[-\s]*arm\s*chin/i,
   },
   {
     pattern: 'push',

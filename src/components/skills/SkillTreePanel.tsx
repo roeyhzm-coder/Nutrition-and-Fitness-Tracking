@@ -4,7 +4,13 @@ import { useAppData } from '../../context/AppDataContext'
 import { useLocalStorage } from '../../hooks/useLocalStorage'
 import { useTodayKey } from '../../hooks/useTodayKey'
 import { planSlotSwap } from '../../lib/skillSlotSwap'
-import { describeSlotChanges, reconcileSlotDays } from '../../lib/skillSlots'
+import {
+  describeFocusSwap,
+  describeSlotChanges,
+  isManagedSlot,
+  reconcileSlotDays,
+  type SlotChange,
+} from '../../lib/skillSlots'
 import {
   activateTier,
   blockWeekInfo,
@@ -140,10 +146,10 @@ export function SkillTreePanel() {
     },
     [],
   )
-  function showToast(message: string) {
+  function showToast(message: string, ms = 5000) {
     setToast(message)
     if (toastTimer.current != null) window.clearTimeout(toastTimer.current)
-    toastTimer.current = window.setTimeout(() => setToast(null), 5000)
+    toastTimer.current = window.setTimeout(() => setToast(null), ms)
   }
   const [expandedRaw, setExpanded] = useLocalStorage<string[]>('tn.skillTree.expanded.v2', [
     'sk-muscle-up',
@@ -191,16 +197,20 @@ export function SkillTreePanel() {
   }
 
   /** Activate a tier; a track joining focus swaps out the focused track of its category. */
-  function activateWithFocus(nodeId: string, slotsApplied: boolean): string | null {
+  function activateWithFocus(
+    nodeId: string,
+    slotsApplied: boolean,
+  ): { rival: string | null; changes: SlotChange[] } | null {
     const node = skillTree.nodes[nodeId]
     if (!node) return null
     const rival = focusRival(node.branchId)
     const focus = (prev: typeof skillTree) =>
       soloFocusInCategory(activateTier(prev, nodeId, { slotsApplied }), node.branchId)
-    // Designated slots follow automatically (AppData reconciler); preview it for the toast.
-    const slot = describeSlotChanges(reconcileSlotDays(workoutDays, focus(skillTree)).changes)
+    // Designated slots follow automatically (AppData reconciler, then the open
+    // workout realigns); preview the exact swap for the toast.
+    const changes = reconcileSlotDays(workoutDays, focus(skillTree)).changes
     updateSkillTree(focus)
-    return [rival ? `${rival.branch.title} עבר לבתור.` : null, slot].filter(Boolean).join(' ') || null
+    return { rival: rival ? `${rival.branch.title} עבר לבתור.` : null, changes }
   }
 
   function confirmTier(apply: boolean) {
@@ -212,7 +222,8 @@ export function SkillTreePanel() {
     if (node.tierStatus === 'active') {
       updateSkillTree((prev) => markSlotsApplied(prev, node.id))
     } else {
-      swapped = activateWithFocus(node.id, apply)
+      const res = activateWithFocus(node.id, apply)
+      swapped = res ? [res.rival, describeSlotChanges(res.changes)].filter(Boolean).join(' ') || null : null
     }
     const text = [message, swapped].filter(Boolean).join(' ')
     if (text) showToast(text)
@@ -225,24 +236,43 @@ export function SkillTreePanel() {
     if (message) showToast(message)
   }
 
-  /** Track card toggle: בפוקוס פעיל ↔ בתור. */
+  /**
+   * Track card toggle: בפוקוס פעיל ↔ בתור. Designated (managed) slots swap
+   * instantly, 1 in / 1 out, and the toast names the exact workout + swap;
+   * only a custom (unmanaged) recipe still asks for confirmation first.
+   */
   function toggleFocus(e: BranchEvaluation) {
+    const FOCUS_TOAST_MS = 4000
     if (e.focus === 'active') {
+      const changes = reconcileSlotDays(workoutDays, queueBranch(skillTree, e.branch.id)).changes
       updateSkillTree((prev) => queueBranch(prev, e.branch.id))
+      const swap = describeFocusSwap(changes)
+      showToast(`פוקוס בוטל — ${e.branch.title} בתור.${swap ? ` ${swap}` : ''}`, FOCUS_TOAST_MS)
       return
     }
     const target = e.nodes.find((n) => n.status !== 'mastered')
     if (!target) return
     const previews = planSlotSwap(target.node.slots, workoutDays, morningRoutine)
-    if (previews.some((p) => !p.missingTarget && !p.alreadyApplied)) {
+    const customPending = previews.some(
+      (p) => !isManagedSlot(p.slot) && !p.missingTarget && !p.alreadyApplied,
+    )
+    if (customPending) {
       setTierModal({ nodeId: target.node.id, mode: 'confirm' })
       return
     }
-    const swapped = activateWithFocus(
+    const res = activateWithFocus(
       target.node.id,
-      previews.length > 0 && previews.every((p) => p.alreadyApplied),
+      previews.length > 0 && previews.every((p) => p.alreadyApplied || isManagedSlot(p.slot)),
     )
-    showToast(`${e.branch.title} בפוקוס פעיל 🎯${swapped ? ` · ${swapped}` : ''}`)
+    if (!res) return
+    const swap = describeFocusSwap(res.changes)
+    const morning = target.node.slots.some((s) => s.target === 'morningA' || s.target === 'morningB')
+    const body =
+      swap ??
+      (morning
+        ? `${e.branch.title}: השלב נמדד משגרת הבוקר`
+        : `${e.branch.title} בפוקוס פעיל`)
+    showToast(`פוקוס הופעל! ${body}${res.rival ? ` · ${res.rival}` : ''}`, FOCUS_TOAST_MS)
   }
 
   const filters: { id: Filter; label: string }[] = [

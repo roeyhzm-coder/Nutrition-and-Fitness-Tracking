@@ -1,39 +1,58 @@
 import type { ReactNode } from 'react'
 
 /**
- * Minimal stick-figure illustrations (64×64) for strength / calisthenics
- * exercises. The kind is resolved from the exercise name (Hebrew or English),
- * so Block 3 and any future custom exercise gets a matching figure.
- * Figure strokes use the current text color, equipment is neutral,
- * weights are amber and movement cues are red.
+ * Stick-figure illustrations (64×64 viewBox) for home calisthenics and
+ * streetlifting exercises, drawn to read at 44–56 px on a dark slate badge.
+ * The kind is resolved from the exercise name (Hebrew or English), so Block 3,
+ * the Exercise Library and any custom exercise all get a matching figure.
+ *
+ * Palette: figure = white (currentColor), equipment (bar / floor / bench /
+ * wall / box) = cyan, loads = amber, movement cues = rose arrows.
+ * Every pull-up variant shows the TOP of the rep: head clearly above the bar.
  */
 
 export type ExerciseFigureKind =
   | 'weightedPull'
+  | 'weightedChin'
+  | 'archerPull'
+  | 'oneArmChin'
   | 'explosivePull'
+  | 'muscleUp'
+  | 'straightBarDips'
   | 'frontLeverRow'
   | 'oneArmHang'
   | 'pullUp'
   | 'toesToBar'
+  | 'windshieldWipers'
+  | 'invertedRow'
   | 'weightedDips'
   | 'dips'
   | 'dumbbellRow'
+  | 'rearDeltFly'
   | 'hammerCurl'
   | 'inclineCurl'
   | 'skullCrusher'
+  | 'overheadExtension'
   | 'tricepsPushdown'
   | 'benchPress'
+  | 'hspu'
   | 'handstand'
   | 'pikePush'
   | 'pseudoPlanche'
   | 'declinePush'
   | 'pushUp'
+  | 'pistol'
+  | 'gobletSquat'
+  | 'wallSit'
+  | 'calfRaise'
   | 'bulgarian'
   | 'singleLegRdl'
   | 'lateralRaise'
   | 'shoulderPress'
   | 'squat'
   | 'row'
+  | 'lSit'
+  | 'plank'
   | 'core'
   | 'cardio'
   | 'physique'
@@ -42,34 +61,51 @@ export type ExerciseFigureKind =
 /** Ordered: the first matching rule wins, so specific patterns come first. */
 const RULES: readonly [ExerciseFigureKind, RegExp][] = [
   ['frontLeverRow', /פרונט|front\s*lever/i],
-  ['toesToBar', /toes\s*to\s*bar|\bttb\b|הרמת רגליים|רגליים ישרות|וישרים|windshield/i],
-  // One-arm chin-up progressions and archer pulls are pulls, not hangs.
-  ['pullUp', /\boac\b|one[-\s]*arm\s*chin|מתח מלא ביד אחת|ירידה איטית ביד אחת|archer/i],
+  ['windshieldWipers', /וישרים|windshield/i],
+  ['toesToBar', /toes\s*to\s*bar|\bttb\b|הרמת רגליים|רגליים ישרות למוט/i],
+  ['muscleUp', /muscle[-\s]*up|עליית כוח/i],
+  ['straightBarDips', /מוט ישר|straight\s*bar\s*dips?/i],
+  ['archerPull', /archer\s*(pull|chin)|מתח\s*["״]?קשת/i],
+  ['oneArmChin', /\boac\b|one[-\s]*arm\s*chin|מתח מלא ביד אחת|ירידה איטית ביד אחת/i],
+  // Inverted rows on the dip bars are rows, not dips.
+  ['invertedRow', /חתירה הפוכה|inverted\s*rows?|australian/i],
   // Before the one-arm hang: "חתירה ביד אחת" is a bent-over dumbbell row.
-  ['dumbbellRow', /חתיר[הת]?\s*(ביד אחת|עם משקולת|במשקולת)|dumbbell\s*rows?|(single|one)[-\s]*arm\s*(dumbbell\s*)?rows?/i],
+  ['dumbbellRow', /חתיר[הת]?\s*(ביד אחת|כפולה|עם משקולת|במשקולת)|dumbbell\s*rows?|bent[-\s]*over\s*(db\s*)?rows?|(single|one)[-\s]*arm\s*(dumbbell\s*)?rows?/i],
   ['oneArmHang', /תלי[יה]|\bhang\b|one[-\s]*arm|יד אחת/i],
-  ['hammerCurl', /פטיש|hammer|zottman|זוטמן/i],
+  ['explosivePull', /מתפרץ.*מתח|מתח.*(מתפרץ|חזה)|chest\s*to\s*bar|high\s*pull/i],
+  ['weightedChin', /מתח בנות|מתח בסופינציה|weighted\s*chin|chin[-\s]*ups?/i],
+  ['weightedPull', /מתח.*(כבד|משקל|נפח מבוקר)|^מתח בנים$|weighted\s*pull/i],
+  ['pullUp', /מתח|pull[-\s]*up|lat\s*pull|פולי עליון/i],
+  ['rearDeltFly', /כתף אחורית|rear\s*delt|reverse\s*fly/i],
+  ['hammerCurl', /פטיש|hammer|zottman|זוטמן|כפיפת מרפקים בעמידה|standing\s*curl/i],
   ['inclineCurl', /כפיפת מרפקים|כפיפות מרפקים|curl|ביספס|יד קדמית/i],
   ['skullCrusher', /skull|פשיטת מרפקים בשכיבה|פשיטה בשכיבה/i],
+  ['overheadExtension', /מעל הראש|overhead\s*(triceps|extension)|french\s*press/i],
+  // Narrow triceps dips are bodyweight dips, never a cable pushdown.
+  ['dips', /מקבילים צרים|bench\s*dips?/i],
   ['tricepsPushdown', /פשיטת מרפקים|טרייספס|טריצפס|triceps|pushdown|יד אחורית/i],
-  ['explosivePull', /muscle[-\s]*up|עליית כוח|מתפרץ.*מתח|מתח.*(מתפרץ|חזה)|chest\s*to\s*bar|high\s*pull/i],
-  ['weightedPull', /מתח.*(כבד|משקל|נפח מבוקר)|^מתח בנים$|weighted\s*(pull|chin)/i],
-  ['pullUp', /מתח|pull[-\s]*up|chin[-\s]*up|lat\s*pull|פולי עליון/i],
   ['weightedDips', /מקבילים.*(כבד|משקל)|weighted\s*dips?/i],
   ['dips', /מקבילים|\bdips?\b/i],
-  ['handstand', /עמידת ידיים|handstand|hspu/i],
+  ['hspu', /hspu|לחיצת ידיים בעמידת ידיים/i],
+  ['handstand', /עמידת ידיים|handstand/i],
   ['pikePush', /pike|פייק/i],
   ['pseudoPlanche', /פלאנש|planche/i],
   ['declinePush', /שיפוע שלילי|decline/i],
-  ['pushUp', /שכיבות|push[-\s]*ups?|archer push/i],
-  ['benchPress', /לחיצת חזה|bench|פרפר|chest\s*press|fly/i],
+  ['pushUp', /שכיבות|push[-\s]*ups?/i],
+  ['benchPress', /לחיצת חזה|bench\s*press|פרפר|chest\s*press|\bfly\b/i],
+  ['pistol', /פיסטול|pistol|shrimp/i],
+  ['gobletSquat', /גובלט|goblet/i],
+  ['wallSit', /וול[-\s]*סיט|wall\s*sit/i],
+  ['calfRaise', /תאומים|calf/i],
   ['bulgarian', /בולגרי|split\s*squat|לאנג|lunge|מכרע/i],
   ['singleLegRdl', /rdl|דדליפט|רומני|deadlift|hinge/i],
   ['lateralRaise', /הרחק|lateral|raise/i],
-  ['shoulderPress', /לחיצת כתפיים|כתפיים|shoulder|overhead|ohp/i],
-  ['squat', /סקוואט|squat|wall\s*sit|וול סיט|רגליים|leg\s*press|ירך/i],
+  ['shoulderPress', /לחיצת כתפיים|לחיצת ארנולד|arnold|כתפיים|shoulder|overhead|ohp/i],
+  ['squat', /סקוואט|squat|רגליים|leg\s*press|ירך/i],
   ['row', /חתיר|\brows?\b/i],
-  ['core', /בטן|crunch|ליבה|hollow|plank|פלאנק|core|abs|אופניים|l-?sit|dragon\s*flag|human\s*flag|דגל/i],
+  ['lSit', /l-?sit/i],
+  ['plank', /פלאנק|plank/i],
+  ['core', /בטן|crunch|ליבה|hollow|הולו|core|abs|אופניים|dragon\s*flag|human\s*flag|דגל/i],
   ['cardio', /שחי|swim|אינטרוול|interval|ריצ|run|קיק|kick|אופני כושר|cardio/i],
   ['physique', /משקל גוף|היקף|מותן|שומן|body\s*fat|waist|physique|גזרה/i],
 ]
@@ -84,14 +120,14 @@ export function exerciseFigureKind(name: string): ExerciseFigureKind {
 const FIGURE = {
   fill: 'none',
   stroke: 'currentColor',
-  strokeWidth: 2.6,
+  strokeWidth: 2.5,
   strokeLinecap: 'round' as const,
   strokeLinejoin: 'round' as const,
 }
 
 const CUE = {
   fill: 'none',
-  stroke: '#f87171',
+  stroke: '#fb7185',
   strokeWidth: 2.2,
   strokeLinecap: 'round' as const,
   strokeLinejoin: 'round' as const,
@@ -99,8 +135,8 @@ const CUE = {
 
 const PROP = {
   fill: 'none',
-  stroke: '#94a3b8',
-  strokeWidth: 2.4,
+  stroke: '#67e8f9',
+  strokeWidth: 2.2,
   strokeLinecap: 'round' as const,
   strokeLinejoin: 'round' as const,
 }
@@ -117,57 +153,134 @@ function Head({ cx, cy }: { cx: number; cy: number }) {
 }
 
 function Floor({ y = 58 }: { y?: number }) {
-  return <line x1={4} y1={y} x2={60} y2={y} {...PROP} strokeWidth={1.6} />
+  return <line x1={4} y1={y} x2={60} y2={y} {...PROP} strokeWidth={1.6} opacity={0.8} />
 }
 
-function Bar({ y = 8 }: { y?: number }) {
-  return <line x1={8} y1={y} x2={56} y2={y} {...PROP} />
+function Bar({ y = 8, x1 = 8, x2 = 56 }: { y?: number; x1?: number; x2?: number }) {
+  return <line x1={x1} y1={y} x2={x2} y2={y} {...PROP} strokeWidth={2.6} />
 }
 
-function Plate({ cx, cy }: { cx: number; cy: number }) {
+/** Flat bench / box top at `y` from x1 to x2, legs down to the floor. */
+function Bench({ x1, x2, y }: { x1: number; x2: number; y: number }) {
+  return <path d={`M${x1} ${y} L${x2} ${y} M${x1 + 3} ${y} L${x1 + 3} 58 M${x2 - 3} ${y} L${x2 - 3} 58`} {...PROP} />
+}
+
+/** Belt chain + plate hanging from the hips at (x, y). */
+function BeltPlate({ x, y }: { x: number; y: number }) {
   return (
     <>
-      <circle cx={cx} cy={cy} r={5} fill="#fbbf24" stroke="none" />
-      <circle cx={cx} cy={cy} r={1.5} fill="#1e293b" stroke="none" />
+      <path d={`M${x} ${y} L${x} ${y + 5}`} {...PROP} strokeWidth={1.6} />
+      <circle cx={x} cy={y + 10} r={5} fill="#fbbf24" stroke="none" />
+      <circle cx={x} cy={y + 10} r={1.5} fill="#1e293b" stroke="none" />
     </>
   )
+}
+
+function arrowHead(x2: number, y2: number, angle: number): string {
+  const len = 4
+  const p = (a: number) => `${(x2 + Math.cos(a) * len).toFixed(1)} ${(y2 + Math.sin(a) * len).toFixed(1)}`
+  return `M${p(angle + Math.PI * 0.8)} L${x2} ${y2} L${p(angle - Math.PI * 0.8)}`
 }
 
 /** Straight arrow from (x1,y1) to (x2,y2) with a head at the end. */
 function Arrow({ x1, y1, x2, y2 }: { x1: number; y1: number; x2: number; y2: number }) {
   const angle = Math.atan2(y2 - y1, x2 - x1)
-  const len = 4
-  const a1 = angle + Math.PI * 0.8
-  const a2 = angle - Math.PI * 0.8
-  const p = (a: number) =>
-    `${(x2 + Math.cos(a) * len).toFixed(1)} ${(y2 + Math.sin(a) * len).toFixed(1)}`
-  return <path d={`M${x1} ${y1} L${x2} ${y2} M${p(a1)} L${x2} ${y2} L${p(a2)}`} {...CUE} />
+  return <path d={`M${x1} ${y1} L${x2} ${y2} ${arrowHead(x2, y2, angle)}`} {...CUE} />
 }
 
-const hangingLegs = <path d="M32 40 L29 50 L31 57 M32 40 L35 50 L34 57" {...FIGURE} />
+/** Quadratic arrow (x1,y1) → (x2,y2) bending through control (cx,cy). */
+function CurvedArrow({ x1, y1, cx, cy, x2, y2 }: { x1: number; y1: number; cx: number; cy: number; x2: number; y2: number }) {
+  const angle = Math.atan2(y2 - cy, x2 - cx)
+  return <path d={`M${x1} ${y1} Q${cx} ${cy} ${x2} ${y2} ${arrowHead(x2, y2, angle)}`} {...CUE} />
+}
+
+/** Top-of-rep pull: head above a bar at y=16, hands at ±`grip` from centre. */
+function PullTop({ grip, elbow }: { grip: number; elbow: number }) {
+  const l = 32 - grip
+  const r = 32 + grip
+  return (
+    <>
+      <Head cx={32} cy={9} />
+      <path d={`M${l} 16 L${32 - elbow} 27 L27 21 L37 21 L${32 + elbow} 27 L${r} 16`} {...FIGURE} />
+      <path d="M32 14 L32 37" {...FIGURE} />
+    </>
+  )
+}
+
+const kneesBentLegs = <path d="M32 37 L25 47 L27 56 M32 37 L39 47 L37 56" {...FIGURE} />
 
 const FIGURES: Record<ExerciseFigureKind, ReactNode> = {
-  // Mid pull-up, belt chain with a plate hanging between the legs.
+  // Wide grip, head clearly above the bar, belt plate between the legs.
   weightedPull: (
     <>
-      <Bar />
-      <Head cx={32} cy={16} />
-      <path d="M22 8 L19 19 L32 23 L45 19 L42 8" {...FIGURE} />
-      <path d="M32 21 L32 40" {...FIGURE} />
-      <path d="M32 40 L26 55 M32 40 L38 55" {...FIGURE} />
-      <path d="M32 39 L32 44" {...PROP} strokeWidth={1.6} />
-      <Plate cx={32} cy={48} />
+      <Bar y={16} x1={6} x2={58} />
+      <PullTop grip={19} elbow={15} />
+      {kneesBentLegs}
+      <BeltPlate x={32} y={37} />
     </>
   ),
-  // Chest at the bar, explosive upward arrow.
+  // Narrow underhand grip, chin over the bar, belt plate.
+  weightedChin: (
+    <>
+      <Bar y={16} x1={12} x2={52} />
+      <PullTop grip={6} elbow={11} />
+      {kneesBentLegs}
+      <BeltPlate x={32} y={37} />
+    </>
+  ),
+  // One arm straight along the bar, head above the bar by the bent pulling hand.
+  archerPull: (
+    <>
+      <Bar y={16} x1={4} x2={58} />
+      <Head cx={41} cy={9} />
+      <path d="M8 16 L35 21 L45 21 L51 27 L47 16" {...FIGURE} />
+      <path d="M40 14 L39 38" {...FIGURE} />
+      <path d="M39 38 L36 56 M39 38 L42 56" {...FIGURE} />
+      <Arrow x1={20} y1={46} x2={20} y2={30} />
+    </>
+  ),
+  // One hand on the bar, chin over it; free arm at the side; slow lowering cue.
+  oneArmChin: (
+    <>
+      <Bar y={16} x1={10} x2={54} />
+      <Head cx={28} cy={9} />
+      <path d="M24 21 L36 21 L41 28 L35 16" {...FIGURE} />
+      <path d="M24 21 L21 34" {...FIGURE} />
+      <path d="M30 14 L30 38" {...FIGURE} />
+      <path d="M30 38 L27 56 M30 38 L33 56" {...FIGURE} />
+      <Arrow x1={50} y1={28} x2={50} y2={46} />
+    </>
+  ),
+  // High pull / chest-to-bar: chest at the bar, head and shoulders well above it.
   explosivePull: (
     <>
-      <Bar y={14} />
-      <Head cx={32} cy={7} />
-      <path d="M21 14 L17 22 L32 13 L47 22 L43 14" {...FIGURE} />
-      <path d="M32 12 L32 34" {...FIGURE} />
-      <path d="M32 34 L29 45 L31 53 M32 34 L35 45 L34 53" {...FIGURE} />
-      <Arrow x1={54} y1={46} x2={54} y2={26} />
+      <Bar y={27} x1={8} x2={52} />
+      <Head cx={32} cy={9} />
+      <path d="M16 27 L20 33 L27 19 L37 19 L44 33 L48 27" {...FIGURE} />
+      <path d="M32 14 L32 39" {...FIGURE} />
+      <path d="M32 39 L29 48 L31 57 M32 39 L35 48 L33 57" {...FIGURE} />
+      <Arrow x1={58} y1={54} x2={58} y2={30} />
+    </>
+  ),
+  // Support at the top of a muscle-up: torso fully above the bar, curved path.
+  muscleUp: (
+    <>
+      <Bar y={36} x1={14} x2={54} />
+      <Head cx={34} cy={10} />
+      <path d="M27 36 L28 21 L40 21 L41 36" {...FIGURE} />
+      <path d="M34 15 L34 40" {...FIGURE} />
+      <path d="M34 40 L31 49 L33 57 M34 40 L37 49 L35 57" {...FIGURE} />
+      <CurvedArrow x1={10} y1={54} cx={6} cy={26} x2={20} y2={14} />
+    </>
+  ),
+  // Bottom of a straight-bar dip: shoulders over the bar, elbows back.
+  straightBarDips: (
+    <>
+      <Bar y={32} x1={10} x2={54} />
+      <Head cx={32} cy={11} />
+      <path d="M26 32 L21 24 L27 18 L37 18 L43 24 L38 32" {...FIGURE} />
+      <path d="M32 16 L32 40" {...FIGURE} />
+      <path d="M32 40 L29 49 L31 57 M32 40 L35 49 L33 57" {...FIGURE} />
     </>
   ),
   // Side view: horizontal torso under the bar, knees tucked, rowing up.
@@ -181,24 +294,25 @@ const FIGURES: Record<ExerciseFigureKind, ReactNode> = {
       <Arrow x1={32} y1={46} x2={32} y2={34} />
     </>
   ),
-  // One straight arm, packed shoulder (arrow down), other arm relaxed.
+  // Hanging from ONE straight arm below the bar, other arm at the side.
   oneArmHang: (
     <>
-      <Bar />
-      <Head cx={38} cy={16} />
-      <path d="M29 8 L30 22 L42 24 L45 37" {...FIGURE} />
-      <path d="M36 23 L36 42" {...FIGURE} />
-      <path d="M36 42 L33 57 M36 42 L39 57" {...FIGURE} />
-      <Arrow x1={22} y1={13} x2={22} y2={23} />
+      <Bar x1={10} x2={54} />
+      <path d="M28 8 L29 22" {...FIGURE} />
+      <Head cx={36} cy={16} />
+      <path d="M29 22 L39 23 L42 35" {...FIGURE} />
+      <path d="M34 21 L34 41" {...FIGURE} />
+      <path d="M34 41 L31 57 M34 41 L37 57" {...FIGURE} />
+      <Arrow x1={20} y1={12} x2={20} y2={23} />
     </>
   ),
+  // Bodyweight pull-up at the top: head above the bar, legs hanging.
   pullUp: (
     <>
-      <Bar />
-      <Head cx={32} cy={16} />
-      <path d="M22 8 L19 19 L32 23 L45 19 L42 8" {...FIGURE} />
-      <path d="M32 21 L32 40" {...FIGURE} />
-      {hangingLegs}
+      <Bar y={16} x1={8} x2={54} />
+      <PullTop grip={14} elbow={12} />
+      <path d="M32 37 L30 56 M32 37 L34 56" {...FIGURE} />
+      <Arrow x1={59} y1={50} x2={59} y2={32} />
     </>
   ),
   // Hanging, straight legs swung up to the bar.
@@ -209,8 +323,30 @@ const FIGURES: Record<ExerciseFigureKind, ReactNode> = {
       <path d="M24 8 L24 23" {...FIGURE} />
       <path d="M23 23 L29 40" {...FIGURE} />
       <path d="M29 40 L38 11" {...FIGURE} />
-      <path d="M48 42 Q54 26 44 14" {...CUE} />
-      <path d="M43.5 19 L44 14 L48.8 15.6" {...CUE} />
+      <CurvedArrow x1={48} y1={44} cx={56} cy={26} x2={45} y2={14} />
+    </>
+  ),
+  // Hanging, legs raised to one side; arc = sweep to the other side.
+  windshieldWipers: (
+    <>
+      <Bar />
+      <Head cx={32} cy={15} />
+      <path d="M22 8 L27 21 L37 21 L42 8" {...FIGURE} />
+      <path d="M32 20 L32 36" {...FIGURE} />
+      <path d="M32 36 L50 21" {...FIGURE} />
+      <path d="M32 36 L14 21" {...FIGURE} opacity={0.3} />
+      <CurvedArrow x1={52} y1={32} cx={32} cy={62} x2={12} y2={32} />
+    </>
+  ),
+  // Body under a low bar, heels on the floor, chest pulled to the bar.
+  invertedRow: (
+    <>
+      <Floor />
+      <path d="M28 22 L56 22 M52 22 L52 58" {...PROP} />
+      <Head cx={44} cy={33} />
+      <path d="M38 34 L33 27 L38 22" {...FIGURE} />
+      <path d="M38 34 L8 56" {...FIGURE} />
+      <Arrow x1={20} y1={38} x2={20} y2={26} />
     </>
   ),
   weightedDips: (
@@ -218,10 +354,9 @@ const FIGURES: Record<ExerciseFigureKind, ReactNode> = {
       <path d="M8 32 L20 32 M14 32 L14 58 M44 32 L56 32 M50 32 L50 58" {...PROP} />
       <Head cx={32} cy={11} />
       <path d="M18 32 L16 22 L32 17 L48 22 L46 32" {...FIGURE} />
-      <path d="M32 16 L32 37" {...FIGURE} />
-      <path d="M32 37 L25 52 M32 37 L39 52" {...FIGURE} />
-      <path d="M32 36 L32 42" {...PROP} strokeWidth={1.6} />
-      <Plate cx={32} cy={46} />
+      <path d="M32 16 L32 36" {...FIGURE} />
+      <path d="M32 36 L25 50 M32 36 L39 50" {...FIGURE} />
+      <BeltPlate x={32} y={36} />
     </>
   ),
   dips: (
@@ -233,18 +368,34 @@ const FIGURES: Record<ExerciseFigureKind, ReactNode> = {
       <path d="M32 37 L28 52 M32 37 L36 52" {...FIGURE} />
     </>
   ),
-  // Bent over, hand and knee on a bench, dumbbell rowed up to the hip.
+  // Hinged torso, hand + knee on a bench, dumbbell rowed straight up to the hip.
   dumbbellRow: (
     <>
       <Floor />
-      <path d="M6 40 L36 40 M9 40 L9 58 M33 40 L33 58" {...PROP} />
-      <Head cx={10} cy={25} />
-      <path d="M16 28 L42 30" {...FIGURE} />
-      <path d="M18 28 L16 40" {...FIGURE} />
-      <path d="M42 30 L29 39 L37 39 M42 30 L50 57" {...FIGURE} />
-      <path d="M26 29 L32 19 L32 33" {...FIGURE} />
-      <path d="M28 35 L36 35" {...WEIGHT} />
-      <Arrow x1={56} y1={30} x2={56} y2={16} />
+      <Bench x1={4} x2={34} y={44} />
+      <Head cx={6.5} cy={23} />
+      {/* Flat back over the bench: hand + knee planted on it, far foot on the floor. */}
+      <path d="M12 27 L37 28" {...FIGURE} />
+      <path d="M13 27 L11 44" {...FIGURE} />
+      <path d="M37 28 L30 44 L21 44" {...FIGURE} />
+      <path d="M37 28 L45 43 L47 57" {...FIGURE} />
+      {/* Rowing arm at the top: elbow high above the back, dumbbell at the hip. */}
+      <path d="M17 27 L27 15 L27 33" {...FIGURE} />
+      <path d="M22 35 L32 35" {...WEIGHT} />
+      <Arrow x1={55} y1={38} x2={55} y2={16} />
+    </>
+  ),
+  // Hinged forward, dumbbells swept out and up (rear delts).
+  rearDeltFly: (
+    <>
+      <Floor />
+      <Head cx={11} cy={23} />
+      <path d="M17 27 L38 31" {...FIGURE} />
+      <path d="M38 31 L35 44 L37 57 M38 31 L43 44 L42 57" {...FIGURE} />
+      <path d="M21 28 L27 16" {...FIGURE} />
+      <path d="M21 28 L21 40" {...FIGURE} opacity={0.3} />
+      <path d="M25 13 L30 17" {...WEIGHT} />
+      <CurvedArrow x1={26} y1={42} cx={34} cy={34} x2={31} y2={22} />
     </>
   ),
   // Standing, elbow pinned to the side, neutral-grip dumbbell curled up.
@@ -281,11 +432,22 @@ const FIGURES: Record<ExerciseFigureKind, ReactNode> = {
       <path d="M38 37 L48 30 L50 57" {...FIGURE} />
       <path d="M21 37 L23 20 L14 24" {...FIGURE} />
       <path d="M12 20 L15 28" {...WEIGHT} />
-      <path d="M28 18 A8 8 0 0 0 18 13" {...CUE} />
-      <path d="M21.8 11.4 L18 13 L20.6 16.4" {...CUE} />
+      <CurvedArrow x1={28} y1={18} cx={24} cy={10} x2={18} y2={13} />
     </>
   ),
-  // Standing at a cable stack, elbows pinned, pushing the handle down.
+  // Standing, one dumbbell behind the head, elbows pointing up.
+  overheadExtension: (
+    <>
+      <Floor />
+      <Head cx={34} cy={16} />
+      <path d="M29 22 L29 41" {...FIGURE} />
+      <path d="M29 41 L25 57 M29 41 L33 57" {...FIGURE} />
+      <path d="M29 23 L26 6 L19 15" {...FIGURE} />
+      <path d="M17 12 L17 21" {...WEIGHT} />
+      <Arrow x1={47} y1={24} x2={47} y2={8} />
+    </>
+  ),
+  // Legacy cable pushdown (older plans only; the library is home-equipment only).
   tricepsPushdown: (
     <>
       <Floor />
@@ -308,28 +470,37 @@ const FIGURES: Record<ExerciseFigureKind, ReactNode> = {
       <Arrow x1={32} y1={30} x2={32} y2={16} />
     </>
   ),
-  // Wall handstand: inverted, heels resting on the wall.
+  // Wall HSPU: fully inverted straight body against the wall + vertical press cue.
+  hspu: (
+    <>
+      <Floor />
+      <line x1={56} y1={3} x2={56} y2={58} {...PROP} />
+      <path d="M38 57 L40 42" {...FIGURE} />
+      <Head cx={34} cy={50} />
+      <path d="M40 42 L46 24 L52 6" {...FIGURE} />
+      <path d="M52 6 L55 5" {...FIGURE} />
+      <Arrow x1={20} y1={54} x2={20} y2={30} />
+    </>
+  ),
+  // Chest-to-wall handstand hold: inverted straight line, heels on the wall.
   handstand: (
     <>
       <Floor />
-      <line x1={54} y1={4} x2={54} y2={58} {...PROP} />
-      <Head cx={34} cy={49} />
-      <path d="M38 57 L39 42" {...FIGURE} />
-      <path d="M39 42 L42 24" {...FIGURE} />
-      <path d="M42 24 L48 6 M42 24 L52 8" {...FIGURE} />
-      <Arrow x1={24} y1={44} x2={24} y2={30} />
+      <line x1={56} y1={3} x2={56} y2={58} {...PROP} />
+      <path d="M38 57 L40 42" {...FIGURE} />
+      <Head cx={34} cy={50} />
+      <path d="M40 42 L46 24 L52 6" {...FIGURE} />
+      <path d="M52 6 L55 5" {...FIGURE} />
     </>
   ),
-  // Inverted V with feet on a box, head moving toward the floor.
+  // Feet on a box, straight legs, hips at a sharp inverted-V peak, head ahead of the hands.
   pikePush: (
     <>
       <Floor />
-      <rect x={42} y={40} width={14} height={18} {...PROP} />
-      <Head cx={23} cy={49} />
-      <path d="M46 40 L36 22" {...FIGURE} />
-      <path d="M36 22 L20 41" {...FIGURE} />
-      <path d="M20 41 L13 49 L17 57" {...FIGURE} />
-      <Arrow x1={8} y1={28} x2={8} y2={42} />
+      <rect x={44} y={38} width={14} height={20} rx={1.5} {...PROP} />
+      <path d="M48 38 L31 15 L19 36 L17 57" {...FIGURE} />
+      <Head cx={12} cy={44} />
+      <Arrow x1={5} y1={50} x2={5} y2={30} />
     </>
   ),
   // Push-up plank with shoulders leaning far past the hands.
@@ -362,7 +533,56 @@ const FIGURES: Record<ExerciseFigureKind, ReactNode> = {
       <path d="M18 44 L38 49 L56 56" {...FIGURE} />
     </>
   ),
-  // Rear foot on a bench, dumbbell in hand, front knee over the foot.
+  // Deep single-leg squat, free leg straight out front, arms forward.
+  pistol: (
+    <>
+      <Floor />
+      <Head cx={34} cy={21} />
+      <path d="M24 47 L31 27" {...FIGURE} />
+      <path d="M30 31 L52 27" {...FIGURE} />
+      <path d="M24 47 L40 48 L33 57" {...FIGURE} />
+      <path d="M24 47 L57 38" {...FIGURE} />
+    </>
+  ),
+  // Hips back, chest up, one dumbbell held at the chest.
+  gobletSquat: (
+    <>
+      <Floor />
+      <Head cx={31} cy={13} />
+      <path d="M22 40 L29 19" {...FIGURE} />
+      <path d="M28 22 L36 30 L35 23" {...FIGURE} />
+      <path d="M38 20 L38 28" {...WEIGHT} />
+      <path d="M22 40 L37 41 L35 57" {...FIGURE} />
+      <path d="M22 40 L24 56" {...FIGURE} opacity={0.35} />
+    </>
+  ),
+  // Back on the wall, thigh level, other leg held straight out.
+  wallSit: (
+    <>
+      <Floor />
+      <line x1={10} y1={6} x2={10} y2={58} {...PROP} />
+      <Head cx={16} cy={18} />
+      <path d="M15 24 L15 42" {...FIGURE} />
+      <path d="M15 42 L34 42 L34 57" {...FIGURE} />
+      <path d="M15 42 L52 33" {...FIGURE} />
+      <path d="M15 28 L26 35" {...FIGURE} />
+    </>
+  ),
+  // On the edge of a step on one foot, heel rising.
+  calfRaise: (
+    <>
+      <Floor />
+      <rect x={16} y={50} width={22} height={8} rx={1} {...PROP} />
+      <Head cx={30} cy={9} />
+      <path d="M30 15 L30 34" {...FIGURE} />
+      <path d="M30 34 L31 46 L34 50" {...FIGURE} />
+      <path d="M30 34 L26 43 L20 41" {...FIGURE} />
+      <path d="M30 18 L34 30" {...FIGURE} />
+      <path d="M35 28 L35 36" {...WEIGHT} />
+      <Arrow x1={48} y1={50} x2={48} y2={34} />
+    </>
+  ),
+  // Rear foot on a bench, dumbbells in hand, front knee over the foot.
   bulgarian: (
     <>
       <Floor />
@@ -372,7 +592,7 @@ const FIGURES: Record<ExerciseFigureKind, ReactNode> = {
       <path d="M30 34 L21 44 L22 57" {...FIGURE} />
       <path d="M30 34 L34 50 L46 39" {...FIGURE} />
       <path d="M29 18 L32 32" {...FIGURE} />
-      <path d="M28 34 L36 34" {...WEIGHT} />
+      <path d="M28 35 L36 35" {...WEIGHT} />
     </>
   ),
   // T-shape hinge on one leg holding a dumbbell.
@@ -420,7 +640,7 @@ const FIGURES: Record<ExerciseFigureKind, ReactNode> = {
       <path d="M26 24 L44 26" {...FIGURE} />
     </>
   ),
-  // Seated cable row, elbow driving back.
+  // Seated row, elbow driving back.
   row: (
     <>
       <Floor />
@@ -430,6 +650,28 @@ const FIGURES: Record<ExerciseFigureKind, ReactNode> = {
       <path d="M22 44 L36 38 L48 46" {...FIGURE} />
       <path d="M20 27 L11 33 L26 35" {...FIGURE} />
       <path d="M26 35 L50 40" {...PROP} strokeWidth={1.4} />
+    </>
+  ),
+  // L-sit on parallettes: straight arms, legs locked out level with the hips.
+  lSit: (
+    <>
+      <Floor />
+      <path d="M14 46 L32 46 M17 46 L17 58 M29 46 L29 58" {...PROP} />
+      <Head cx={26} cy={18} />
+      <path d="M26 23 L27 44" {...FIGURE} />
+      <path d="M25 27 L23 46" {...FIGURE} />
+      <path d="M27 44 L56 43" {...FIGURE} />
+    </>
+  ),
+  // Forearm plank, straight line heel-to-head, plate on the back.
+  plank: (
+    <>
+      <Floor />
+      <Head cx={10} cy={42} />
+      <path d="M8 57 L17 57 L17 46" {...FIGURE} />
+      <path d="M17 46 L56 56" {...FIGURE} />
+      <circle cx={34} cy={44} r={5} fill="#fbbf24" stroke="none" />
+      <circle cx={34} cy={44} r={1.5} fill="#1e293b" stroke="none" />
     </>
   ),
   // Hollow body: lower back pressed down, arms and legs off the floor.
@@ -482,25 +724,26 @@ type Props = {
   name: string
   /** Force a figure instead of matching by name. */
   kind?: ExerciseFigureKind
-  size?: 'sm' | 'md'
+  /** sm = 44 px, lg = 48 px (library cards), md = 56 px. */
+  size?: 'sm' | 'lg' | 'md'
   className?: string
+}
+
+const BOX: Record<NonNullable<Props['size']>, string> = {
+  sm: 'size-11 rounded-lg',
+  lg: 'size-12 rounded-xl',
+  md: 'size-14 rounded-xl',
 }
 
 /** Rounded dark badge with a stick-figure posture for the exercise. */
 export function ExerciseStickmanSvg({ name, kind, size = 'md', className = '' }: Props) {
   const figure = kind ?? exerciseFigureKind(name)
-  const box = size === 'sm' ? 'size-11 rounded-lg' : 'size-14 rounded-xl'
   return (
     <span
-      className={`flex ${box} shrink-0 items-center justify-center border border-slate-700/60 bg-slate-800/80 text-slate-100 ${className}`}
+      className={`flex ${BOX[size]} shrink-0 items-center justify-center border border-slate-700/60 bg-slate-800 text-white ${className}`}
       title={name}
     >
-      <svg
-        viewBox="0 0 64 64"
-        className="size-[85%]"
-        role="img"
-        aria-label={`איור תנועה: ${name}`}
-      >
+      <svg viewBox="0 0 64 64" className="size-[88%]" role="img" aria-label={`איור תנועה: ${name}`}>
         {FIGURES[figure]}
       </svg>
     </span>

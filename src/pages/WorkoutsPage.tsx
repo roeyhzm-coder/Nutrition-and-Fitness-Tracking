@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { CalendarRange, ChevronDown, GitBranch, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { CalendarRange, ChevronDown, ChevronLeft, GitBranch, Library, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { SkillTreePanel } from '../components/skills/SkillTreePanel'
 import { SegmentedTabs, type SegmentedOption } from '../components/ui/SegmentedTabs'
 import { PageHeader } from '../components/layout/PageHeader'
@@ -31,6 +31,13 @@ import { WorkoutCompletedBadge } from '../components/workouts/WorkoutCompletedBa
 import { WeeklyPlanEditor } from '../components/workouts/WeeklyPlanEditor'
 import { FocusTracksCard } from '../components/workouts/FocusTracksCard'
 import { BlockStatusCard } from '../components/workouts/BlockStatusCard'
+import {
+  ExerciseLibrarySheet,
+  ExerciseSwapSheet,
+  SwapButton,
+  useFlashToast,
+} from '../components/workouts/ExerciseLibrarySheets'
+import { libraryToExercise, type LibraryExercise } from '../data/exerciseLibrary'
 import type { ExerciseForm } from '../lib/exerciseForm'
 import {
   EMPTY_EXERCISE_FORM,
@@ -90,7 +97,45 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
     resetDayToOfficialPlan,
     skillTree,
     morningRoutine,
+    swapPlanExercise,
   } = useAppData()
+  const flash = useFlashToast()
+  const [libraryOpen, setLibraryOpen] = useState(false)
+  /** Row whose "החלף" sheet is open: the exercise + the workout it belongs to. */
+  const [swapTarget, setSwapTarget] = useState<{
+    name: string
+    workoutName: string
+    sourceTemplateId?: string | null
+    siblings: string[]
+  } | null>(null)
+
+  function openSwap(ex: Exercise, session?: DaySession) {
+    if (!day) return
+    setSwapTarget({
+      name: ex.name,
+      workoutName: session ? session.name : day.focus || day.title,
+      sourceTemplateId: session?.sourceTemplateId ?? null,
+      siblings: (session ? session.exercises : day.exercises).map((e) => e.name),
+    })
+  }
+
+  function pickSwap(item: LibraryExercise) {
+    if (!swapTarget) return
+    const res = swapPlanExercise({
+      workoutName: swapTarget.workoutName,
+      sourceTemplateId: swapTarget.sourceTemplateId,
+      oldName: swapTarget.name,
+      next: libraryToExercise(item),
+    })
+    setSwapTarget(null)
+    flash.show(
+      res.replaced
+        ? `הוחלף ל-${item.name} ✓`
+        : res.duplicate
+          ? `"${item.name}" כבר קיים באימון הזה`
+          : 'לא נמצא תרגיל להחלפה',
+    )
+  }
 
   const todayNumber = weekdayNumber()
   const todayDayId = (programDays: WorkoutDay[]) =>
@@ -166,6 +211,10 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
               <AntagonistToggle name={ex.name} className="-me-1" />
             </div>
             <AntagonistStrip name={ex.name} className="mt-1.5" />
+            {/* Skill-stage rows are owned by the Skill Tree (focus toggle). */}
+            {ex.skillStageId ? null : (
+              <SwapButton className="mt-2" onClick={() => openSwap(ex, session)} />
+            )}
             <PlanExerciseNotes exercise={ex} />
           </div>
           <IconButton
@@ -268,6 +317,20 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
 
       <div className="space-y-5 px-4 py-5">
         {tabs}
+        <button
+          type="button"
+          onClick={() => setLibraryOpen(true)}
+          className="flex min-h-12 w-full items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-right shadow-sm shadow-slate-200/70 transition hover:border-indigo-200 active:scale-[0.99]"
+        >
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+            <Library className="size-4.5" strokeWidth={2} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-bold text-slate-900">מאגר תרגילים</span>
+            <span className="block truncate text-[11px] text-muted">איורים, מנוחה, שריר ופוזינג · הוספת תרגיל משלך</span>
+          </span>
+          <ChevronLeft className="size-4 shrink-0 text-slate-400" strokeWidth={2} />
+        </button>
         <WorkoutCompletedBadge />
         <FocusTracksCard />
         <WorkoutLibrary
@@ -503,6 +566,16 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
         <ActivityLogCard />
         <WeeklyPlanEditor />
       </div>
+
+      <ExerciseLibrarySheet open={libraryOpen} onClose={() => setLibraryOpen(false)} onToast={flash.show} />
+      <ExerciseSwapSheet
+        open={swapTarget != null}
+        onClose={() => setSwapTarget(null)}
+        oldName={swapTarget?.name ?? ''}
+        existingNames={swapTarget?.siblings ?? []}
+        onPick={pickSwap}
+      />
+      {flash.node}
 
       <Modal
         open={editDayOpen}

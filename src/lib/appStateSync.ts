@@ -29,6 +29,7 @@ import {
   SKILL_TREE_PAYLOAD_KEY,
   BODY_LOG_PAYLOAD_KEY,
   ANTAGONIST_PAYLOAD_KEY,
+  EXERCISE_LIBRARY_PAYLOAD_KEY,
   splitConsistencyPayload,
   WEEK_NOTES_MARKS_KEY,
   type ConsistencyDayMarks,
@@ -49,6 +50,7 @@ import { normalizeMorningState, type MorningRoutineState } from './morningRoutin
 import { normalizeSkillTree, type SkillTreeState } from './skillTree'
 import { normalizeBodyLog, type BodyLogState } from './bodyLog'
 import { normalizeAntagonistState, type AntagonistState } from './antagonistPosing'
+import { normalizeCustomExercises, type CustomExerciseState } from './exerciseLibraryStore'
 
 const DEVICE_KEY = 'tn.deviceId'
 
@@ -134,6 +136,8 @@ export type SyncedAppState = {
   bodyLog?: BodyLogState
   /** Undefined when the remote payload predates antagonist posing (keep local). */
   antagonistPosing?: AntagonistState
+  /** Undefined when the remote payload predates the Exercise Library (keep local). */
+  customExercises?: CustomExerciseState
   foodCategories: FoodCategory[]
   /** Undefined when the remote table lacks the extended columns. */
   savedMeals?: SavedMeal[]
@@ -318,6 +322,10 @@ function parseRow(
       consistency.antagonist === undefined
         ? undefined
         : normalizeAntagonistState(consistency.antagonist),
+    customExercises:
+      consistency.exerciseLibrary === undefined
+        ? undefined
+        : normalizeCustomExercises(consistency.exerciseLibrary),
     foodCategories: (data.food_categories as FoodCategory[]) ?? [],
     ...(flags.hasExtended
       ? {
@@ -505,6 +513,9 @@ function buildNutritionPayloads(
       ...(state.bodyLog ? { [BODY_LOG_PAYLOAD_KEY]: state.bodyLog } : {}),
       ...(state.antagonistPosing
         ? { [ANTAGONIST_PAYLOAD_KEY]: state.antagonistPosing }
+        : {}),
+      ...(state.customExercises
+        ? { [EXERCISE_LIBRARY_PAYLOAD_KEY]: state.customExercises }
         : {}),
     },
     food_categories: state.foodCategories,

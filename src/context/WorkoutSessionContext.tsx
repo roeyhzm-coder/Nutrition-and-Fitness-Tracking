@@ -12,6 +12,7 @@ import { onWindowResume, subscribeSharedSync } from '../lib/appStateSync'
 import { useLocalStorage } from '../hooks/useLocalStorage'
 import {
   buildSetsFromDefaults,
+  canonicalExerciseKey,
   defaultSetAt,
   defaultsFromExercise,
   defaultsFromLoggedSets,
@@ -97,6 +98,13 @@ type WorkoutSessionValue = {
   reorderActiveExercises: (orderedExerciseIds: string[]) => void
   /** Move one exercise (with all its logged sets) from `from` to `to` by index. */
   moveActiveExercise: (from: number, to: number) => void
+  /**
+   * Exercise Library swap inside the open workout: the exercise at `exIndex`
+   * becomes `next` at the same position, hydrated through the defaults
+   * priority. Its id is kept so the plan lineup still lines up with it
+   * ("לאימון זה"); a plan swap realigns it to the new plan copy.
+   */
+  replaceActiveExercise: (exIndex: number, next: Omit<Exercise, 'id'>) => void
   finishWorkout: () => WorkoutLog | null
   cancelWorkout: () => void
   workoutLogs: WorkoutLog[]
@@ -376,7 +384,13 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
 
       let changed = !!realigned
       const exercises = base.exercises.map((logged) => {
-        const programEx = findProgramExercise(programDays, prev.dayId, logged.exerciseId)
+        const planEx = findProgramExercise(programDays, prev.dayId, logged.exerciseId)
+        // A "לאימון זה" library swap keeps the plan id under a different
+        // exercise: never read the plan copy's notes / defaults into it.
+        const programEx =
+          planEx && canonicalExerciseKey(planEx.name) === canonicalExerciseKey(logged.name)
+            ? planEx
+            : undefined
         const next = refreshLoggedNotes(
           applyDefaultsIfUnset(logged, programEx, ctx),
           programEx,
@@ -564,6 +578,29 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
       })
     },
     [setActiveWorkout],
+  )
+
+  const replaceActiveExercise = useCallback(
+    (exIndex: number, next: Omit<Exercise, 'id'>) => {
+      setActiveWorkout((prev) => {
+        if (!prev) return prev
+        const old = prev.exercises[exIndex]
+        if (!old) return prev
+        const ctx: ExerciseDefaultsContext = {
+          blockId: prev.programId,
+          stored: exerciseDefaults,
+          logs: workoutLogs,
+        }
+        const logged = hydrateLoggedExercise({ ...next, id: old.exerciseId }, ctx)
+        const updated = {
+          ...prev,
+          exercises: prev.exercises.map((ex, i) => (i === exIndex ? logged : ex)),
+        }
+        activeWorkoutRef.current = updated
+        return updated
+      })
+    },
+    [exerciseDefaults, workoutLogs, setActiveWorkout],
   )
 
   const removeSet = useCallback(
@@ -765,6 +802,7 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
       saveExerciseNote,
       reorderActiveExercises,
       moveActiveExercise,
+      replaceActiveExercise,
       finishWorkout,
       cancelWorkout,
       workoutLogs,
@@ -786,6 +824,7 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
       saveExerciseNote,
       reorderActiveExercises,
       moveActiveExercise,
+      replaceActiveExercise,
       finishWorkout,
       cancelWorkout,
       workoutLogs,

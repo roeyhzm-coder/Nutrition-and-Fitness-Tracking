@@ -44,7 +44,8 @@ const SLOT_DEFS: readonly SlotDef[] = [
   {
     key: 'pull|primary_strength_slot',
     target: 'pull',
-    defaultAlias: 'Archer Pull-ups',
+    // Rx rev 6: weighted chin-ups (was Archer Pull-ups, swapped by the rev-6 migration).
+    defaultAlias: 'מתח בנות עם משקל',
     legacy: 'Uneven Chin-ups|מתח בסופינציה עם משקל|Tuck Front Lever Rows|Tuck FL Rows|One-Arm Chin-Up Negatives|Full One-Arm Chin-Up',
   },
   { key: 'pull|accessory_core_slot', target: 'pull', defaultAlias: 'Windshield Wipers', legacy: 'Dragon Flag|Human Flag|Full L-Sit' },
@@ -82,12 +83,16 @@ export function isManagedSlot(slot: Pick<SkillSlotRecipe, 'target' | 'role'>): b
  * it to a fallback role, and two slots claiming one exercise would swap it
  * back and forth forever.
  */
-const SEED_SLOT_KEYS: ReadonlyMap<string, SkillSlotKey | null> = new Map(
-  seedSkillNodes().map((n) => [n.id, n.slots[0] ? slotKeyOf(n.slots[0]) : null]),
+const SEED_SLOT_KEYS: ReadonlyMap<string, readonly (SkillSlotKey | null)[]> = new Map(
+  seedSkillNodes().map((n) => [n.id, n.slots.map((s) => slotKeyOf(s))]),
 )
 
 function nodeSlotKey(node: SkillNode, slot: SkillSlotRecipe): SkillSlotKey | null {
-  return SEED_SLOT_KEYS.has(node.id) ? SEED_SLOT_KEYS.get(node.id)! : slotKeyOf(slot)
+  const seeded = SEED_SLOT_KEYS.get(node.id)
+  if (!seeded) return slotKeyOf(slot)
+  // A stage may own several slots (Muscle-Up: Pull 3 + Friday); match by position.
+  const index = node.slots.indexOf(slot)
+  return index >= 0 && index < seeded.length ? seeded[index]! : (seeded[0] ?? null)
 }
 
 function targetOfSession(name: string, sourceTemplateId?: string | null): ProgramTarget | null {
@@ -241,6 +246,9 @@ export function reconcileSlotList(
         (want.stageId != null && e.skillStageId === want.stageId) ||
         matchesLink(e.name, family),
     )
+    // Slot back on its Block 3 default but the user swapped that default out
+    // (Exercise Library "החלף"): their choice stands; nothing is re-inserted.
+    if (want.stageId == null && !occupants.length) continue
     if (!want.exercise) {
       if (!occupants.length) continue
       next = next.filter((e) => !occupants.includes(e))
@@ -352,6 +360,33 @@ const TARGET_LABELS: Record<ProgramTarget, string> = {
   pull: 'משיכה 3',
   push: 'דחיפה ורגליים 3',
   combo: 'משולב 3',
+}
+
+/**
+ * Focus-toggle toast: `ב"משיכה 3" הוחלף "Y" ב-"X"`, one clause per distinct
+ * swap (a same-name swap reads as a new stage target).
+ */
+export function describeFocusSwap(changes: SlotChange[]): string | null {
+  const seen = new Set<string>()
+  const lines: string[] = []
+  for (const c of changes) {
+    const key = `${c.target}|${c.out}|${c.in}`
+    if (seen.has(key) || (!c.in && !c.out)) continue
+    seen.add(key)
+    const where = TARGET_LABELS[c.target]
+    if (c.in && c.out) {
+      lines.push(
+        c.in === c.out
+          ? `ב"${where}" "${c.in}" עודכן ליעד השלב`
+          : `ב"${where}" הוחלף "${c.out}" ב-"${c.in}"`,
+      )
+    } else if (c.in) {
+      lines.push(`ב"${where}" נוסף "${c.in}"`)
+    } else {
+      lines.push(`מ"${where}" הוסר "${c.out}"`)
+    }
+  }
+  return lines.length ? lines.join(' · ') : null
 }
 
 /** Toast text ("X נכנס במקום Y באימון משיכה 3"); one line per distinct swap. */

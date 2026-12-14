@@ -108,7 +108,8 @@ const STRENGTH_ALIASES: readonly [string, RegExp][] = [
   ['archer-pull', /archer\s*pull|uneven\s*chin|^מתח קשת(?!\s*בסופינציה)/i],
   ['archer-chin', /archer\s*chin|מתח קשת בסופינציה/i],
   ['ctb', /chest\s*to\s*bar|מתח חזה/i],
-  ['weighted-chin', /מתח בסופינציה עם משקל|weighted\s*chin/i],
+  // Rev 6: "מתח בנות עם משקל" is the same weighted chin-up (one history row).
+  ['weighted-chin', /מתח בסופינציה עם משקל|מתח בנות(\s*עם\s*משקל)?|weighted\s*chin/i],
   ['oa-hang', /תלייה אקטיבית בשכמות ביד אחת|תלייה ביד אחת|one[-\s]*arm\s*(active\s*)?hang/i],
   ['incline-curl', /כפיפת מרפקים בישיבה בשיפוע|incline\s*curl/i],
   ['hammer-curl', /כפיפות פטיש|zottman|hammer\s*curl/i],

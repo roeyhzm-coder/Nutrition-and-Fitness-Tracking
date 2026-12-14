@@ -1065,13 +1065,24 @@ export type BranchEvaluation = {
   complete: boolean
 }
 
+/**
+ * Display names that are the same exercise as a canonical tracked name, so
+ * skill measures, benchmarks and slot matching read one unified history.
+ */
+const CANONICAL_SYNONYMS: readonly [RegExp, string][] = [
+  // Weighted chin-ups (Pull 3 default since rx rev 6) = OAC weighted supinated pull-up.
+  [/מתח בנות עם משקל/g, 'מתח בסופינציה עם משקל'],
+]
+
 function normalizeName(name: string): string {
-  return name
+  let text = name
     .normalize('NFKC')
     .toLocaleLowerCase('he')
     .replace(/["'״׳()\-–]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
+  for (const [re, canonical] of CANONICAL_SYNONYMS) text = text.replace(re, canonical)
+  return text
 }
 
 export function linkAliases(link: string): string[] {

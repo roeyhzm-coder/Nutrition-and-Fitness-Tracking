@@ -24,6 +24,8 @@ import {
   ExerciseMedia,
 } from './ExerciseFields'
 import { AntagonistStrip, AntagonistToggle } from './AntagonistPosing'
+import { ExerciseSwapSheet, SwapButton, useFlashToast } from './ExerciseLibrarySheets'
+import { libraryToExercise, type LibraryExercise } from '../../data/exerciseLibrary'
 
 type TemplateEditorProps = {
   open: boolean
@@ -51,6 +53,7 @@ type TemplateExerciseRowProps = {
   exercise: Exercise
   onEdit: () => void
   onDelete: () => void
+  onSwap: () => void
   onNoteSaved: (notes: string) => void
 }
 
@@ -59,6 +62,7 @@ function TemplateExerciseRow({
   exercise: ex,
   onEdit,
   onDelete,
+  onSwap,
   onNoteSaved,
 }: TemplateExerciseRowProps) {
   const { rowProps, handleProps, isDragging } = useSortableRow(sortableId)
@@ -83,6 +87,7 @@ function TemplateExerciseRow({
           <AntagonistToggle name={ex.name} className="-me-1" />
         </div>
         <AntagonistStrip name={ex.name} className="mt-1.5" />
+        {ex.name.trim() && !ex.skillStageId ? <SwapButton className="mt-2" onClick={onSwap} /> : null}
         {ex.name.trim() ? <PlanExerciseNotes exercise={ex} onSaved={onNoteSaved} /> : null}
       </div>
       <IconButton label="ערוך" tone="accent" onClick={onEdit}>
@@ -121,6 +126,18 @@ export function TemplateEditor({
   const [exForm, setExForm] = useState<ExerciseForm>(EMPTY_EXERCISE_FORM)
   const [applyOpen, setApplyOpen] = useState(false)
   const { persistExerciseNote } = useAppData()
+  const flash = useFlashToast()
+  /** Draft row whose "החלף" sheet is open (swapped in place; saved with the template). */
+  const [swapId, setSwapId] = useState<string | null>(null)
+  const swapEx = swapId ? (exercises.find((e) => e.id === swapId) ?? null) : null
+
+  function pickSwap(item: LibraryExercise) {
+    if (!swapId) return
+    const next = libraryToExercise(item)
+    setExercises((prev) => prev.map((e) => (e.id === swapId ? { ...next, id: uid() } : e)))
+    setSwapId(null)
+    flash.show(`הוחלף ל-${item.name} ✓ · שמור תבנית לקיבוע`)
+  }
 
   /** Notes are name-keyed: keep every draft copy of the exercise in step. */
   function mirrorNote(exerciseName: string, notes: string) {
@@ -242,6 +259,7 @@ export function TemplateEditor({
                     onDelete={() =>
                       setExercises((prev) => prev.filter((_, i) => i !== index))
                     }
+                    onSwap={() => setSwapId(ex.id)}
                     onNoteSaved={(notes) => mirrorNote(ex.name, notes)}
                   />
                 ))}
@@ -350,6 +368,14 @@ export function TemplateEditor({
           ))}
         </ul>
       </Modal>
+      <ExerciseSwapSheet
+        open={swapEx != null}
+        onClose={() => setSwapId(null)}
+        oldName={swapEx?.name ?? ''}
+        existingNames={exercises.map((e) => e.name)}
+        onPick={pickSwap}
+      />
+      {flash.node}
     </>
   )
 }

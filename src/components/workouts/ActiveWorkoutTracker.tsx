@@ -1,6 +1,7 @@
 import { ExerciseStickmanSvg } from '../ExerciseStickmanSvg'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  ArrowLeftRight,
   Check,
   ChevronDown,
   Dumbbell,
@@ -52,6 +53,9 @@ import { DragGripHandle } from './DragGripHandle'
 import { ExerciseNotesAccordion } from './ExerciseNotesAccordion'
 import { MetricToggle } from './MetricToggle'
 import { AntagonistStrip, AntagonistToggle } from './AntagonistPosing'
+import { ExerciseSwapSheet, useFlashToast, type SwapScope } from './ExerciseLibrarySheets'
+import { libraryToExercise, type LibraryExercise } from '../../data/exerciseLibrary'
+import { useLocalStorage } from '../../hooks/useLocalStorage'
 
 const ORDER_TOAST_MS = 5000
 const ORDER_SAVED_MS = 1500
@@ -158,6 +162,8 @@ type ExerciseBlockProps = {
   onAdvanceSkill: (item: SkillFocusItem) => void
   sessionIntensity: 'heavy' | 'controlled' | null
   sortableId: string
+  /** Opens the Exercise Library swap sheet (absent on skill-stage cards). */
+  onSwap?: () => void
 }
 
 /** "🎯 מיקוד עץ מיומנויות" header: stage, pass criterion and instant promotion. */
@@ -224,6 +230,7 @@ function ExerciseBlock({
   onAdvanceSkill,
   sessionIntensity,
   sortableId,
+  onSwap,
 }: ExerciseBlockProps) {
   const { rowProps, handleProps, isDragging: dragging } = useSortableRow(sortableId)
   const {
@@ -350,6 +357,17 @@ function ExerciseBlock({
         <div className="min-w-0 flex-1">
           <div className="flex items-start gap-1">
             <p className="min-w-0 flex-1 pt-1 font-semibold text-text">{exercise.name}</p>
+            {onSwap ? (
+              <button
+                type="button"
+                onClick={onSwap}
+                aria-label="החלף תרגיל מהמאגר"
+                title="החלף"
+                className="flex size-9 shrink-0 items-center justify-center rounded-xl text-indigo-600 transition hover:bg-indigo-50 active:scale-95"
+              >
+                <ArrowLeftRight className="size-4" strokeWidth={2.2} />
+              </button>
+            ) : null}
             <AntagonistToggle name={exercise.name} className="-me-1" />
           </div>
           <div className="mt-1 flex flex-wrap gap-1.5 text-xs">
@@ -587,8 +605,11 @@ type TrackerPanelProps = {
 }
 
 function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
-  const { activeWorkout, moveActiveExercise } = useWorkoutSession()
-  const { skillTree, saveWorkoutExerciseOrder, activeProgram } = useAppData()
+  const { activeWorkout, moveActiveExercise, replaceActiveExercise } = useWorkoutSession()
+  const { skillTree, saveWorkoutExerciseOrder, activeProgram, swapPlanExercise } = useAppData()
+  const flash = useFlashToast()
+  const [swapIndex, setSwapIndex] = useState<number | null>(null)
+  const [swapScope, setSwapScope] = useLocalStorage<SwapScope>('tn.swapScope.v1', 'workout')
   const { advanceStage } = useSkillStageActions()
   const workout = activeWorkout!
   const elapsed = useElapsed(workout.startedAt)
@@ -657,6 +678,50 @@ function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
     if (!exerciseId.startsWith(SKILL_EXERCISE_PREFIX)) return null
     const node = skillTree.nodes[exerciseId.slice(SKILL_EXERCISE_PREFIX.length)]
     return node?.tierStatus === 'mastered' ? node.order : null
+  }
+
+  const swapEx = swapIndex != null ? (workout.exercises[swapIndex] ?? null) : null
+
+  function openSwap(index: number) {
+    const ex = workout.exercises[index]
+    if (!ex) return
+    if (
+      ex.sets.some((s) => s.done) &&
+      !window.confirm('בתרגיל הזה כבר סומנו סטים. להחליף בכל זאת? הסטים שלו לא יישמרו.')
+    ) {
+      return
+    }
+    setSwapIndex(index)
+  }
+
+  /** In place, same position: always in this workout; with "שמור בתוכנית" also in the plan. */
+  function pickSwap(item: LibraryExercise) {
+    if (swapIndex == null || !swapEx) return
+    const next = libraryToExercise(item)
+    const oldName = swapEx.name
+    replaceActiveExercise(swapIndex, next)
+    setSwapIndex(null)
+    if (swapScope === 'workout') {
+      flash.show(`הוחלף ל-${item.name} ✓ · לאימון זה בלבד`)
+      return
+    }
+    const linkedDay = workout.linkedDayId
+      ? activeProgram?.days.find((d) => d.id === workout.linkedDayId)
+      : null
+    const session =
+      linkedDay?.sessions.find((s) => s.exercises.some((e) => e.id === swapEx.exerciseId)) ??
+      linkedDay?.sessions.find((s) => s.name === workout.workoutName)
+    const res = swapPlanExercise({
+      workoutName: session?.name ?? workout.workoutName,
+      sourceTemplateId: session?.sourceTemplateId,
+      oldName,
+      next,
+    })
+    flash.show(
+      res.replaced
+        ? `הוחלף ל-${item.name} ✓ · נשמר בתוכנית`
+        : `הוחלף ל-${item.name} ✓ · לאימון זה (לא נמצא בתוכנית)`,
+    )
   }
 
   function saveOrderAsDefault() {
@@ -742,6 +807,11 @@ function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
                 onAdvanceSkill={advanceSkill}
                 sessionIntensity={sessionIntensity}
                 sortableId={sortableIds[i]!}
+                onSwap={
+                  ex.exerciseId.startsWith(SKILL_EXERCISE_PREFIX) || skillItemForExercise(ex, skillItems)
+                    ? undefined
+                    : () => openSwap(i)
+                }
               />
             ))}
           </ul>
@@ -802,6 +872,16 @@ function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
           {skillToast}
         </p>
       ) : null}
+
+      <ExerciseSwapSheet
+        open={swapEx != null}
+        onClose={() => setSwapIndex(null)}
+        oldName={swapEx?.name ?? ''}
+        existingNames={workout.exercises.map((e) => e.name)}
+        onPick={pickSwap}
+        scope={{ value: swapScope, onChange: setSwapScope }}
+      />
+      {flash.node}
 
       {/* In-flow footer (not fixed): always fully above the screen edge and
           the Android navigation bar, which edge-to-edge PWAs draw over. */}

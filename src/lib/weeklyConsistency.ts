@@ -71,6 +71,8 @@ export const SKILL_TREE_PAYLOAD_KEY = '__skillTree'
 export const BODY_LOG_PAYLOAD_KEY = '__bodyLog'
 /** Reserved key for per-exercise antagonist posing prefs (see lib/antagonistPosing). */
 export const ANTAGONIST_PAYLOAD_KEY = '__antagonistPosing'
+/** Reserved key for the user's custom Exercise Library entries (see lib/exerciseLibraryStore). */
+export const EXERCISE_LIBRARY_PAYLOAD_KEY = '__exerciseLibrary'
 
 /**
  * Split a raw `consistency_day_marks` payload into day marks, week notes and the
@@ -83,9 +85,18 @@ export function splitConsistencyPayload(raw: unknown): {
   skillTree: unknown
   bodyLog: unknown
   antagonist: unknown
+  exerciseLibrary: unknown
 } {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    return { marks: {}, notes: undefined, morning: undefined, skillTree: undefined, bodyLog: undefined, antagonist: undefined }
+    return {
+      marks: {},
+      notes: undefined,
+      morning: undefined,
+      skillTree: undefined,
+      bodyLog: undefined,
+      antagonist: undefined,
+      exerciseLibrary: undefined,
+    }
   }
   const {
     [WEEK_NOTES_MARKS_KEY]: rawNotes,
@@ -93,6 +104,7 @@ export function splitConsistencyPayload(raw: unknown): {
     [SKILL_TREE_PAYLOAD_KEY]: skillTree,
     [BODY_LOG_PAYLOAD_KEY]: bodyLog,
     [ANTAGONIST_PAYLOAD_KEY]: antagonist,
+    [EXERCISE_LIBRARY_PAYLOAD_KEY]: exerciseLibrary,
     ...marks
   } = raw as Record<string, unknown>
   return {
@@ -102,6 +114,7 @@ export function splitConsistencyPayload(raw: unknown): {
     skillTree,
     bodyLog,
     antagonist,
+    exerciseLibrary,
   }
 }
 

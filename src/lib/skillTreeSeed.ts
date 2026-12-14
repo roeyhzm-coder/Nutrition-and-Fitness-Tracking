@@ -35,7 +35,7 @@ export const SKILL_SEED_V2_AT = '2026-11-17T10:30:00.000Z'
  * reset to the seed on load — independent of its timestamp, so a stale client
  * can never resurrect an old tier state again. Bump when the seed changes.
  */
-export const SKILL_SEED_REV = 8
+export const SKILL_SEED_REV = 9
 /**
  * Floor timestamp for the current seed revision's migration.
  * Rev 6: the pull/dip station can't fit Front Lever rows → Front Lever queued
@@ -46,8 +46,12 @@ export const SKILL_SEED_REV = 8
  * designated workout slot (lib/skillSlots) with an exact per-set target;
  * One-Arm Chin-Up and Handstand progressions rebuilt. Content refresh: every
  * track keeps its focus and every tier its status.
+ * Rev 9: Muscle-Up owns the Pull Skill Slot of משיכה 3 (High Pull-ups →
+ * Negative / Jumping / Strict Muscle-Up) and swaps Friday's High Pull-ups for
+ * straight-bar dips; Splits stage 1 gets its Push 3 finisher; weighted chin-up
+ * alias. Content refresh (status kept).
  */
-export const SKILL_SEED_REV_AT = '2026-11-28T08:00:00.000Z'
+export const SKILL_SEED_REV_AT = '2026-12-13T08:00:00.000Z'
 /** Seed entities older than this revision are fully reset (rev 4: clean Stage 1 baseline). */
 export const SKILL_FULL_RESET_BELOW = 4
 /**
@@ -85,7 +89,7 @@ export type SkillTrackCategory = 'pull' | 'push'
 export const SKILL_TRACK_CATEGORY: Readonly<Record<string, { kind: SkillTrackCategory; badge: string }>> = {
   'sk-front-lever': { kind: 'pull', badge: "משיכה (ימים א', ג')" },
   'sk-one-arm': { kind: 'pull', badge: "משיכה (ימים א', ג')" },
-  'sk-muscle-up': { kind: 'pull', badge: "משיכה מתפרצת (יום ו')" },
+  'sk-muscle-up': { kind: 'pull', badge: "משיכה מתפרצת (ימים א', ג' + ו')" },
   'sk-core-flag': { kind: 'pull', badge: "משיכה וליבה (ימים א', ג')" },
   'sk-handstand': { kind: 'push', badge: "דחיפה אנכית (ימים ב', ה' + בוקר B)" },
   'sk-planche': { kind: 'push', badge: "דחיפה אופקית (ימים ב', ה')" },
@@ -190,9 +194,17 @@ function tier(
   order: number,
   tierStatus: SkillTierStatus,
   title: string,
-  input: { prereq?: string; note?: string; measure?: SeedMeasure; slot?: SkillSlotRecipe } = {},
+  input: {
+    prereq?: string
+    note?: string
+    measure?: SeedMeasure
+    slot?: SkillSlotRecipe
+    /** Several designated slots (e.g. Pull 3 + a complementary Friday slot). */
+    slots?: SkillSlotRecipe[]
+  } = {},
 ): SkillNode {
   const id = `${branchId}-t${order}`
+  const slots = input.slots ?? (input.slot ? [input.slot] : [])
   return {
     id,
     branchId,
@@ -212,8 +224,8 @@ function tier(
       target: m.target,
       manual: null,
     })),
-    slots: input.slot ? [input.slot] : [],
-    slotsAppliedAt: tierStatus === 'active' && input.slot ? IN_BLOCK_3 : null,
+    slots,
+    slotsAppliedAt: tierStatus === 'active' && slots.length ? IN_BLOCK_3 : null,
     progressions: [],
     updatedAt: EPOCH,
     seedRev: SKILL_SEED_REV,
@@ -251,7 +263,10 @@ function track(
 // slot's Block 3 default when the track leaves focus.
 const HIGH_PULL = 'מתח מתפרץ גבוה|High Pull'
 const TUCK_ROWS = 'Tuck Front Lever Rows|חתירת פרונט לבר מקופל|Tuck FL Rows'
-const HEAVY_CHIN = 'מתח בסופינציה עם משקל'
+/** Weighted chin-ups; "מתח בנות עם משקל" (Pull 3 slot default) is the same exercise. */
+const HEAVY_CHIN = 'מתח בסופינציה עם משקל|מתח בנות עם משקל'
+/** Exercise name written into the plan for OAC weighted-chin stages (never the alias chain). */
+const HEAVY_CHIN_NAME = 'מתח בסופינציה עם משקל'
 const PSEUDO = 'Pseudo Planche|פסאודו'
 const BULGARIAN = 'סקוואט בולגרי|Bulgarian'
 const WIPERS = 'Windshield Wipers|וישרים'
@@ -264,6 +279,7 @@ const PSEUDO_NAME = 'שכיבות סמיכה פסאודו-פלאנש (Pseudo Pla
 const BULGARIAN_NAME = 'סקוואט בולגרי עם משקולות יד'
 const WIPERS_NAME = 'וישרים על המוט (Hanging Windshield Wipers)'
 const HIGH_PULL_NAME = 'מתח מתפרץ גבוה (High Pull-ups)'
+const STRAIGHT_BAR_DIPS_NAME = 'מקבילים על מוט ישר (Straight Bar Dips)'
 
 const chain = (...aliases: string[]) => aliases.join('|')
 
@@ -293,6 +309,13 @@ const pullSlot = (e: SkillSlotExercise) =>
   slot('pull', 'primary_strength_slot', chain(HEAVY_CHIN, 'Archer', TUCK_ROWS), [e])
 const pullCoreSlot = (e: SkillSlotExercise) => slot('pull', 'accessory_core_slot', WIPERS, [e])
 const comboSlot = (e: SkillSlotExercise) => slot('combo', 'explosive_skill_slot', HIGH_PULL, [e])
+/** Muscle-Up focus: Friday's explosive slot trains the transition instead of a 3rd High Pull day. */
+const muComboSlot = () =>
+  comboSlot(
+    ex(STRAIGHT_BAR_DIPS_NAME, 3, '6-8', '2 דקות', 'מעבר עליית הכוח: כתפיים מעל המוט, ירידה עד שהמוט בבטן העליונה.', {
+      perSet: same(3, null, 6),
+    }),
+  )
 /** All Handstand-track names so swap previews show the live occupant (e.g. Wall HSPU), not a hardcoded Pike. */
 const PUSH_PRIMARY_CHAIN = chain(
   ELEVATED_PIKE,
@@ -321,10 +344,10 @@ export function seedSkillNodes(): SkillNode[] {
   const cf = 'sk-core-flag'
   const ps = 'sk-pistol'
   const sp = 'sk-splits'
-  const MU2 = 'Strict Bar Muscle-Up נקי (ללא קיפ)'
-  const MU3 = 'Muscle-Up Sets (סטים של 5 נקיים)'
-  const MU4 = 'Weighted Muscle-Up (+5 ק"ג)'
-  const MU5 = 'Weighted Muscle-Up (+10 ק"ג)'
+  const MU2 = 'High Pull-ups לחזה / בטן עליונה'
+  const MU3 = 'ירידות איטיות מעליית כוח (Negative Muscle-Up)'
+  const MU4 = 'עליית כוח קופצת / גומייה (Jumping / Band Muscle-Up)'
+  const MU5 = 'עליית כוח נקייה (Strict Muscle-Up)'
   const FL1 = 'Tuck Front Lever Hold'
   const FL2 = 'חתירת פרונט לבר מקופל (Tuck Front Lever Rows)'
   const FL3 = 'Advanced Tuck Front Lever Rows'
@@ -350,30 +373,48 @@ export function seedSkillNodes(): SkillNode[] {
   const PS4 = 'Weighted Pistol Squat (+10 ק"ג)'
   const PS5 = 'Advanced Shrimp Squat'
   return [
-    // 1. Muscle-Up — Combined 3 explosive slot (default: High Pull-ups).
-    tier(mu, 1, 'queued', 'High Pull-ups לבטן עליונה (3×4)', {
-      measure: setsReps('High Pull-ups לגובה בטן עליונה', HIGH_PULL, 3, 2, 4),
-      slot: comboSlot(ex(HIGH_PULL_NAME, 3, '4', '2-3 דקות', 'משיכה מתפרצת לגובה בטן עליונה.', { perSet: same(3, null, 4) })),
+    // 1. Muscle-Up — Pull Skill Slot of משיכה 3 (Sun / Tue), 1 in / 1 out with the
+    // slot's default (weighted chin-ups). Friday's explosive slot complements it
+    // with straight-bar dips (the muscle-up transition) instead of repeating
+    // the same High Pull-ups twice a week.
+    tier(mu, 1, 'queued', 'מתח מתפרץ גבוה (High Pull-ups) — 3×4', {
+      measure: setsReps('High Pull-ups — חזרות מתפרצות', HIGH_PULL, 3, 2, 4),
+      slots: [
+        pullSlot(ex(HIGH_PULL_NAME, 3, '4', '2-3 דקות', 'משיכה מתפרצת לגובה בטן עליונה, ירידה בשליטה.', { perSet: same(3, null, 4) })),
+        muComboSlot(),
+      ],
     }),
-    tier(mu, 2, 'locked', 'Strict Bar Muscle-Up נקי ללא קיפ (3×3)', {
-      prereq: 'High Pull-ups 3×4 לבטן עליונה',
-      measure: setsReps('Strict Muscle-Up — חזרות נקיות לסט', 'Strict Bar Muscle-Up', 3, 0, 3),
-      slot: comboSlot(ex(MU2, 3, '3', '3 דקות', 'משיכה מתפרצת לבטן תחתונה, מעבר מהיר של פרקי הידיים, בלי קיפ.', { perSet: same(3, null, 3) })),
+    tier(mu, 2, 'locked', 'High Pull-ups לחזה / בטן עליונה — 3×5', {
+      prereq: 'High Pull-ups 3×4',
+      measure: setsReps('High Pull-ups לחזה — חזרות', MU2, 3, 2, 5),
+      slots: [
+        pullSlot(ex(MU2, 3, '5', '2-3 דקות', 'המוט מגיע לבטן העליונה, מרפקים נמשכים לאחור.', { perSet: same(3, null, 5) })),
+        muComboSlot(),
+      ],
     }),
-    tier(mu, 3, 'locked', 'Muscle-Up Sets (3×5 נקיים)', {
-      prereq: 'Strict Muscle-Up 3×3',
-      measure: setsReps('Muscle-Up — 3 סטים', 'Muscle-Up Sets', 3, 3, 5),
-      slot: comboSlot(ex(MU3, 3, '5', '3 דקות', '', { perSet: same(3, null, 5) })),
+    tier(mu, 3, 'locked', 'ירידות איטיות מעליית כוח (Negative Muscle-Up) — 3×3', {
+      prereq: 'High Pull-ups לחזה 3×5',
+      measure: setsReps('Negative Muscle-Up — חזרות', 'Negative Muscle-Up|ירידות איטיות מעליית כוח', 3, 1, 3),
+      slots: [
+        pullSlot(ex(MU3, 3, "3 (5 שנ' ירידה)", '3 דקות', 'קפיצה לתמיכה מעל המוט, ירידה איטית דרך המעבר עד תלייה.', { perSet: same(3, null, 3) })),
+        muComboSlot(),
+      ],
     }),
-    tier(mu, 4, 'locked', 'Weighted Muscle-Up (+5 ק"ג × 3)', {
-      prereq: '3×5 Muscle-Up נקיים',
-      measure: weighted('Weighted Muscle-Up +5', 'Weighted Muscle-Up (+5', [0, 3], [5, 3]),
-      slot: comboSlot(ex(MU4, 3, '3', '3-4 דקות', '', { weight: '5 ק"ג', perSet: same(3, 5, 3) })),
+    tier(mu, 4, 'locked', 'עליית כוח קופצת / גומייה — 3×3', {
+      prereq: 'Negative Muscle-Up 3×3',
+      measure: setsReps('Jumping / Band Muscle-Up — חזרות', 'Jumping / Band Muscle-Up|עליית כוח קופצת', 3, 1, 3),
+      slots: [
+        pullSlot(ex(MU4, 3, '3', '3 דקות', 'עזרה מינימלית: גומייה דקה או קפיצה קטנה, מעבר מהיר של פרקי הידיים.', { perSet: same(3, null, 3) })),
+        muComboSlot(),
+      ],
     }),
-    tier(mu, 5, 'locked', 'Weighted Muscle-Up (+10 ק"ג × 3)', {
-      prereq: 'Weighted Muscle-Up +5 ק"ג × 3',
-      measure: weighted('Weighted Muscle-Up +10', 'Weighted Muscle-Up', [5, 3], [10, 3]),
-      slot: comboSlot(ex(MU5, 3, '3', '3-4 דקות', '', { weight: '10 ק"ג', perSet: same(3, 10, 3) })),
+    tier(mu, 5, 'locked', 'עליית כוח נקייה (Strict Muscle-Up) — 3×3', {
+      prereq: 'Jumping / Band Muscle-Up 3×3',
+      measure: setsReps('Strict Muscle-Up — חזרות נקיות', 'Strict Muscle-Up|עליית כוח נקייה', 3, 0, 3),
+      slots: [
+        pullSlot(ex(MU5, 3, '3', '3-4 דקות', 'בלי קיפ: משיכה מתפרצת לבטן תחתונה ומעבר נקי.', { perSet: same(3, null, 3) })),
+        muComboSlot(),
+      ],
     }),
 
     // 2. Front Lever — Pull Skill Slot (needs a rings / low-bar setup: queued).
@@ -406,7 +447,7 @@ export function seedSkillNodes(): SkillNode[] {
     tier(oa, 1, 'active', 'מתח בסופינציה עם משקל — 32.5 ק"ג × 2', {
       measure: exact(weighted('מתח סופינציה עם משקל', HEAVY_CHIN, [15, 2], [32.5, 2])),
       slot: pullSlot(
-        ex(HEAVY_CHIN, 3, '2 / 4 / 6', '3 דקות', 'פירמידה הפוכה: 32.5×2, 27.5×4, 22.5×6. טווח מלא, סנטר מעל המוט.', {
+        ex(HEAVY_CHIN_NAME, 3, '2 / 4 / 6', '3 דקות', 'פירמידה הפוכה: 32.5×2, 27.5×4, 22.5×6. טווח מלא, סנטר מעל המוט.', {
           weight: '32.5 / 27.5 / 22.5 ק"ג',
           perSet: [
             [32.5, 2],
@@ -420,7 +461,7 @@ export function seedSkillNodes(): SkillNode[] {
       prereq: 'מתח סופינציה +32.5 ק"ג × 2',
       measure: exact(weighted('מתח סופינציה עם משקל — 35 ק"ג', HEAVY_CHIN, [32.5, 2], [35, 2])),
       slot: pullSlot(
-        ex(HEAVY_CHIN, 3, '2 / 4 / 6', '3 דקות', 'פירמידה הפוכה: 35×2, 30×4, 25×6.', {
+        ex(HEAVY_CHIN_NAME, 3, '2 / 4 / 6', '3 דקות', 'פירמידה הפוכה: 35×2, 30×4, 25×6.', {
           weight: '35 / 30 / 25 ק"ג',
           perSet: [
             [35, 2],
@@ -553,8 +594,9 @@ export function seedSkillNodes(): SkillNode[] {
     }),
 
     // 8. Splits & Mobility — one 6-minute finisher appended to Push 3, swapped per tier.
-    tier(sp, 1, 'queued', "ישיבת סקוואט עמוקה (90 שנ' — שגרת בוקר)", {
+    tier(sp, 1, 'queued', "ישיבת סקוואט עמוקה (90 שנ')", {
       measure: hold('ישיבת סקוואט עמוקה', 'ישיבת סקוואט עמוקה|Deep Squat Hold', 45, 90, { source: 'morning_routine' }),
+      slot: finisher('Deep Squat + Couch', 'ישיבת סקוואט עמוקה 90 שנ׳ · Couch Stretch 60 שנ׳ לכל רגל · Frog Stretch 60 שנ׳.'),
     }),
     tier(sp, 2, 'locked', 'בסיס לשפגאט: Frog Stretch (ירידה ל-15 ס"מ מהרצפה)', {
       prereq: "ישיבת סקוואט עמוקה 90 שנ'",

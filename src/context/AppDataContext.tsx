@@ -193,6 +193,15 @@ import {
 } from '../lib/skillTree'
 import { reconcileSlotTemplates, stableSlotDays } from '../lib/skillSlots'
 import {
+  EXERCISE_LIBRARY_STORAGE_KEY,
+  mergeCustomExercises,
+  normalizeCustomExercises,
+  withCustomExercise,
+  withoutCustomExercise,
+  type CustomExerciseInput,
+  type CustomExerciseState,
+} from '../lib/exerciseLibraryStore'
+import {
   BODY_LOG_STORAGE_KEY,
   bodyLogHistory as deriveBodyLogHistory,
   foldBodyMeasurements,
@@ -370,6 +379,23 @@ type AppDataContextValue = {
     sourceTemplateId?: string | null
     orderedNames: string[]
   }) => void
+  /**
+   * 1-tap Exercise Library swap: replace `oldName` IN PLACE (same index) in
+   * every session of this workout (all weekdays of the active program) and
+   * its library template. Returns how many lists changed; 0 = nothing
+   * matched or the new exercise is already in the workout.
+   */
+  swapPlanExercise: (input: {
+    workoutName: string
+    sourceTemplateId?: string | null
+    oldName: string
+    next: Omit<Exercise, 'id'>
+  }) => { replaced: number; duplicate: boolean }
+  /** The user's own Exercise Library entries (synced with the app state). */
+  customExercises: CustomExerciseState
+  /** Add (no id) or edit a custom library exercise; returns its id. */
+  saveCustomExercise: (input: CustomExerciseInput, id?: string) => string
+  deleteCustomExercise: (id: string) => void
   deleteWorkoutTemplate: (id: string) => void
   /** Replace the day's workout with a library template. */
   assignTemplateToDay: (
@@ -752,6 +778,32 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       )
     },
     [setAntagonistRaw],
+  )
+  const [customExercisesRaw, setCustomExercisesRaw] = useLocalStorage<CustomExerciseState>(
+    EXERCISE_LIBRARY_STORAGE_KEY,
+    {},
+  )
+  const customExercises = useMemo(
+    () => normalizeCustomExercises(customExercisesRaw),
+    [customExercisesRaw],
+  )
+  const saveCustomExercise = useCallback(
+    (input: CustomExerciseInput, id?: string) => {
+      let savedId = id ?? ''
+      setCustomExercisesRaw((raw) => {
+        const res = withCustomExercise(normalizeCustomExercises(raw), input, id)
+        savedId = res.id
+        return res.state
+      })
+      return savedId
+    },
+    [setCustomExercisesRaw],
+  )
+  const deleteCustomExercise = useCallback(
+    (id: string) => {
+      setCustomExercisesRaw((raw) => withoutCustomExercise(normalizeCustomExercises(raw), id))
+    },
+    [setCustomExercisesRaw],
   )
   const [foodLogs, setFoodLogs] = useLocalStorage<FoodLogEntry[]>(
     'tn.foodLogs',
@@ -1237,6 +1289,72 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     [markDirty, setWorkoutPrograms, setWorkoutTemplates],
   )
 
+  const swapPlanExercise = useCallback(
+    (input: {
+      workoutName: string
+      sourceTemplateId?: string | null
+      oldName: string
+      next: Omit<Exercise, 'id'>
+    }): { replaced: number; duplicate: boolean } => {
+      const oldKey = canonicalExerciseKey(input.oldName)
+      const nextKey = canonicalExerciseKey(input.next.name)
+      if (!oldKey || !nextKey || oldKey === nextKey) return { replaced: 0, duplicate: false }
+      const sameWorkout = (name: string, sourceTemplateId?: string | null) => {
+        if (input.sourceTemplateId && sourceTemplateId === input.sourceTemplateId) return true
+        return name.trim() === input.workoutName.trim()
+      }
+      let replaced = 0
+      let duplicate = false
+      /** Same index, fresh id; skill-stage rows (owned by the Skill Tree) are never touched. */
+      const swapList = (list: Exercise[]): Exercise[] => {
+        const index = list.findIndex((ex) => !ex.skillStageId && canonicalExerciseKey(ex.name) === oldKey)
+        if (index < 0) return list
+        if (list.some((ex) => canonicalExerciseKey(ex.name) === nextKey)) {
+          duplicate = true
+          return list
+        }
+        replaced += 1
+        return list.map((ex, i) => (i === index ? { ...structuredClone(input.next), id: uid() } : ex))
+      }
+      // Computed synchronously from the current state so the caller gets the result.
+      const now = new Date().toISOString()
+      const nextTemplates = workoutTemplates.map((t) => {
+        if (!sameWorkout(t.name, t.id)) return t
+        const exercises = swapList(t.exercises)
+        return exercises === t.exercises ? t : { ...t, exercises, updatedAt: now }
+      })
+      const programId = activeProgram?.id
+      const nextPrograms = workoutPrograms.map((program) => {
+        if (program.id !== programId) return program
+        let touched = false
+        const days = program.days.map((day) => {
+          let dayTouched = false
+          const sessions = (day.sessions ?? []).map((session) => {
+            if (!sameWorkout(session.name, session.sourceTemplateId)) return session
+            const exercises = swapList(session.exercises)
+            if (exercises === session.exercises) return session
+            dayTouched = true
+            return { ...session, exercises }
+          })
+          const standalone =
+            day.exercises?.length && sameWorkout(day.focus || day.title) ? swapList(day.exercises) : day.exercises
+          if (standalone !== day.exercises) dayTouched = true
+          if (!dayTouched) return day
+          touched = true
+          return { ...day, sessions, exercises: standalone ?? day.exercises }
+        })
+        return touched ? { ...program, days, updatedAt: now } : program
+      })
+      if (!replaced) return { replaced: 0, duplicate }
+      // Never let a pull land between this edit and its cloud flush.
+      markDirty()
+      setWorkoutTemplates(nextTemplates)
+      setWorkoutPrograms(nextPrograms)
+      return { replaced, duplicate }
+    },
+    [activeProgram?.id, markDirty, setWorkoutPrograms, setWorkoutTemplates, workoutPrograms, workoutTemplates],
+  )
+
   const deleteWorkoutTemplate = useCallback(
     (id: string) => {
       setWorkoutTemplates((prev) => prev.filter((t) => t.id !== id))
@@ -1679,6 +1797,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     skillTree,
     bodyLog,
     antagonistPosing,
+    customExercises,
     foodCategories,
     savedMeals,
     recipes,
@@ -1974,6 +2093,12 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
           mergeAntagonistState(normalizeAntagonistState(local), remotePrefs),
         )
       }
+      if (remote.customExercises) {
+        const remoteLibrary = remote.customExercises
+        setCustomExercisesRaw((local) =>
+          mergeCustomExercises(normalizeCustomExercises(local), remoteLibrary),
+        )
+      }
       if (remote.foodCategories !== undefined && remote.foodCategories.length && !keepLocal) {
         setFoodCategories(remote.foodCategories)
       }
@@ -2095,6 +2220,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       setSkillTreeRaw,
       setBodyLogRaw,
       setAntagonistRaw,
+      setCustomExercisesRaw,
       setFoodCategories,
       setSavedMeals,
       setRecipes,
@@ -2281,6 +2407,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     skillTree,
     bodyLog,
     antagonistPosing,
+    customExercises,
     foodCategories,
     savedMeals,
     recipes,
@@ -2977,6 +3104,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       addWorkoutTemplate,
       updateWorkoutTemplate,
       saveWorkoutExerciseOrder,
+      swapPlanExercise,
+      customExercises,
+      saveCustomExercise,
+      deleteCustomExercise,
       deleteWorkoutTemplate,
       assignTemplateToDay,
       attachTemplateToDay,
@@ -3098,6 +3229,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       addWorkoutTemplate,
       updateWorkoutTemplate,
       saveWorkoutExerciseOrder,
+      swapPlanExercise,
+      customExercises,
+      saveCustomExercise,
+      deleteCustomExercise,
       deleteWorkoutTemplate,
       assignTemplateToDay,
       attachTemplateToDay,

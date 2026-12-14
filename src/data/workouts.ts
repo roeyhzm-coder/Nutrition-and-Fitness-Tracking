@@ -59,6 +59,17 @@ export const B3_REV4_AT = '2026-12-06T00:00:00.000Z'
  * Rev 5 (2026-12-10): "מתח באחיזה ניטרלית או רחבה (נפח מבוקר)" renamed to
  * "מתח בנים" in place — same id, order, sets and saved weights.
  */
+/**
+ * Rev 6 (2026-12-13): Pull Skill Slot default "מתח קשת (Archer Pull-ups)" →
+ * "מתח בנות עם משקל" (weighted chin-ups), swapped in place. No other
+ * exercise, saved weight or custom order is touched.
+ */
+export const B3_REV6_AT = '2026-12-13T00:00:00.000Z'
+export const CHINUP_WEIGHTED_NAME = 'מתח בנות עם משקל'
+const CHINUP_WEIGHTED_CUE = 'אחיזה תחתית (כפות ידיים אליך), סנטר מעל המוט בשליטה מלאה'
+/** Archer pull-ups (never the supinated archer chin-up stage). */
+const ARCHER_PULL_RE = /archer\s*pull|^מתח\s*["״]?קשת["״]?(?!\s*בסופינציה)/i
+
 const NEUTRAL_VOLUME_NAME = 'מתח בנים'
 const NEUTRAL_VOLUME_OLD_NAME = 'מתח באחיזה ניטרלית או רחבה (נפח מבוקר)'
 const DUMBBELL_ROW_NAME = 'חתירה ביד אחת עם משקולת יד (Single-Arm Dumbbell Row)'
@@ -111,19 +122,18 @@ const BLOCK_3_TEMPLATES: WorkoutTemplate[] = [
       b3(
         {
           // Pull Skill Slot #1 (1 in, 1 out): focused pull track stage lands here
-          // first so OAC weighted chins are hit completely fresh.
-          name: 'מתח קשת (Archer Pull-ups)',
+          // first so heavy chin-ups are hit completely fresh.
+          name: CHINUP_WEIGHTED_NAME,
           sets: 3,
-          reps: '4-6 לכל צד',
+          reps: '4-6',
           rest: '2-3 דקות',
-          weight: BW,
+          weight: '20 ק"ג',
           metric: 'reps',
           effortTag: 'peak_strength',
-          notes:
-            'סלוט סקיל משיכה (#1): היד העובדת מושכת, היד השנייה רק מייצבת. כשמסלול משיכה בפוקוס — השלב שלו נכנס כאן במקום.',
+          notes: CHINUP_WEIGHTED_CUE,
         },
-        repeatSet(3, null, 4),
-        B3_REV3_AT,
+        repeatSet(3, 20, 6),
+        B3_REV6_AT,
       ),
       b3(
         {
@@ -976,7 +986,7 @@ export function backfillProgramMedia(
  * (`rxRev`), so it runs once per account — the synced program carries the
  * marker to every other device. Logged workouts are never touched.
  */
-export const BLOCK3_RX_REV = 5
+export const BLOCK3_RX_REV = 6
 /**
  * Programs already on this rev only get surgical in-place patches (rev 4+),
  * so the user's saved exercise order and skill-slot occupants are kept.
@@ -1044,7 +1054,8 @@ export function applyBlock3Prescription(state: WorkoutPlanState): WorkoutPlanSta
         ? patchBlock3Rev4(state, program)
         : { ...state, changed: false }
   // Rev 5: in-place renames only (never touches values or order).
-  const renamed = renameExercisesInPlan(base)
+  // Rev 6: Archer Pull-ups → weighted chin-ups, in place (Pull sessions only).
+  const renamed = renameExercisesInPlan(rev < 6 ? patchBlock3Rev6(base, program.id) : base)
   const programs = renamed.programs.map((p) =>
     p.id === program.id && (p.rxRev ?? 0) < BLOCK3_RX_REV
       ? { ...p, rxRev: BLOCK3_RX_REV, updatedAt: new Date().toISOString() }
@@ -1141,6 +1152,60 @@ export function patchPullListRev4(list: Exercise[]): { list: Exercise[]; changed
     return [ex]
   })
   return { list: changed ? next : list, changed }
+}
+
+/**
+ * Rev 6 on a Pull list, in place: the Archer Pull-ups row becomes the weighted
+ * chin-up seed (same id, same index). Every other row — מתח בנים with its
+ * saved 25 / 20 / 15, the dumbbell row, any custom order — is returned as is.
+ * A list that already holds the chin-up just drops the Archer row.
+ */
+export function patchPullListRev6(list: Exercise[]): { list: Exercise[]; changed: boolean } {
+  if (!list.some((ex) => ARCHER_PULL_RE.test(ex.name.trim()))) return { list, changed: false }
+  const chin = pullSeedExercise(CHINUP_WEIGHTED_NAME)
+  const chinKey = canonicalName(CHINUP_WEIGHTED_NAME)
+  let placed = list.some((e) => canonicalName(e.name) === chinKey)
+  const next = list.flatMap((ex): Exercise[] => {
+    if (!ARCHER_PULL_RE.test(ex.name.trim())) return [ex]
+    if (placed) return []
+    placed = true
+    return [rev4Exercise(chin, ex, false)]
+  })
+  return { list: next, changed: true }
+}
+
+function patchBlock3Rev6<S extends WorkoutPlanState>(state: S, programId: string): S {
+  const now = new Date().toISOString()
+  let changed = false
+  const programs = state.programs.map((p) => {
+    if (p.id !== programId) return p
+    let touched = false
+    const days = p.days.map((day) => {
+      let dayTouched = false
+      const sessions = (day.sessions ?? []).map((s) => {
+        const isPull = s.sourceTemplateId === BLOCK3_SEED_IDS.pull || sessionKind(s.name) === 'pull'
+        if (!isPull) return s
+        const patched = patchPullListRev6(s.exercises)
+        if (!patched.changed) return s
+        dayTouched = true
+        return { ...s, exercises: patched.list }
+      })
+      if (!dayTouched) return day
+      touched = true
+      return { ...day, sessions }
+    })
+    if (!touched) return p
+    changed = true
+    return { ...p, days, updatedAt: now }
+  })
+  const templates = state.templates.map((t) => {
+    if (t.id !== BLOCK3_SEED_IDS.pull) return t
+    const patched = patchPullListRev6(t.exercises)
+    if (!patched.changed) return t
+    changed = true
+    return { ...t, exercises: patched.list, updatedAt: now }
+  })
+  return changed ? { ...state, programs, templates } : state
 }
 
 function patchBlock3Rev4(
