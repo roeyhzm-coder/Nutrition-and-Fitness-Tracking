@@ -192,6 +192,7 @@ import {
   stampScheduledStages,
 } from '../lib/skillTree'
 import { reconcileSlotTemplates, stableSlotDays } from '../lib/skillSlots'
+import { swapExerciseInList } from '../lib/exerciseSwap'
 import {
   EXERCISE_LIBRARY_STORAGE_KEY,
   mergeCustomExercises,
@@ -390,6 +391,14 @@ type AppDataContextValue = {
     sourceTemplateId?: string | null
     oldName: string
     next: Omit<Exercise, 'id'>
+    /**
+     * Two-way swap memory: the outgoing exercise's current values, saved as
+     * its defaults (global + this block) in the same write, so swapping back
+     * later restores them exactly.
+     */
+    snapshot?: ExerciseDefaultValues
+    /** Keep the replaced row's id (active workout: the open session stays aligned in place). */
+    keepId?: boolean
   }) => { replaced: number; duplicate: boolean }
   /** The user's own Exercise Library entries (synced with the app state). */
   customExercises: CustomExerciseState
@@ -944,34 +953,23 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   // sits in its designated Block 3 slot with its exact target; a slot without
   // a focused owner holds its Block 3 default again. Runs for any change of the
   // tree or plan (stage advance, undo, focus toggle, migration, other device);
-  // idempotent. The placed exercise's values are written as this block's saved
-  // default too, so an older saved row can never overlay the stage target.
+  // idempotent. Stored defaults are overlaid on the result (newest wins), so a
+  // restored slot default shows the user's own saved values at once.
   useEffect(() => {
     if (!activeProgram) return
     const at = new Date().toISOString()
     const days = stableSlotDays(activeProgram.days, skillTree, at)
     if (days.changes.length) {
       const programId = activeProgram.id
-      // One row per exercise (the same stage sits on Sun + Tue): a batch
-      // upsert with a repeated key is rejected by Postgres.
-      const rows = [
-        ...new Map(
-          days.placed
-            .filter((ex) => ex.defaultSets?.length)
-            .map((ex) =>
-              storedDefaultsFromValues(ex.name, { ...defaultsFromExercise(ex), metric: resolveExerciseMetric(ex) }, at, programId),
-            )
-            .map((row) => [row.exerciseKey, row] as const),
-        ).values(),
-      ]
-      if (rows.length) {
-        rememberExerciseDefaults(Object.fromEntries(rows.map((row) => [row.exerciseKey, row])))
-        void pushExerciseDefaults(rows).then((res) => {
-          if (!res.ok) console.warn('[AppData] skill slot defaults kept locally only', res.error)
-        })
-      }
+      // Placements never write saved-defaults rows: a stage target is stamped
+      // on the plan copy (newer than any older save, so it shows), and anything
+      // the user saves after that wins. Writing rows here used to overwrite the
+      // user's own saved weights on every focus toggle.
       setWorkoutPrograms((prev) =>
-        updateActiveProgramDays(prev, programId, (current) => stableSlotDays(current, skillTree, at).days),
+        applyStoredDefaultsToPrograms(
+          updateActiveProgramDays(prev, programId, (current) => stableSlotDays(current, skillTree, at).days),
+          exerciseDefaultsRef.current,
+        ).programs,
       )
     }
     if (reconcileSlotTemplates(workoutTemplates, skillTree, at).changed) {
@@ -1191,8 +1189,42 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     [activeProgram, setWorkoutPrograms],
   )
 
+  /**
+   * Defaults edited in the template editor (exercise stamped newer than its
+   * previous copy and than its saved row) become the exercise's saved defaults
+   * — global + the active block — and every plan copy shows them. Untouched,
+   * seed or swapped-in rows carry an older / equal stamp and are skipped.
+   */
+  const persistTemplateDefaults = useCallback(
+    (exercises: Exercise[], previous: Exercise[]) => {
+      const before = new Map(previous.map((e) => [e.id, e.defaultsUpdatedAt ?? '']))
+      const blockId = activeProgram?.id
+      const rows = exercises.flatMap((ex) => {
+        const at = ex.defaultsUpdatedAt
+        if (!at || !ex.name.trim() || at <= (before.get(ex.id) ?? '')) return []
+        const saved = exerciseDefaultsRef.current[exerciseDefaultsKey(ex.name)]
+        if (saved && !saved.notesOnly && saved.updatedAt >= at) return []
+        const values = { ...defaultsFromExercise(ex), metric: resolveExerciseMetric(ex) }
+        return [
+          storedDefaultsFromValues(ex.name, values, at),
+          ...(blockId ? [storedDefaultsFromValues(ex.name, values, at, blockId)] : []),
+        ]
+      })
+      if (!rows.length) return
+      const unique = [...new Map(rows.map((r) => [r.exerciseKey, r] as const)).values()]
+      markDirty()
+      rememberExerciseDefaults(Object.fromEntries(unique.map((r) => [r.exerciseKey, r])))
+      setWorkoutPrograms((prev) => applyStoredDefaultsToPrograms(prev, exerciseDefaultsRef.current).programs)
+      void pushExerciseDefaults(unique).then((res) => {
+        if (!res.ok) setLastSyncNotice({ type: 'error', message: res.error })
+      })
+    },
+    [activeProgram?.id, markDirty, rememberExerciseDefaults, setWorkoutPrograms],
+  )
+
   const addWorkoutTemplate = useCallback(
     (template: Omit<WorkoutTemplate, 'id' | 'updatedAt'>) => {
+      persistTemplateDefaults(template.exercises, [])
       const id = uid()
       setWorkoutTemplates((prev) => [
         ...prev,
@@ -1204,7 +1236,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       ])
       return id
     },
-    [setWorkoutTemplates],
+    [persistTemplateDefaults, setWorkoutTemplates],
   )
 
   const updateWorkoutTemplate = useCallback(
@@ -1212,6 +1244,12 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       id: string,
       patch: Partial<Pick<WorkoutTemplate, 'name' | 'exercises' | 'estimatedCalories'>>,
     ) => {
+      if (patch.exercises) {
+        persistTemplateDefaults(
+          patch.exercises,
+          workoutTemplates.find((t) => t.id === id)?.exercises ?? [],
+        )
+      }
       setWorkoutTemplates((prev) =>
         prev.map((t) =>
           t.id === id
@@ -1220,7 +1258,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         ),
       )
     },
-    [setWorkoutTemplates],
+    [persistTemplateDefaults, setWorkoutTemplates, workoutTemplates],
   )
 
   const saveWorkoutExerciseOrder = useCallback(
@@ -1295,6 +1333,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       sourceTemplateId?: string | null
       oldName: string
       next: Omit<Exercise, 'id'>
+      snapshot?: ExerciseDefaultValues
+      keepId?: boolean
     }): { replaced: number; duplicate: boolean } => {
       const oldKey = canonicalExerciseKey(input.oldName)
       const nextKey = canonicalExerciseKey(input.next.name)
@@ -1307,14 +1347,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       let duplicate = false
       /** Same index, fresh id; skill-stage rows (owned by the Skill Tree) are never touched. */
       const swapList = (list: Exercise[]): Exercise[] => {
-        const index = list.findIndex((ex) => !ex.skillStageId && canonicalExerciseKey(ex.name) === oldKey)
-        if (index < 0) return list
-        if (list.some((ex) => canonicalExerciseKey(ex.name) === nextKey)) {
-          duplicate = true
-          return list
-        }
-        replaced += 1
-        return list.map((ex, i) => (i === index ? { ...structuredClone(input.next), id: uid() } : ex))
+        const res = swapExerciseInList(list, input.oldName, input.next, { keepId: input.keepId })
+        if (res.status === 'duplicate') duplicate = true
+        if (res.status === 'replaced') replaced += 1
+        return res.list
       }
       // Computed synchronously from the current state so the caller gets the result.
       const now = new Date().toISOString()
@@ -1348,11 +1384,34 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       if (!replaced) return { replaced: 0, duplicate }
       // Never let a pull land between this edit and its cloud flush.
       markDirty()
-      setWorkoutTemplates(nextTemplates)
-      setWorkoutPrograms(nextPrograms)
+      let programsOut = nextPrograms
+      let templatesOut = nextTemplates
+      if (input.snapshot) {
+        const rows = [
+          storedDefaultsFromValues(input.oldName, input.snapshot, now),
+          ...(programId ? [storedDefaultsFromValues(input.oldName, input.snapshot, now, programId)] : []),
+        ]
+        rememberExerciseDefaults(Object.fromEntries(rows.map((r) => [r.exerciseKey, r])))
+        // Other copies of the outgoing exercise (other workouts) show it too.
+        programsOut = applyStoredDefaultsToPrograms(nextPrograms, exerciseDefaultsRef.current).programs
+        templatesOut = applyStoredDefaultsToTemplates(nextTemplates, exerciseDefaultsRef.current).templates
+        void pushExerciseDefaults(rows).then((res) => {
+          if (!res.ok) console.warn('[AppData] swap snapshot kept locally only', res.error)
+        })
+      }
+      setWorkoutTemplates(templatesOut)
+      setWorkoutPrograms(programsOut)
       return { replaced, duplicate }
     },
-    [activeProgram?.id, markDirty, setWorkoutPrograms, setWorkoutTemplates, workoutPrograms, workoutTemplates],
+    [
+      activeProgram?.id,
+      markDirty,
+      rememberExerciseDefaults,
+      setWorkoutPrograms,
+      setWorkoutTemplates,
+      workoutPrograms,
+      workoutTemplates,
+    ],
   )
 
   const deleteWorkoutTemplate = useCallback(

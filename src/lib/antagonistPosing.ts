@@ -33,19 +33,19 @@ export const ANTAGONIST_CUES: Readonly<Record<AntagonistPattern, string>> = {
  * a handstand hold never reads as pull / push.
  */
 const NOT_APPLICABLE =
-  /סקוואט|בולגרי|squat|rdl|דדליפט|רומני|deadlift|פיסטול|pistol|shrimp|וול[-\s]*סיט|wall\s*sit|ג'?אמפ|jump|לאנג|lunge|מכרע|nordic|נורדי|leg\s*curl|כפיפת\s*ברכיים|hamstring|המסטרינג|toes?\s*to\s*bar|\bttb\b|הרמת\s*(רגליים|ברכיים)|הרמות|וישרים|windshield|hollow|הולו|בטן|פלאנק|plank|dragon\s*flag|human\s*flag|דגל|תלי[יה]|\bhang|dead\s*hang|הרחקות|lateral\s*raise|side\s*raise|סיומת|stretch|split|שפגאט/i
+  /סקוואט|בולגרי|squat|rdl|דדליפט|רומני|deadlift|פיסטול|pistol|shrimp|וול[-\s]*סיט|wall\s*sit|ג'?אמפ|jump|לאנג|lunge|מכרע|nordic|נורדי|leg\s*curl|כפיפת\s*ברכיים|hamstring|המסטרינג|toes?\s*to\s*bar|\bttb\b|הרמת\s*(רגליים|ברכיים)|הרמות|וישרים|windshield|hollow|הולו|בטן|פלאנק|plank|dragon\s*flag|human\s*flag|דגל|תלי[יה]|\bhang|dead\s*hang|הרחקות(?!\s*כתף\s*אחורית)|lateral\s*raise|side\s*raise|חתירה\s*זקופה|upright\s*rows?|l-?sit|פלאנש\s*מקופל|tuck\s*planche|(?<!ב)עמידת\s*(ידיים|עורב)|handstand(?![\s-]*push)|\bcrow\b|טוויסט|twist|גשר\s*ישבן|glute\s*bridge|farmer|החזקת\s*משקולות|קפיצות|סיומת|stretch|split|שפגאט/i
 
 const RULES: readonly { pattern: AntagonistPattern; re: RegExp }[] = [
-  { pattern: 'triceps', re: /skull|פשיטת\s*מרפקים|טרייספס|טריצפס|tricep|french\s*press|pushdown/i },
+  { pattern: 'triceps', re: /skull|פשיטו?ת\s*מרפקים|kick\s*-?backs?|טרייספס|טריצפס|tricep|french\s*press|pushdown/i },
   { pattern: 'biceps', re: /כפיפ(ת|ות)\s*מרפקים|פטיש|hammer|zottman|זוטמן|ביספס|בייספס|biceps?|\bcurls?\b/i },
   {
     pattern: 'pull',
     // Weighted chin-ups ("מתח בנות עם משקל") are a pull: palms-together squeeze.
-    re: /מתח בנות|מתח|סופינציה|פרונציה|חתיר|\brows?\b|pull[-\s]*ups?|chin[-\s]*ups?|chest\s*to\s*bar|high\s*pull|muscle[-\s]*ups?|archer|\boac\b|one[-\s]*arm\s*chin/i,
+    re: /מתח בנות|מתח|כתף\s*אחורית|rear\s*delt|סופינציה|פרונציה|חתיר|\brows?\b|pull[-\s]*ups?|chin[-\s]*ups?|chest\s*to\s*bar|high\s*pull|muscle[-\s]*ups?|archer(?![\s-]*push)|\boac\b|one[-\s]*arm\s*chin/i,
   },
   {
     pattern: 'push',
-    re: /מקבילים|\bdips?\b|שכיבות\s*(סמיכה|שמיכה)|push[-\s]*ups?|פלאנש|planche|pike|פייק|hspu|לחיצת\s*כתפיים|shoulder\s*press|לחיצת\s*חזה|bench\s*press/i,
+    re: /מקבילים|\bdips?\b|שכיבות\s*(סמיכה|שמיכה)|push[-\s]*ups?|פלאנש|planche|pike|פייק|hspu|לחיצת\s*(כתפיים|ארנולד)|arnold|shoulder\s*press|לחיצת\s*חזה|bench\s*press/i,
   },
 ]
 

@@ -4,20 +4,20 @@ import { ArrowLeftRight, Check, Library, Plus, Search, Sparkles, Trash2, X, Zap 
 import { useAppData } from '../../context/AppDataContext'
 import { ExerciseStickmanSvg } from '../ExerciseStickmanSvg'
 import {
-  CATEGORY_GROUP,
-  CATEGORY_LABELS,
-  CATEGORY_MUSCLE,
   EXERCISE_LIBRARY,
-  LIBRARY_CATEGORIES,
   LIBRARY_EQUIPMENT,
-  findLibraryMatch,
-  inferCategory,
+  MUSCLE_GROUPS,
+  MUSCLE_GROUP_DEFAULT_LABEL,
+  MUSCLE_GROUP_META,
+  WORKOUT_TYPES,
+  WORKOUT_TYPE_LABEL,
   matchesLibrarySearch,
+  swapTiers,
   toLibraryExercise,
-  type LibraryCategory,
   type LibraryEquipment,
   type LibraryExercise,
-  type LibraryGroup,
+  type MuscleGroup,
+  type WorkoutType,
 } from '../../data/exerciseLibrary'
 import { customLibraryExercises, type CustomExerciseInput } from '../../lib/exerciseLibraryStore'
 import { canonicalExerciseKey } from '../../lib/exerciseDefaults'
@@ -33,18 +33,14 @@ export function useExerciseLibrary(): LibraryExercise[] {
   return useMemo(() => [...customLibraryExercises(customExercises), ...EXERCISE_LIBRARY], [customExercises])
 }
 
-type GroupFilter = 'all' | LibraryGroup
+type GroupFilter = 'all' | WorkoutType
 
 const GROUP_PILLS: readonly { id: GroupFilter; label: string }[] = [
   { id: 'all', label: 'הכל' },
-  { id: 'משיכה', label: 'משיכה' },
-  { id: 'דחיפה', label: 'דחיפה' },
-  { id: 'כתפיים', label: 'כתפיים' },
-  { id: 'רגליים', label: 'רגליים' },
-  { id: 'ידיים', label: 'ידיים' },
-  { id: 'ליבה', label: 'ליבה' },
-  { id: 'מיומנות', label: 'מיומנות' },
+  ...WORKOUT_TYPES.map((t) => ({ id: t, label: WORKOUT_TYPE_LABEL[t] })),
 ]
+
+const byType = (group: GroupFilter) => (i: LibraryExercise) => group === 'all' || i.workoutType === group
 
 const EFFORT_CHIP: Readonly<Record<EffortTag, { label: string; className: string }>> = {
   peak_strength: { label: 'כוח שיא', className: 'bg-amber-50 text-amber-800 ring-amber-200/80' },
@@ -258,7 +254,7 @@ export function LibraryExerciseCard({ item, tone = 'default', onSelect, disabled
               </p>
             ) : null}
             {item.cue ? <p>{item.cue}</p> : null}
-            <p className="text-slate-400">{CATEGORY_LABELS[item.category]}</p>
+            <p className="text-slate-400">{MUSCLE_GROUP_META[item.muscleGroup].label}</p>
           </div>
         ) : null}
       </div>
@@ -327,34 +323,15 @@ export function ExerciseSwapSheet({ open, onClose, oldName, existingNames, onPic
   }, [open, oldName])
 
   const existing = useMemo(() => new Set(existingNames.map(canonicalExerciseKey)), [existingNames])
-  const oldKey = canonicalExerciseKey(oldName)
-  const category = useMemo(() => inferCategory(oldName, library), [oldName, library])
-  const oldItem = useMemo(() => findLibraryMatch(oldName, library), [oldName, library])
-  const contextGroup = category ? CATEGORY_GROUP[category] : null
-  /** The library never offers the exercise being replaced. */
-  const candidates = useMemo(
-    () => library.filter((i) => canonicalExerciseKey(i.name) !== oldKey && i.id !== oldItem?.id),
-    [library, oldKey, oldItem],
-  )
-
+  // Strict tiers: same workoutType AND muscleGroup → same workoutType → the rest.
+  const tiers = useMemo(() => swapTiers(oldName, library), [oldName, library])
+  const contextGroup = tiers.group ? MUSCLE_GROUP_META[tiers.group].label : null
   const isTaken = (item: LibraryExercise) => existing.has(canonicalExerciseKey(item.name))
-
-  // Same category first, then the rest of its group (e.g. משיכה אנכית → אופקית).
-  const matches = useMemo(() => {
-    if (!category) return []
-    const same = candidates.filter((i) => i.category === category)
-    const related = candidates.filter((i) => i.category !== category && i.groupLabel === contextGroup)
-    return [...same, ...related].filter((i) => matchesLibrarySearch(i, query)).slice(0, 10)
-  }, [candidates, category, contextGroup, query])
-
-  const matchIds = useMemo(() => new Set(matches.map((m) => m.id)), [matches])
-  const rest = useMemo(
-    () =>
-      candidates.filter(
-        (i) => !matchIds.has(i.id) && (group === 'all' || i.groupLabel === group) && matchesLibrarySearch(i, query),
-      ),
-    [candidates, matchIds, group, query],
-  )
+  const search = (list: LibraryExercise[]) => list.filter((i) => matchesLibrarySearch(i, query))
+  const matches = useMemo(() => search(tiers.matches), [tiers, query]) // eslint-disable-line react-hooks/exhaustive-deps
+  const sameType = useMemo(() => search(tiers.sameType), [tiers, query]) // eslint-disable-line react-hooks/exhaustive-deps
+  const rest = useMemo(() => search(tiers.rest).filter(byType(group)), [tiers, query, group]) // eslint-disable-line react-hooks/exhaustive-deps
+  const typeLabel = tiers.group ? WORKOUT_TYPE_LABEL[MUSCLE_GROUP_META[tiers.group].workoutType] : null
 
   function pick(item: LibraryExercise) {
     if (lock.current || isTaken(item)) return
@@ -415,9 +392,17 @@ export function ExerciseSwapSheet({ open, onClose, oldName, existingNames, onPic
         <section aria-label="מתאימים להחלפה" className="mb-5">
           <h3 className="mb-2 flex items-center gap-1.5 text-xs font-bold text-indigo-700">
             <Sparkles className="size-3.5" strokeWidth={2.4} />
-            מתאימים להחלפה · אותו סוג ושריר
+            מתאימים להחלפה · אותו שריר וסוג אימון
           </h3>
           <ul className="space-y-2">{matches.map((m) => card(m, 'match'))}</ul>
+        </section>
+      ) : null}
+      {sameType.length ? (
+        <section aria-label="תרגילים נוספים מאותו סוג אימון" className="mb-5">
+          <h3 className="mb-2 text-xs font-bold text-slate-600">
+            תרגילים נוספים מאותו סוג אימון{typeLabel ? ` · ${typeLabel}` : ''}
+          </h3>
+          <ul className="space-y-2">{sameType.map((m) => card(m, 'default'))}</ul>
         </section>
       ) : null}
       <section aria-label="כל המאגר">
@@ -440,7 +425,7 @@ export function ExerciseSwapSheet({ open, onClose, oldName, existingNames, onPic
 type FormState = {
   name: string
   englishName: string
-  category: LibraryCategory
+  muscleGroup: MuscleGroup
   muscleLabel: string
   equipment: LibraryEquipment
   sets: string
@@ -453,8 +438,8 @@ type FormState = {
 const EMPTY_FORM: FormState = {
   name: '',
   englishName: '',
-  category: 'pull_vertical',
-  muscleLabel: CATEGORY_MUSCLE.pull_vertical,
+  muscleGroup: 'pull_vertical',
+  muscleLabel: MUSCLE_GROUP_DEFAULT_LABEL.pull_vertical,
   equipment: 'משקל גוף',
   sets: '3',
   reps: '8-10',
@@ -480,8 +465,8 @@ function formToInput(f: FormState): CustomExerciseInput {
   return {
     name: f.name.trim(),
     ...(f.englishName.trim() ? { englishName: f.englishName.trim() } : {}),
-    category: f.category,
-    muscleLabel: f.muscleLabel.trim() || CATEGORY_MUSCLE[f.category],
+    muscleGroup: f.muscleGroup,
+    muscleLabel: f.muscleLabel.trim() || MUSCLE_GROUP_DEFAULT_LABEL[f.muscleGroup],
     equipment: f.equipment,
     defaultSets: Math.min(10, Math.max(1, Math.round(Number(f.sets) || 3))),
     defaultReps: f.reps.trim() || '8-10',
@@ -526,23 +511,30 @@ function CustomExerciseForm({ onDone, onCancel }: { onDone: (name: string) => vo
         <input className={inputClass} dir="ltr" value={form.englishName} onChange={(e) => set('englishName', e.target.value)} placeholder="Neutral-Grip Pull-ups" />
       </Field>
       <div className="grid grid-cols-2 gap-2">
-        <Field label="קטגוריה">
+        <Field label="שריר וסוג אימון">
           <select
             className={inputClass}
-            value={form.category}
+            value={form.muscleGroup}
             onChange={(e) => {
-              const category = e.target.value as LibraryCategory
+              const muscleGroup = e.target.value as MuscleGroup
               setForm((f) => ({
                 ...f,
-                category,
-                muscleLabel: f.muscleLabel === CATEGORY_MUSCLE[f.category] ? CATEGORY_MUSCLE[category] : f.muscleLabel,
+                muscleGroup,
+                muscleLabel:
+                  f.muscleLabel === MUSCLE_GROUP_DEFAULT_LABEL[f.muscleGroup]
+                    ? MUSCLE_GROUP_DEFAULT_LABEL[muscleGroup]
+                    : f.muscleLabel,
               }))
             }}
           >
-            {LIBRARY_CATEGORIES.map((c) => (
-              <option key={c} value={c}>
-                {CATEGORY_LABELS[c]}
-              </option>
+            {WORKOUT_TYPES.map((t) => (
+              <optgroup key={t} label={WORKOUT_TYPE_LABEL[t]}>
+                {MUSCLE_GROUPS.filter((g) => MUSCLE_GROUP_META[g].workoutType === t).map((g) => (
+                  <option key={g} value={g}>
+                    {MUSCLE_GROUP_META[g].label}
+                  </option>
+                ))}
+              </optgroup>
             ))}
           </select>
         </Field>
@@ -620,12 +612,12 @@ export function ExerciseLibrarySheet({ open, onClose, onToast }: { open: boolean
   }, [open])
 
   const visible = useMemo(
-    () => library.filter((i) => (group === 'all' || i.groupLabel === group) && matchesLibrarySearch(i, query)),
+    () => library.filter((i) => byType(group)(i) && matchesLibrarySearch(i, query)),
     [library, group, query],
   )
-  const byCategory = useMemo(
+  const byMuscle = useMemo(
     () =>
-      LIBRARY_CATEGORIES.map((c) => ({ category: c, items: visible.filter((i) => i.category === c) })).filter(
+      MUSCLE_GROUPS.map((g) => ({ group: g, items: visible.filter((i) => i.muscleGroup === g) })).filter(
         (g) => g.items.length,
       ),
     [visible],
@@ -667,12 +659,13 @@ export function ExerciseLibrarySheet({ open, onClose, onToast }: { open: boolean
           <p className="mb-3 text-[11px] text-slate-400">
             {library.length} תרגילים · ציוד ביתי בלבד (מתח ומקבילים, חגורת משקל, משקולות יד, קיר). הקש על כרטיס לפרטים.
           </p>
-          {byCategory.length ? (
+          {byMuscle.length ? (
             <div className="space-y-5">
-              {byCategory.map((g) => (
-                <section key={g.category} aria-label={CATEGORY_LABELS[g.category]}>
+              {byMuscle.map((g) => (
+                <section key={g.group} aria-label={MUSCLE_GROUP_META[g.group].label}>
                   <h3 className="mb-2 text-xs font-bold text-slate-500">
-                    {CATEGORY_LABELS[g.category]} <span className="font-semibold text-slate-300">· {g.items.length}</span>
+                    {MUSCLE_GROUP_META[g.group].label}{' '}
+                    <span className="font-semibold text-slate-400">· {g.items.length}</span>
                   </h3>
                   <ul className="space-y-2">
                     {g.items.map((item) => (
@@ -719,7 +712,8 @@ export function SwapButton({ onClick, className = '' }: { onClick: () => void; c
       type="button"
       onClick={onClick}
       aria-label="החלף תרגיל מהמאגר"
-      className={`inline-flex h-8 items-center gap-1 rounded-full bg-indigo-50 px-3 text-xs font-bold text-indigo-700 ring-1 ring-indigo-100 transition hover:bg-indigo-100 active:scale-95 ${className}`}
+      title="החלף תרגיל"
+      className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50/70 px-3 text-xs font-bold text-indigo-700 transition hover:bg-indigo-100 active:scale-95 ${className}`}
     >
       <ArrowLeftRight className="size-3.5" strokeWidth={2.2} />
       החלף

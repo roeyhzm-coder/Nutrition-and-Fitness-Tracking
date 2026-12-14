@@ -1,6 +1,6 @@
 import { ExerciseStickmanSvg } from '../ExerciseStickmanSvg'
 import type { Dispatch, SetStateAction } from 'react'
-import { CirclePlay, Dumbbell, Timer } from 'lucide-react'
+import { Dumbbell, Timer } from 'lucide-react'
 import { METRIC_LABEL } from '../../lib/exerciseDefaults'
 import {
   formMetric,
@@ -128,19 +128,6 @@ export function ExerciseFormFields({ form, setForm }: ExerciseFormFieldsProps) {
         className={`${inputClass} resize-y`}
       />
       <AntagonistEditorFields name={form.name} />
-      <input
-        {...bind('mediaUrl')}
-        type="url"
-        dir="ltr"
-        placeholder="קישור לסרטון הדגמה (אופציונלי)"
-        className={inputClass}
-      />
-      <input
-        {...bind('imageUrl')}
-        dir="ltr"
-        placeholder="קישור לתמונה (אופציונלי)"
-        className={inputClass}
-      />
     </>
   )
 }
@@ -210,25 +197,11 @@ export function PlanExerciseNotes({
   )
 }
 
+/**
+ * Exercise figure for plan / template rows. The built-in Stickman is the only
+ * visual reference: no external photo / video link (it used to open outside
+ * the PWA, even mid-workout).
+ */
 export function ExerciseMedia({ exercise }: { exercise: Exercise }) {
-  const { imageUrl, mediaUrl, name } = exercise
-  const href = mediaUrl ?? imageUrl
-  return (
-    <div className="flex shrink-0 flex-col items-center gap-1">
-      <ExerciseStickmanSvg name={name} />
-      {href ? (
-        <a
-          href={href}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={mediaUrl ? 'צפה בהדגמה' : 'פתח תמונה'}
-          title={mediaUrl ? 'צפה בהדגמה' : 'פתח תמונה'}
-          className="inline-flex min-h-7 items-center gap-1 rounded-lg bg-blue-50 px-2 text-[10px] font-bold text-blue-700 transition hover:bg-blue-100"
-        >
-          <CirclePlay className="size-3" strokeWidth={2} />
-          {mediaUrl ? 'וידאו' : 'תמונה'}
-        </a>
-      ) : null}
-    </div>
-  )
+  return <ExerciseStickmanSvg name={exercise.name} size="sm" />
 }

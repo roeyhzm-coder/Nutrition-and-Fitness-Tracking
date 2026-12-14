@@ -191,8 +191,10 @@ function isSeedExercise(e: SkillSlotExercise | Exercise): e is Exercise {
 function buildExercise(want: Desired, keepId: string | null, at: string): Exercise {
   const src = want.exercise!
   if (isSeedExercise(src)) {
+    // Slot default coming back (track left focus): keep the seed's own stamp so
+    // the user's saved defaults for it (e.g. chin-ups 25 / 20 / 15) overlay it.
     const { skillStageId: _drop, ...seed } = structuredClone(src)
-    return { ...seed, id: keepId ?? uid(), ...(seed.defaultSets?.length ? { defaultsUpdatedAt: at } : {}) }
+    return { ...seed, id: keepId ?? uid() }
   }
   const metric = /שני|sec/i.test(src.reps) ? 'seconds' : 'reps'
   const fallbackReps = firstNumber(src.reps)

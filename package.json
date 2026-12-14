@@ -12,7 +12,8 @@
     "seed:foods": "npx --yes tsx scripts/seed-israeli-foods.ts",
     "verify:defaults": "vite build --config scripts/vite.verify.config.ts && node node_modules/.verify/verify-exercise-defaults.mjs",
     "verify:tips": "vite build --config scripts/vite.verify-tips.config.ts && node node_modules/.verify-tips/verify-fitness-tips.mjs",
-    "verify:focus": "vite build --config scripts/vite.verify-focus.config.ts && node node_modules/.verify-focus/verify-skill-focus.mjs"
+    "verify:focus": "vite build --config scripts/vite.verify-focus.config.ts && node node_modules/.verify-focus/verify-skill-focus.mjs",
+    "verify:swap": "vite build --config scripts/vite.verify-swap.config.ts && node node_modules/.verify-swap/verify-swap-memory.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

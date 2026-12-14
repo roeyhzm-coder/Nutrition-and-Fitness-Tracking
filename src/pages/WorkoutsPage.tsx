@@ -37,7 +37,8 @@ import {
   SwapButton,
   useFlashToast,
 } from '../components/workouts/ExerciseLibrarySheets'
-import { libraryToExercise, type LibraryExercise } from '../data/exerciseLibrary'
+import { type LibraryExercise } from '../data/exerciseLibrary'
+import { useExerciseSwap } from '../components/workouts/useExerciseSwap'
 import type { ExerciseForm } from '../lib/exerciseForm'
 import {
   EMPTY_EXERCISE_FORM,
@@ -102,7 +103,9 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
   const flash = useFlashToast()
   const [libraryOpen, setLibraryOpen] = useState(false)
   /** Row whose "החלף" sheet is open: the exercise + the workout it belongs to. */
+  const swapMemory = useExerciseSwap()
   const [swapTarget, setSwapTarget] = useState<{
+    exercise: Exercise
     name: string
     workoutName: string
     sourceTemplateId?: string | null
@@ -112,6 +115,7 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
   function openSwap(ex: Exercise, session?: DaySession) {
     if (!day) return
     setSwapTarget({
+      exercise: ex,
       name: ex.name,
       workoutName: session ? session.name : day.focus || day.title,
       sourceTemplateId: session?.sourceTemplateId ?? null,
@@ -125,7 +129,8 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
       workoutName: swapTarget.workoutName,
       sourceTemplateId: swapTarget.sourceTemplateId,
       oldName: swapTarget.name,
-      next: libraryToExercise(item),
+      next: swapMemory.incoming(item),
+      snapshot: swapMemory.snapshot(swapTarget.exercise),
     })
     setSwapTarget(null)
     flash.show(
@@ -192,46 +197,40 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
   }
 
   function renderExerciseRow(ex: Exercise, session?: DaySession) {
+    const expanded = activeExerciseId === ex.id
     return (
-      <li key={ex.id} className="rounded-2xl border border-slate-200 bg-slate-50">
-        <div className="flex items-start gap-2 px-3 py-3">
+      <li key={ex.id} className="rounded-2xl border border-slate-200 bg-white p-3">
+        {/* Row 1 — figure + title across the full width (tap: log sets). */}
+        <button
+          type="button"
+          className="flex min-h-11 w-full items-center gap-3 text-right"
+          aria-expanded={expanded}
+          onClick={() => setActiveExerciseId(expanded ? null : ex.id)}
+        >
           <ExerciseMedia exercise={ex} />
-          <div className="min-w-0 flex-1">
-            <div className="flex items-start gap-1">
-              <button
-                type="button"
-                className="min-h-11 min-w-0 flex-1 text-right"
-                onClick={() =>
-                  setActiveExerciseId(activeExerciseId === ex.id ? null : ex.id)
-                }
-              >
-                <p className="font-semibold text-text">{ex.name}</p>
-                <ExerciseDetails exercise={ex} session={session} />
-              </button>
-              <AntagonistToggle name={ex.name} className="-me-1" />
-            </div>
-            <AntagonistStrip name={ex.name} className="mt-1.5" />
+          <span className="min-w-0 flex-1 text-[15px] font-bold leading-snug text-text">{ex.name}</span>
+        </button>
+        {/* Row 2 — chips, full width. */}
+        <ExerciseDetails exercise={ex} session={session} />
+        {/* Row 3 — actions: swap + posing on the start side, edit / delete on the end. */}
+        <div className="mt-2 flex w-full flex-wrap items-center gap-1.5">
+          <div className="flex items-center gap-1.5">
             {/* Skill-stage rows are owned by the Skill Tree (focus toggle). */}
-            {ex.skillStageId ? null : (
-              <SwapButton className="mt-2" onClick={() => openSwap(ex, session)} />
-            )}
-            <PlanExerciseNotes exercise={ex} />
+            {ex.skillStageId ? null : <SwapButton onClick={() => openSwap(ex, session)} />}
+            <AntagonistToggle name={ex.name} />
           </div>
-          <IconButton
-            label="עריכת תרגיל"
-            tone="accent"
-            onClick={() => openEditExercise(ex)}
-          >
-            <Pencil className="size-3.5" strokeWidth={1.75} />
-          </IconButton>
-          <IconButton
-            label="מחק תרגיל"
-            tone="danger"
-            onClick={() => deleteExercise(day!.id, ex.id)}
-          >
-            <Trash2 className="size-3.5" strokeWidth={1.75} />
-          </IconButton>
+          <div className="ms-auto flex items-center gap-0.5">
+            <IconButton label="עריכת תרגיל" tone="accent" onClick={() => openEditExercise(ex)}>
+              <Pencil className="size-3.5" strokeWidth={1.75} />
+            </IconButton>
+            <IconButton label="מחק תרגיל" tone="danger" onClick={() => deleteExercise(day!.id, ex.id)}>
+              <Trash2 className="size-3.5" strokeWidth={1.75} />
+            </IconButton>
+          </div>
         </div>
+        {/* Row 4 — posing strip + notes, full width. */}
+        <AntagonistStrip name={ex.name} className="mt-2" />
+        <PlanExerciseNotes exercise={ex} />
       </li>
     )
   }
@@ -241,7 +240,7 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
     return (
       <section
         key={session.id}
-        className="rounded-2xl border border-slate-200 bg-slate-50 p-4"
+        className="rounded-2xl border border-slate-200 bg-slate-50 p-2.5 sm:p-4"
       >
         <div className="mb-2 flex items-center gap-1">
           <div className="min-w-0 flex-1">
@@ -454,7 +453,7 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
             ].join(' ')}
           >
             <div className="overflow-hidden">
-              <div className="space-y-3 p-5">
+              <div className="space-y-3 p-3 sm:p-5">
                 {day.isRest ? (
                   <p className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-5 text-center text-sm text-muted">
                     יום מנוחה — אין אימון מתוכנן.
@@ -521,7 +520,7 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
                       {day.sessions.map(renderSession)}
 
                       {(day.exercises.length > 0 || day.sessions.length === 0) && (
-                        <section className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-4">
+                        <section className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-2.5 sm:p-4">
                           <div className="mb-2 flex items-center justify-between">
                             <p className="text-sm font-semibold text-text">
                               תרגילים עצמאיים

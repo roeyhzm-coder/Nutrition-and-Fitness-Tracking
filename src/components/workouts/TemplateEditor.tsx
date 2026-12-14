@@ -25,7 +25,8 @@ import {
 } from './ExerciseFields'
 import { AntagonistStrip, AntagonistToggle } from './AntagonistPosing'
 import { ExerciseSwapSheet, SwapButton, useFlashToast } from './ExerciseLibrarySheets'
-import { libraryToExercise, type LibraryExercise } from '../../data/exerciseLibrary'
+import { type LibraryExercise } from '../../data/exerciseLibrary'
+import { useExerciseSwap } from './useExerciseSwap'
 
 type TemplateEditorProps = {
   open: boolean
@@ -70,32 +71,38 @@ function TemplateExerciseRow({
     <li
       {...rowProps}
       className={[
-        'flex items-start gap-2 rounded-2xl border px-3 py-3',
+        'rounded-2xl border p-3',
         isDragging
           ? 'relative z-30 border-sky-300 bg-white shadow-xl ring-2 ring-sky-400/50'
-          : 'border-slate-200 bg-slate-50',
+          : 'border-slate-200 bg-white',
       ].join(' ')}
     >
-      <DragGripHandle className="-ms-1" {...handleProps} />
-      <ExerciseMedia exercise={ex} />
-      <div className="min-w-0 flex-1">
-        <div className="flex items-start gap-1">
-          <button type="button" className="min-w-0 flex-1 text-right" onClick={onEdit}>
-            <p className="font-medium text-text">{ex.name}</p>
-            <ExerciseDetails exercise={ex} />
-          </button>
-          <AntagonistToggle name={ex.name} className="-me-1" />
-        </div>
-        <AntagonistStrip name={ex.name} className="mt-1.5" />
-        {ex.name.trim() && !ex.skillStageId ? <SwapButton className="mt-2" onClick={onSwap} /> : null}
-        {ex.name.trim() ? <PlanExerciseNotes exercise={ex} onSaved={onNoteSaved} /> : null}
+      {/* Row 1 — handle + figure + title across the full width. */}
+      <div className="flex w-full items-center gap-3">
+        <DragGripHandle className="-ms-1" {...handleProps} />
+        <ExerciseMedia exercise={ex} />
+        <button type="button" className="min-h-11 min-w-0 flex-1 text-right" onClick={onEdit}>
+          <span className="block text-[15px] font-bold leading-snug text-text">{ex.name || 'תרגיל ללא שם'}</span>
+        </button>
       </div>
-      <IconButton label="ערוך" tone="accent" onClick={onEdit}>
-        <Pencil className="size-3.5" strokeWidth={1.75} />
-      </IconButton>
-      <IconButton label="מחק" tone="danger" onClick={onDelete}>
-        <Trash2 className="size-3.5" strokeWidth={1.75} />
-      </IconButton>
+      <ExerciseDetails exercise={ex} />
+      {/* Row 2 — actions. */}
+      <div className="mt-2 flex w-full flex-wrap items-center gap-1.5">
+        <div className="flex items-center gap-1.5">
+          {ex.name.trim() && !ex.skillStageId ? <SwapButton onClick={onSwap} /> : null}
+          <AntagonistToggle name={ex.name} />
+        </div>
+        <div className="ms-auto flex items-center gap-0.5">
+          <IconButton label="ערוך" tone="accent" onClick={onEdit}>
+            <Pencil className="size-3.5" strokeWidth={1.75} />
+          </IconButton>
+          <IconButton label="מחק" tone="danger" onClick={onDelete}>
+            <Trash2 className="size-3.5" strokeWidth={1.75} />
+          </IconButton>
+        </div>
+      </div>
+      <AntagonistStrip name={ex.name} className="mt-2" />
+      {ex.name.trim() ? <PlanExerciseNotes exercise={ex} onSaved={onNoteSaved} /> : null}
     </li>
   )
 }
@@ -125,15 +132,18 @@ export function TemplateEditor({
   const [editingEx, setEditingEx] = useState<Exercise | null>(null)
   const [exForm, setExForm] = useState<ExerciseForm>(EMPTY_EXERCISE_FORM)
   const [applyOpen, setApplyOpen] = useState(false)
-  const { persistExerciseNote } = useAppData()
+  const { persistExerciseNote, persistExerciseDefaults, activeProgram } = useAppData()
   const flash = useFlashToast()
+  const swapMemory = useExerciseSwap()
   /** Draft row whose "החלף" sheet is open (swapped in place; saved with the template). */
   const [swapId, setSwapId] = useState<string | null>(null)
   const swapEx = swapId ? (exercises.find((e) => e.id === swapId) ?? null) : null
 
   function pickSwap(item: LibraryExercise) {
-    if (!swapId) return
-    const next = libraryToExercise(item)
+    if (!swapId || !swapEx) return
+    // Outgoing exercise's current values become its saved defaults (two-way memory).
+    void persistExerciseDefaults(swapEx.name, swapMemory.snapshot(swapEx), { blockId: activeProgram?.id })
+    const next = swapMemory.incoming(item)
     setExercises((prev) => prev.map((e) => (e.id === swapId ? { ...next, id: uid() } : e)))
     setSwapId(null)
     flash.show(`הוחלף ל-${item.name} ✓ · שמור תבנית לקיבוע`)

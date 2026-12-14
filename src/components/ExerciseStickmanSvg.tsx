@@ -21,6 +21,16 @@ export type ExerciseFigureKind =
   | 'straightBarDips'
   | 'frontLeverRow'
   | 'oneArmHang'
+  | 'deadHang'
+  | 'kneeRaise'
+  | 'farmerHold'
+  | 'gluteBridge'
+  | 'nordic'
+  | 'sidePlank'
+  | 'russianTwist'
+  | 'crow'
+  | 'tuckPlanche'
+  | 'kickback'
   | 'pullUp'
   | 'toesToBar'
   | 'windshieldWipers'
@@ -61,6 +71,19 @@ export type ExerciseFigureKind =
 /** Ordered: the first matching rule wins, so specific patterns come first. */
 const RULES: readonly [ExerciseFigureKind, RegExp][] = [
   ['frontLeverRow', /פרונט|front\s*lever/i],
+  // Specific home-library patterns ahead of the broad rules that would catch
+  // them ("תלייה" → one-arm hang, "ירך" → squat, "קיק" → cardio, "פלאנש" → pseudo).
+  ['kneeRaise', /הרמות ברכיים|knee\s*raises?/i],
+  ['deadHang', /תלייה (פסיבית|בשתי ידיים)|תלייה על מגבת|dead\s*hang|towel\s*hang/i],
+  ['farmerHold', /farmer|החזקת משקולות|הליכת חקלאי/i],
+  ['gluteBridge', /גשר ישבן|glute\s*bridge|hip\s*thrust/i],
+  ['nordic', /נורדי|nordic/i],
+  ['sidePlank', /פלאנק צידי|side\s*plank/i],
+  ['russianTwist', /russian\s*twist|טוויסט רוסי/i],
+  ['crow', /\bcrow\b|עורב/i],
+  ['tuckPlanche', /tuck\s*planche|פלאנש מקופל/i],
+  ['kickback', /kick\s*-?backs?|פשיטות מרפקים בהטיה/i],
+  ['lateralRaise', /חתירה זקופה|upright\s*rows?/i],
   ['windshieldWipers', /וישרים|windshield/i],
   ['toesToBar', /toes\s*to\s*bar|\bttb\b|הרמת רגליים|רגליים ישרות למוט/i],
   ['muscleUp', /muscle[-\s]*up|עליית כוח/i],
@@ -210,6 +233,119 @@ function PullTop({ grip, elbow }: { grip: number; elbow: number }) {
 const kneesBentLegs = <path d="M32 37 L25 47 L27 56 M32 37 L39 47 L37 56" {...FIGURE} />
 
 const FIGURES: Record<ExerciseFigureKind, ReactNode> = {
+  // Two-arm dead hang: straight arms, head below the bar, body long.
+  deadHang: (
+    <>
+      <Bar x1={10} x2={54} />
+      <path d="M24 8 L27 22 L37 22 L40 8" {...FIGURE} />
+      <Head cx={32} cy={15.5} />
+      <path d="M32 22 L32 40" {...FIGURE} />
+      <path d="M32 40 L29 57 M32 40 L35 57" {...FIGURE} />
+    </>
+  ),
+  // Hanging knee raise: knees driven up to hip height.
+  kneeRaise: (
+    <>
+      <Bar />
+      <Head cx={18} cy={20} />
+      <path d="M24 8 L24 23" {...FIGURE} />
+      <path d="M23 23 L26 40" {...FIGURE} />
+      <path d="M26 40 L39 33 L39 47" {...FIGURE} />
+      <Arrow x1={50} y1={46} x2={50} y2={30} />
+    </>
+  ),
+  // Farmer hold: tall posture, heavy dumbbells at the sides.
+  farmerHold: (
+    <>
+      <Floor />
+      <Head cx={32} cy={10} />
+      <path d="M32 16 L32 37" {...FIGURE} />
+      <path d="M24 20 L32 18 L40 20 M24 20 L22 38 M40 20 L42 38" {...FIGURE} />
+      <path d="M32 37 L28 57 M32 37 L36 57" {...FIGURE} />
+      <path d="M17 39 L27 39 M37 39 L47 39" {...WEIGHT} />
+      <path d="M17 35 L17 43 M27 35 L27 43 M37 35 L37 43 M47 35 L47 43" {...WEIGHT} strokeWidth={2.4} />
+    </>
+  ),
+  // Single-leg glute bridge: shoulders down, hips driven up, one leg extended.
+  gluteBridge: (
+    <>
+      <Floor />
+      <Head cx={8} cy={51} />
+      <path d="M14 54 L32 42" {...FIGURE} />
+      <path d="M32 42 L44 40 L46 57" {...FIGURE} />
+      <path d="M32 42 L57 34" {...FIGURE} />
+      <path d="M14 54 L26 57" {...FIGURE} />
+      <Arrow x1={30} y1={56} x2={30} y2={48} />
+    </>
+  ),
+  // Nordic curl negative: kneeling, ankles anchored, straight body lowering forward.
+  nordic: (
+    <>
+      <Floor />
+      <path d="M50 50 L58 50" {...PROP} strokeWidth={2.6} />
+      <path d="M40 56 L54 56" {...FIGURE} />
+      <path d="M40 56 L24 31" {...FIGURE} />
+      <Head cx={21} cy={25} />
+      <path d="M27 35 L17 41" {...FIGURE} />
+      <CurvedArrow x1={34} y1={22} cx={20} cy={14} x2={10} y2={30} />
+    </>
+  ),
+  // Side plank on the forearm, straight line from head to feet.
+  sidePlank: (
+    <>
+      <Floor />
+      <Head cx={11} cy={40} />
+      <path d="M8 57 L15 57 L15 46" {...FIGURE} />
+      <path d="M15 46 L56 56" {...FIGURE} />
+      <path d="M17 47 L21 30" {...FIGURE} />
+    </>
+  ),
+  // Russian twist: leaning back, feet up, dumbbell rotated to one side.
+  russianTwist: (
+    <>
+      <Floor />
+      <Head cx={22} cy={24} />
+      <path d="M25 30 L34 52" {...FIGURE} />
+      <path d="M34 52 L46 41 L57 46" {...FIGURE} />
+      <path d="M27 35 L39 36" {...FIGURE} />
+      <path d="M41 31 L41 41" {...WEIGHT} />
+      <CurvedArrow x1={14} y1={44} cx={8} cy={32} x2={14} y2={20} />
+    </>
+  ),
+  // Crow pose: hands planted, knees resting on the upper arms, feet off the floor.
+  crow: (
+    <>
+      <Floor />
+      <path d="M30 57 L32 45 L26 38" {...FIGURE} />
+      <Head cx={18} cy={42} />
+      <path d="M26 38 L41 30" {...FIGURE} />
+      <path d="M41 30 L33 43 L47 45" {...FIGURE} />
+    </>
+  ),
+  // Tuck planche: straight arms, shoulders leaning past the hands, knees tucked.
+  tuckPlanche: (
+    <>
+      <Floor />
+      <path d="M32 57 L29 42" {...FIGURE} />
+      <Head cx={19} cy={40} />
+      <path d="M25 42 L44 40" {...FIGURE} />
+      <path d="M44 40 L36 49 L47 51" {...FIGURE} />
+      <Arrow x1={42} y1={28} x2={26} y2={28} />
+    </>
+  ),
+  // Dumbbell kickback: hinged, upper arm pinned to the side, forearm locked out back.
+  kickback: (
+    <>
+      <Floor />
+      <Head cx={12} cy={25} />
+      <path d="M18 28 L38 37" {...FIGURE} />
+      <path d="M38 37 L36 57 M38 37 L43 57" {...FIGURE} />
+      <path d="M20 29 L29 42" {...FIGURE} />
+      <path d="M22 30 L32 33 L44 27" {...FIGURE} />
+      <path d="M45 22 L45 32" {...WEIGHT} />
+      <CurvedArrow x1={34} y1={44} cx={46} cy={44} x2={51} y2={33} />
+    </>
+  ),
   // Wide grip, head clearly above the bar, belt plate between the legs.
   weightedPull: (
     <>

@@ -1,7 +1,6 @@
 import { ExerciseStickmanSvg } from '../ExerciseStickmanSvg'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowLeftRight,
   Check,
   ChevronDown,
   Dumbbell,
@@ -26,6 +25,7 @@ import {
 } from '../../lib/skillWorkout'
 import {
   defaultsFromExercise,
+  defaultsFromLoggedSets,
   formatPerSetDefaultSummary,
   METRIC_LABEL,
   resolveExerciseMetric,
@@ -53,8 +53,9 @@ import { DragGripHandle } from './DragGripHandle'
 import { ExerciseNotesAccordion } from './ExerciseNotesAccordion'
 import { MetricToggle } from './MetricToggle'
 import { AntagonistStrip, AntagonistToggle } from './AntagonistPosing'
-import { ExerciseSwapSheet, useFlashToast, type SwapScope } from './ExerciseLibrarySheets'
-import { libraryToExercise, type LibraryExercise } from '../../data/exerciseLibrary'
+import { ExerciseSwapSheet, SwapButton, useFlashToast, type SwapScope } from './ExerciseLibrarySheets'
+import { type LibraryExercise } from '../../data/exerciseLibrary'
+import { useExerciseSwap } from './useExerciseSwap'
 import { useLocalStorage } from '../../hooks/useLocalStorage'
 
 const ORDER_TOAST_MS = 5000
@@ -339,95 +340,76 @@ function ExerciseBlock({
           ✅ שלב {completedStage} בעץ המיומנויות הושלם באימון הזה
         </p>
       ) : null}
-      <div className="flex items-start gap-2">
-        <DragGripHandle className="-ms-1 -mt-0.5" {...handleProps} />
-        <div className="flex shrink-0 flex-col items-center gap-1">
-          <ExerciseStickmanSvg name={exercise.name} />
-          {exercise.mediaUrl || exercise.imageUrl ? (
-            <a
-              href={exercise.mediaUrl ?? exercise.imageUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex min-h-7 items-center rounded-lg bg-blue-50 px-2 text-[10px] font-bold text-blue-700"
-            >
-              {exercise.mediaUrl ? 'וידאו' : 'תמונה'}
-            </a>
-          ) : null}
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-start gap-1">
-            <p className="min-w-0 flex-1 pt-1 font-semibold text-text">{exercise.name}</p>
-            {onSwap ? (
-              <button
-                type="button"
-                onClick={onSwap}
-                aria-label="החלף תרגיל מהמאגר"
-                title="החלף"
-                className="flex size-9 shrink-0 items-center justify-center rounded-xl text-indigo-600 transition hover:bg-indigo-50 active:scale-95"
-              >
-                <ArrowLeftRight className="size-4" strokeWidth={2.2} />
-              </button>
-            ) : null}
-            <AntagonistToggle name={exercise.name} className="-me-1" />
-          </div>
-          <div className="mt-1 flex flex-wrap gap-1.5 text-xs">
-            <span className="rounded-lg bg-slate-100 px-2 py-0.5 text-text">
-              {exercise.targetSets} × {exercise.targetReps}
-            </span>
-            {exercise.rest ? (
-              <span className="inline-flex items-center gap-1 rounded-lg bg-cyan-50 px-2 py-0.5 font-medium text-blue-600">
-                <Timer className="size-3" strokeWidth={2} />
-                מנוחה {exercise.rest}
-              </span>
-            ) : null}
-            {exercise.targetWeight ? (
-              <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-0.5 text-muted">
-                <Dumbbell className="size-3" strokeWidth={2} />
-                {exercise.targetWeight}
-              </span>
-            ) : null}
-            {effortMeta ? (
-              <span
-                className={`rounded-lg px-2 py-0.5 text-[10px] font-bold ${effortMeta.className}`}
-              >
-                {effortMeta.label}
-              </span>
-            ) : null}
-          </div>
-          <AntagonistStrip name={exercise.name} className="mt-1.5" />
-          <p className="mt-1 text-[11px] text-muted">
-            ברירת מחדל: {formatDefaultSummary(exercise, defaults)}
-          </p>
-          <ExerciseNotesAccordion
-            notes={exercise.notes}
-            onSave={(notes) => saveExerciseNote(index, notes)}
-            className="mt-0.5"
-          />
-          {defaultsToast ? (
-            <p
-              role={defaultsToast.tone === 'error' ? 'alert' : 'status'}
-              className={[
-                'mt-1 text-[11px] font-medium',
-                defaultsToast.tone === 'error' ? 'text-danger' : 'text-emerald-700',
-              ].join(' ')}
-            >
-              {defaultsToast.message}
-            </p>
-          ) : null}
-        </div>
+      {/* Row 1 — identity: handle + figure + the title across all remaining width. */}
+      <div className="flex w-full items-center gap-3">
+        <DragGripHandle className="-ms-1" {...handleProps} />
+        <ExerciseStickmanSvg name={exercise.name} size="sm" />
+        <h3 className="min-w-0 flex-1 text-[15px] font-bold leading-snug text-text">{exercise.name}</h3>
+      </div>
+      {/* Row 2 — actions, never on top of the title. */}
+      <div className="mt-2.5 flex w-full flex-wrap items-center justify-between gap-2">
         <button
           type="button"
           onClick={() => setExerciseDone(index, !allDone)}
+          aria-pressed={allDone}
           className={[
-            'icon-hit shrink-0 min-h-11 rounded-2xl px-3 text-xs font-semibold transition',
-            allDone
-              ? 'bg-blue-600 text-white'
-              : 'bg-slate-100 text-muted hover:text-text',
+            'inline-flex min-h-[34px] items-center rounded-full px-3.5 text-xs font-bold transition active:scale-[0.97]',
+            allDone ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-700 ring-1 ring-slate-200 hover:bg-slate-200',
           ].join(' ')}
         >
           {allDone ? 'בוצע ✓' : 'סמן הכל'}
         </button>
+        <div className="flex items-center gap-1.5">
+          {onSwap ? <SwapButton onClick={onSwap} /> : null}
+          <AntagonistToggle name={exercise.name} />
+        </div>
       </div>
+      {/* Row 3 — prescription chips across the full card width. */}
+      <div className="mt-2 flex w-full flex-wrap items-center gap-1.5 text-xs">
+        <span className="rounded-lg bg-slate-100 px-2 py-0.5 text-text">
+          {exercise.targetSets} × {exercise.targetReps}
+        </span>
+        {exercise.rest ? (
+          <span className="inline-flex items-center gap-1 rounded-lg bg-cyan-50 px-2 py-0.5 font-medium text-blue-600">
+            <Timer className="size-3" strokeWidth={2} />
+            מנוחה {exercise.rest}
+          </span>
+        ) : null}
+        {exercise.targetWeight ? (
+          <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-0.5 text-muted">
+            <Dumbbell className="size-3" strokeWidth={2} />
+            {exercise.targetWeight}
+          </span>
+        ) : null}
+        {effortMeta ? (
+          <span
+            className={`rounded-lg px-2 py-0.5 text-[10px] font-bold ${effortMeta.className}`}
+          >
+            {effortMeta.label}
+          </span>
+        ) : null}
+      </div>
+      {/* Row 4 — posing strip, defaults summary and notes, full width. */}
+      <AntagonistStrip name={exercise.name} className="mt-2" />
+      <p className="mt-1.5 text-[11px] leading-snug text-muted">
+        ברירת מחדל: {formatDefaultSummary(exercise, defaults)}
+      </p>
+      <ExerciseNotesAccordion
+        notes={exercise.notes}
+        onSave={(notes) => saveExerciseNote(index, notes)}
+        className="mt-0.5"
+      />
+      {defaultsToast ? (
+        <p
+          role={defaultsToast.tone === 'error' ? 'alert' : 'status'}
+          className={[
+            'mt-1 text-[11px] font-medium',
+            defaultsToast.tone === 'error' ? 'text-danger' : 'text-emerald-700',
+          ].join(' ')}
+        >
+          {defaultsToast.message}
+        </p>
+      ) : null}
 
       <div className={`mt-3 ${setGridClass} text-[11px] text-muted`}>
         <span className="text-center">#</span>
@@ -606,7 +588,9 @@ type TrackerPanelProps = {
 
 function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
   const { activeWorkout, moveActiveExercise, replaceActiveExercise } = useWorkoutSession()
-  const { skillTree, saveWorkoutExerciseOrder, activeProgram, swapPlanExercise } = useAppData()
+  const { skillTree, saveWorkoutExerciseOrder, activeProgram, swapPlanExercise, persistExerciseDefaults } =
+    useAppData()
+  const swapMemory = useExerciseSwap()
   const flash = useFlashToast()
   const [swapIndex, setSwapIndex] = useState<number | null>(null)
   const [swapScope, setSwapScope] = useLocalStorage<SwapScope>('tn.swapScope.v1', 'workout')
@@ -697,11 +681,14 @@ function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
   /** In place, same position: always in this workout; with "שמור בתוכנית" also in the plan. */
   function pickSwap(item: LibraryExercise) {
     if (swapIndex == null || !swapEx) return
-    const next = libraryToExercise(item)
+    const next = swapMemory.incoming(item)
     const oldName = swapEx.name
+    // Two-way memory: what the user has on the outgoing exercise right now.
+    const snapshot = defaultsFromLoggedSets(swapEx.sets, currentMetric(swapEx))
     replaceActiveExercise(swapIndex, next)
     setSwapIndex(null)
     if (swapScope === 'workout') {
+      void persistExerciseDefaults(oldName, snapshot, { blockId: workout.programId })
       flash.show(`הוחלף ל-${item.name} ✓ · לאימון זה בלבד`)
       return
     }
@@ -716,6 +703,8 @@ function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
       sourceTemplateId: session?.sourceTemplateId,
       oldName,
       next,
+      snapshot,
+      keepId: true,
     })
     flash.show(
       res.replaced

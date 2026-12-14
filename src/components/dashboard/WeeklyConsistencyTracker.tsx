@@ -106,17 +106,17 @@ function WeekRow({
         </button>
       </div>
 
-      <div className="mt-3 flex justify-between gap-1">
+      <div className="mt-3 grid grid-cols-7 gap-1">
         {week.daySlots.map((slot) => {
           const name = slot.workoutName || scheduledName(slot.date)
           return (
-            <div key={slot.date} className="flex flex-col items-center gap-1">
+            <div key={slot.date} className="flex min-w-0 flex-col items-center gap-1">
               <button
                 type="button"
                 title={slotLabel(slot, name)}
                 onClick={() => onToggleDay(slot)}
                 className={[
-                  'flex size-11 flex-col items-center justify-center rounded-full text-[10px] font-bold transition',
+                  'flex aspect-square w-full max-w-11 flex-col items-center justify-center rounded-full text-[10px] font-bold transition',
                   slot.done
                     ? 'bg-blue-600 text-white shadow-md shadow-blue-600/20'
                     : 'bg-slate-50 text-muted ring-1 ring-slate-200',

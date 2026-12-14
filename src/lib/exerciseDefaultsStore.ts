@@ -374,8 +374,10 @@ export function withStoredDefaults<T extends Exercise>(
 ): T {
   const block = blockId ? map[blockExerciseKey(blockId, ex.name)] : undefined
   if (block && !block.notesOnly) {
+    // Same rule as resolveExerciseDefaults: a definition stamped at / after the
+    // row (program or template edit, a freshly placed stage target) stays.
     const withBlock =
-      ex.defaultsUpdatedAt === block.updatedAt
+      ex.defaultsUpdatedAt && ex.defaultsUpdatedAt >= block.updatedAt
         ? ex
         : { ...ex, ...exercisePatchFromStored(block, ex) }
     return withStoredNotes(withBlock, map)

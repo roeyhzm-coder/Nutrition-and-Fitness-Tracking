@@ -55,14 +55,19 @@ export function resolveExerciseDefaults(
   const block = ctx.blockId ? ctx.stored[blockExerciseKey(ctx.blockId, ex.name)] : undefined
   const global = ctx.stored[canonicalExerciseKey(ex.name)]
 
+  // One rule for every tier: the newest user action wins. A definition stamped
+  // after a saved row (program / template edit, a freshly placed skill-stage
+  // target) outranks it; this block's own row outranks the global one.
+  const defAt = ex.defaultsUpdatedAt ?? ''
   let base: ResolvedExerciseDefaults
   let baseAt: string
-  if (usableRow(block)) {
+  if (usableRow(block) && !(defAt > block.updatedAt)) {
     base = fromRow(ex, block, 'block')
     baseAt = block.updatedAt
   } else if (
     usableRow(global) &&
-    !(ex.defaultsUpdatedAt && ex.defaultsUpdatedAt > global.updatedAt)
+    !(defAt > global.updatedAt) &&
+    !(usableRow(block) && block.updatedAt >= global.updatedAt)
   ) {
     base = fromRow(ex, global, 'global')
     baseAt = global.updatedAt

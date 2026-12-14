@@ -7,12 +7,14 @@
  * entry stays as a tombstone so another device cannot resurrect it.
  */
 import {
-  CATEGORY_GROUP,
+  LEGACY_CATEGORY_GROUP,
   LIBRARY_EQUIPMENT,
+  MUSCLE_GROUP_DEFAULT_LABEL,
+  MUSCLE_GROUP_META,
   toLibraryExercise,
-  type LibraryCategory,
   type LibraryEquipment,
   type LibraryExercise,
+  type MuscleGroup,
 } from '../data/exerciseLibrary'
 import type { EffortTag } from './types'
 import { uid } from './types'
@@ -23,7 +25,7 @@ export const EXERCISE_LIBRARY_STORAGE_KEY = 'tn.exerciseLibrary.v1'
 export type CustomExerciseInput = {
   name: string
   englishName?: string
-  category: LibraryCategory
+  muscleGroup: MuscleGroup
   muscleLabel: string
   equipment: LibraryEquipment
   defaultSets: number
@@ -43,7 +45,12 @@ export type CustomExerciseEntry = CustomExerciseInput & {
 
 export type CustomExerciseState = Record<string, CustomExerciseEntry>
 
-const CATEGORIES = new Set<string>(Object.keys(CATEGORY_GROUP))
+function groupOf(v: Record<string, unknown>): MuscleGroup | null {
+  if (typeof v.muscleGroup === 'string' && v.muscleGroup in MUSCLE_GROUP_META) return v.muscleGroup as MuscleGroup
+  // Entries saved before the taxonomy carried a coarse `category`.
+  if (typeof v.category === 'string') return LEGACY_CATEGORY_GROUP[v.category] ?? null
+  return null
+}
 const EFFORT = new Set<string>(['peak_strength', 'explosive', 'controlled_volume'])
 
 function text(v: unknown, max: number): string {
@@ -59,8 +66,8 @@ export function normalizeCustomExercises(raw: unknown): CustomExerciseState {
     const v = value as Record<string, unknown>
     const updatedAt = typeof v.updatedAt === 'string' && !Number.isNaN(Date.parse(v.updatedAt)) ? v.updatedAt : null
     const name = text(v.name, 80)
-    const category = typeof v.category === 'string' && CATEGORIES.has(v.category) ? (v.category as LibraryCategory) : null
-    if (!updatedAt || !name || !category) continue
+    const muscleGroup = groupOf(v)
+    if (!updatedAt || !name || !muscleGroup) continue
     const equipment = LIBRARY_EQUIPMENT.includes(v.equipment as LibraryEquipment)
       ? (v.equipment as LibraryEquipment)
       : 'משקל גוף'
@@ -70,8 +77,8 @@ export function normalizeCustomExercises(raw: unknown): CustomExerciseState {
       id,
       name,
       ...(text(v.englishName, 80) ? { englishName: text(v.englishName, 80) } : {}),
-      category,
-      muscleLabel: text(v.muscleLabel, 60) || CATEGORY_GROUP[category],
+      muscleGroup,
+      muscleLabel: text(v.muscleLabel, 60) || MUSCLE_GROUP_DEFAULT_LABEL[muscleGroup],
       equipment,
       defaultSets: sets,
       defaultReps: text(v.defaultReps, 40) || '8-10',
