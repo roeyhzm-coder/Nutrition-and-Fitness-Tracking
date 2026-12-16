@@ -1,3 +1,4 @@
+import type { DayType } from './trainingSequence'
 import { localDateKey } from './types'
 import {
   buildRelativeWeeklyConsistency,
@@ -23,6 +24,7 @@ export type MorningIllustrationKind =
   | 'pike'
   | 'superman'
   | 'handstand'
+  | 'handstandLift'
 
 export const MORNING_ILLUSTRATIONS: { kind: MorningIllustrationKind; label: string }[] = [
   { kind: 'vacuum', label: 'ואקום בטן' },
@@ -33,6 +35,7 @@ export const MORNING_ILLUSTRATIONS: { kind: MorningIllustrationKind; label: stri
   { kind: 'pike', label: 'הרמות פייק' },
   { kind: 'superman', label: 'החזקת סופרמן' },
   { kind: 'handstand', label: 'עמידת ידיים מול קיר' },
+  { kind: 'handstandLift', label: 'עמידת ידיים עם הרחקת רגליים' },
 ]
 
 export type MorningExercise = {
@@ -95,22 +98,21 @@ export type EveningItem = {
 export const EVENING_ITEM_IDS: readonly EveningItemId[] = ['gripper', 'flexbar']
 
 /**
- * 1:1 pairing with Morning A/B — every weekday has exactly one evening item.
- * A: Sun · Tue · Fri (0, 2, 5). B: Mon · Wed · Thu · Sat (1, 3, 4, 6).
+ * 1:1 pairing with Morning A/B, by the type of the day's workout in the
+ * training sequence (lib/trainingSequence): pull / combo → A, push / rest → B.
  */
-export const EVENING_DAYS: Readonly<Record<EveningDayType, readonly number[]>> = {
-  pull: [0, 2, 5],
-  push: [1, 3, 4, 6],
+export function eveningTypeFor(day: DayType): EveningDayType {
+  return day === 'pull' || day === 'combo' ? 'pull' : 'push'
 }
 export const EVENING_DAY_LABELS: Readonly<Record<EveningDayType, { title: string; days: string }>> = {
-  pull: { title: 'שגרה A', days: "א׳ · ג׳ · ו׳" },
-  push: { title: 'שגרה B', days: "ב׳ · ד׳ · ה׳ · ש׳" },
+  pull: { title: 'שגרה A', days: 'יום משיכה / משולב' },
+  push: { title: 'שגרה B', days: 'יום דחיפה / מנוחה' },
 }
 
 /** Schedule label per evening day type — prefixed at render time with the live item name. */
 export const EVENING_SCHEDULE_LEGEND: Readonly<Record<EveningDayType, string>> = {
-  pull: 'שגרה A - משיכה/משולב (א׳·ג׳·ו׳)',
-  push: 'שגרה B - דחיפה/מנוחה (ב׳·ד׳·ה׳·ש׳)',
+  pull: 'שגרה A · ביום משיכה / משולב',
+  push: 'שגרה B · ביום דחיפה / מנוחה',
 }
 
 /** Generic evening label used when no item name is available. */
@@ -253,20 +255,20 @@ export const MORNING_ROUTINE_LABELS: Record<MorningRoutineId, string> = {
 
 /**
  * 3-way pairing shown on the A/B switcher and section header:
- * morning routine · workout type · evening forearms · weekdays.
+ * morning routine · workout type · evening routine.
  */
 export const MORNING_ROUTINE_PAIRING: Record<
   MorningRoutineId,
   { line1: string; line2: string; header: string }
 > = {
   A: {
-    line1: 'משיכה / משולב · + שגרת ערב A',
-    line2: "א׳ · ג׳ · ו׳",
+    line1: 'יום משיכה / משולב',
+    line2: '+ שגרת ערב A',
     header: 'בוקר ליום משיכה / משולב · + שגרת ערב A',
   },
   B: {
-    line1: 'דחיפה / מנוחה · + שגרת ערב B',
-    line2: "ב׳ · ד׳ · ה׳ · ש׳",
+    line1: 'יום דחיפה / מנוחה',
+    line2: '+ שגרת ערב B',
     header: 'בוקר ליום דחיפה / מנוחה · + שגרת ערב B',
   },
 }
@@ -297,6 +299,14 @@ const SHARED_OPENERS: Omit<MorningExercise, 'id'>[] = [
     illustration: 'deepSquat',
   },
 ]
+
+/** Morning B exercise 5 since 2026-12-16 (was a static wall handstand). */
+const HANDSTAND_LIFT: Pick<MorningExercise, 'nameHe' | 'nameEn' | 'illustration'> = {
+  nameHe: 'עמידת ידיים מול קיר: הרחקת רגל לסירוגין ונגיעות של שתי הרגליים מהקיר',
+  nameEn: 'Chest-to-Wall Handstand',
+  illustration: 'handstandLift',
+}
+const PREVIOUS_HANDSTAND_NAME = 'עמידת ידיים מול קיר'
 
 function withIds(prefix: string, list: Omit<MorningExercise, 'id'>[]): MorningExercise[] {
   return list.map((exercise, i) => ({ ...exercise, id: `${prefix}${i + 1}` }))
@@ -369,13 +379,11 @@ export function defaultMorningRoutine(id: MorningRoutineId): MorningRoutineDef {
         illustration: 'superman',
       },
       {
-        nameHe: 'עמידת ידיים מול קיר',
-        nameEn: 'Chest-to-Wall Handstand',
+        ...HANDSTAND_LIFT,
         badge: '',
         target: '1:00',
         description: 'כתפיים יציבות, ההפך של התלייה',
         tip: 'לפני עמידת הידיים כדאי לסובב את שורשי כפות הידיים 10 שניות',
-        illustration: 'handstand',
       },
     ]),
   }
@@ -434,15 +442,17 @@ function parseExercise(raw: unknown, fallback: MorningExercise): MorningExercise
       : fallback.illustration
   const nameHe = str(raw.nameHe, fallback.nameHe, 80).trim()
   if (!nameHe) return null
+  // The previous seed row becomes the new exercise; a row the user renamed stays.
+  const upgrade = nameHe === PREVIOUS_HANDSTAND_NAME ? HANDSTAND_LIFT : null
   return {
     id: str(raw.id, fallback.id, 40) || fallback.id,
-    nameHe,
-    nameEn: str(raw.nameEn, '', 80),
+    nameHe: upgrade?.nameHe ?? nameHe,
+    nameEn: upgrade?.nameEn ?? str(raw.nameEn, '', 80),
     badge: str(raw.badge, '', 30),
     target: str(raw.target, '', 30),
     description: str(raw.description, '', 300),
     tip: str(raw.tip, '', 300),
-    illustration,
+    illustration: upgrade?.illustration ?? illustration,
   }
 }
 
@@ -645,18 +655,15 @@ export function buildMorningWeeks(
   })
 }
 
-/**
- * 1:1 with evening forearms: A on א׳·ג׳·ו׳ (pull/combo), B on ב׳·ד׳·ה׳·ש׳ (push/rest).
- */
+/** The routine already done today, else the one that pairs with the day's workout. */
 export function suggestedMorningRoutine(
   state: MorningRoutineState,
-  today = localDateKey(),
+  today: string,
+  dayType: DayType,
 ): MorningRoutineId {
   const todays = completionFor(state, today)
   if (todays?.routine) return todays.routine
-  const [y, m, d] = today.split('-').map(Number)
-  const dow = new Date(y || 1970, (m || 1) - 1, d || 1).getDay()
-  return EVENING_DAYS.pull.includes(dow) ? 'A' : 'B'
+  return eveningTypeFor(dayType) === 'pull' ? 'A' : 'B'
 }
 
 /**
@@ -720,8 +727,10 @@ export function morningWeekTone(count: number): { className: string; onDark: boo
   return { className: 'bg-white text-slate-600 border border-slate-200', onDark: false }
 }
 
-export function morningStatusLabel(count: number): string {
+export function morningStatusLabel(count: number, inProgress = false): string {
   if (count >= 7) return 'בונוס 7/7 — מעל היעד!'
   if (count >= MORNING_WEEKLY_TARGET) return 'עמדת ביעד השבועי'
-  return `חסרים ${MORNING_WEEKLY_TARGET - count} ימים ליעד`
+  return inProgress
+    ? `בתהליך · עוד ${MORNING_WEEKLY_TARGET - count} ליעד`
+    : `חסרו ${MORNING_WEEKLY_TARGET - count} ימים ליעד`
 }

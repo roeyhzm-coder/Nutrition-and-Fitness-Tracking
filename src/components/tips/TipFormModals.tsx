@@ -141,7 +141,6 @@ export function TipItemModal({ target, categories, onClose, onSave }: TipItemMod
 }
 
 const CATEGORY_SUGGESTIONS = [
-  'פוזינג אקטיבי',
   'דגשים לרגליים',
   'דגשים לכתפיים וידיים',
   'בטן וליבה',
@@ -198,7 +197,7 @@ export function CategoryModal({ category, categories, onClose, onSave }: Categor
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             maxLength={CATEGORY_TITLE_MAX}
-            placeholder="למשל: פוזינג אקטיבי"
+            placeholder="למשל: התאוששות"
             aria-label="שם הקטגוריה"
             aria-invalid={duplicate}
             autoFocus

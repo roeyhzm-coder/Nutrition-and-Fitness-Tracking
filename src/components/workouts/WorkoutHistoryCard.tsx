@@ -1,6 +1,10 @@
 import { useState } from 'react'
 import { ChevronDown, Trash2 } from 'lucide-react'
+import { useAppData } from '../../context/AppDataContext'
 import { useWorkoutSession } from '../../context/WorkoutSessionContext'
+import { parseInteger } from '../../lib/numericInput'
+import { workoutDurationMin } from '../../lib/workoutDuration'
+import { NumericInput } from '../ui/NumericInput'
 import { isDurationTrackedExercise } from '../../lib/exerciseDefaults'
 import type { LoggedExercise, WorkoutLog } from '../../lib/types'
 import { parseLocalDateKey } from '../../lib/types'
@@ -16,13 +20,6 @@ const dateFormat = new Intl.DateTimeFormat('he-IL', {
   year: 'numeric',
 })
 const timeFormat = new Intl.DateTimeFormat('he-IL', { hour: '2-digit', minute: '2-digit' })
-
-function durationMin(log: WorkoutLog) {
-  return Math.max(
-    1,
-    Math.round((new Date(log.completedAt).getTime() - new Date(log.startedAt).getTime()) / 60000),
-  )
-}
 
 function isSecondsExercise(ex: LoggedExercise) {
   return isDurationTrackedExercise({
@@ -42,7 +39,28 @@ function volumeKg(log: WorkoutLog) {
 
 function LogItem({ log }: { log: WorkoutLog }) {
   const { deleteWorkoutLog } = useWorkoutSession()
+  const { coach, updateCoach } = useAppData()
   const [open, setOpen] = useState(false)
+  const meta = coach.workoutMeta[log.id]
+  const duration = workoutDurationMin(log, meta)
+  const [durationDraft, setDurationDraft] = useState('')
+
+  function saveDuration() {
+    const minutes = parseInteger(durationDraft)
+    if (minutes == null || minutes <= 0) return
+    updateCoach((prev) => ({
+      ...prev,
+      workoutMeta: {
+        ...prev.workoutMeta,
+        [log.id]: {
+          ...(prev.workoutMeta[log.id] ?? { minimal: false, jointPain: null, jointArea: '' }),
+          durationMin: minutes,
+          updatedAt: new Date().toISOString(),
+        },
+      },
+    }))
+    setDurationDraft('')
+  }
   const performed = parseLocalDateKey(workoutPerformedOn(log))
   const completed = new Date(log.completedAt)
   const setCount = log.exercises.reduce((n, e) => n + e.sets.length, 0)
@@ -59,8 +77,8 @@ function LogItem({ log }: { log: WorkoutLog }) {
         >
           <p className="font-semibold text-text">{log.workoutName}</p>
           <p className="mt-0.5 text-xs text-muted">
-            {dateFormat.format(performed)} · {timeFormat.format(completed)} ·{' '}
-            {durationMin(log)} דק׳
+            {dateFormat.format(performed)} · {timeFormat.format(completed)}
+            {duration != null ? ` · ${duration} דק׳` : ' · משך לא ידוע'}
           </p>
           <p className="mt-0.5 text-xs text-muted">
             {log.exercises.length} תרגילים · {setCount} סטים
@@ -69,6 +87,18 @@ function LogItem({ log }: { log: WorkoutLog }) {
             {log.programName}
             {log.blockNumber != null ? ` · בלוק ${log.blockNumber}` : ''}
           </p>
+          {meta?.minimal || meta?.jointPain ? (
+            <span className="mt-1 flex flex-wrap gap-1 text-[10px] font-bold">
+              {meta.minimal ? (
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-900">גרסת מינימום</span>
+              ) : null}
+              {meta.jointPain ? (
+                <span className="rounded-full bg-rose-100 px-2 py-0.5 text-rose-800">
+                  כאב מפרק{meta.jointArea ? `: ${meta.jointArea}` : ''}
+                </span>
+              ) : null}
+            </span>
+          ) : null}
         </button>
         <ChevronDown
           className={`mt-1 size-4 shrink-0 text-muted transition ${open ? 'rotate-180' : ''}`}
@@ -101,6 +131,33 @@ function LogItem({ log }: { log: WorkoutLog }) {
               </p>
             </li>
           ))}
+          <li>
+            <form
+              className="flex items-center gap-2 pt-1 text-xs text-muted"
+              onSubmit={(e) => {
+                e.preventDefault()
+                saveDuration()
+              }}
+            >
+              <label className="flex items-center gap-2">
+                משך האימון (דק׳)
+                <NumericInput
+                  decimals={0}
+                  value={durationDraft}
+                  onChange={setDurationDraft}
+                  placeholder={duration != null ? String(duration) : '60'}
+                  className="field w-20 text-center"
+                />
+              </label>
+              <button
+                type="submit"
+                disabled={!durationDraft}
+                className="min-h-10 rounded-xl bg-blue-600 px-3 font-bold text-white disabled:opacity-40"
+              >
+                שמור
+              </button>
+            </form>
+          </li>
         </ul>
       ) : null}
     </li>
@@ -126,7 +183,7 @@ export function WorkoutHistoryCard({ limit, collapseAfter }: WorkoutHistoryCardP
     <Card title={`היסטוריית אימונים · ${workoutLogs.length}`}>
       {shown.length === 0 ? (
         <p className="text-sm text-muted">
-          עדיין אין אימונים שמורים. התחל אימון מהלוח השבועי כדי לתעד ביצוע.
+          עדיין אין אימונים שמורים. התחל את האימון הבא ברצף כדי לתעד ביצוע.
         </p>
       ) : (
         <>

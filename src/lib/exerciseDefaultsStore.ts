@@ -372,6 +372,7 @@ export function withStoredDefaults<T extends Exercise>(
   map: ExerciseDefaultsMap,
   blockId?: string | null,
 ): T {
+  if (ex.fixedPrescription) return withStoredNotes(ex, map)
   const block = blockId ? map[blockExerciseKey(blockId, ex.name)] : undefined
   if (block && !block.notesOnly) {
     // Same rule as resolveExerciseDefaults: a definition stamped at / after the

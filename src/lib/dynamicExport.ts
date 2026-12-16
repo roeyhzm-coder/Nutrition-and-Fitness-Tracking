@@ -2,10 +2,8 @@ import type { BodyMeasurement } from './bodyMeasurements'
 import { toBodyMeasurementExportRow } from './bodyMeasurements'
 import type {
   ActivityLog,
-  CustomHabit,
   FocusTrack,
   FoodLogEntry,
-  HabitChecks,
   LifestyleLogs,
   Routine,
   SetLog,
@@ -29,8 +27,6 @@ export type DynamicExportInput = {
   weightLogs?: WeightEntry[]
   bodyMeasurements?: BodyMeasurement[]
   body_measurements_history?: unknown
-  habits?: CustomHabit[]
-  habitChecks?: HabitChecks
   lifestyleLogs?: LifestyleLogs
   [extra: string]: unknown
 }
@@ -94,20 +90,6 @@ function explodeFocusCompletions(tracks: FocusTrack[]): Record<string, unknown>[
   )
 }
 
-function explodeHabitChecks(
-  habits: CustomHabit[],
-  checks: HabitChecks,
-): Record<string, unknown>[] {
-  const labels = new Map(habits.map((h) => [h.id, h.label]))
-  return Object.entries(checks).flatMap(([date, ids]) =>
-    (ids ?? []).map((id) => ({
-      date,
-      habitId: id,
-      habitLabel: labels.get(id) ?? id,
-    })),
-  )
-}
-
 function explodeLifestyle(logs: LifestyleLogs): Record<string, unknown>[] {
   return Object.entries(logs).map(([date, entry]) => ({
     date,
@@ -150,15 +132,12 @@ export function collectExportEntities(
     body_measurements_history: (
       input.bodyMeasurements ?? []
     ).map((row) => toBodyMeasurementExportRow(row)),
-    habits: asRecords(input.habits),
-    habitChecks: explodeHabitChecks(input.habits ?? [], input.habitChecks ?? {}),
     lifestyleLogs: explodeLifestyle(input.lifestyleLogs ?? {}),
   }
 
   const reserved = new Set([
     ...Object.keys(known),
     'generatedAt',
-    'habitChecks',
     'lifestyleLogs',
     'bodyMeasurements',
     'body_measurements_history',

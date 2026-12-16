@@ -887,13 +887,12 @@ export type BlockSettingsPatch = {
   blockTitle: string
   blockStartDate: string
   blockWeeks: number
-  deloadWeeks: number[]
   benchmarkWeek: number
 }
 
 const WEEK_PRESETS = [8, 10, 12] as const
 
-/** Block name, dates (start + duration ⇄ end date), deload and benchmark weeks. */
+/** Block name, dates (start + duration ⇄ end date), and the benchmark week. */
 export function SkillBlockSettingsModal({
   open,
   state,
@@ -911,7 +910,6 @@ export function SkillBlockSettingsModal({
   const [theme, setTheme] = useState(state.blockTitle)
   const [start, setStart] = useState(state.blockStartDate)
   const [weeks, setWeeks] = useState(String(state.blockWeeks))
-  const [deload, setDeload] = useState(state.deloadWeeks.join(', '))
   const [benchmark, setBenchmark] = useState(String(state.benchmarkWeek))
   const [custom, setCustom] = useState(false)
   useEffect(() => {
@@ -920,7 +918,6 @@ export function SkillBlockSettingsModal({
     setTheme(state.blockTitle)
     setStart(state.blockStartDate)
     setWeeks(String(state.blockWeeks))
-    setDeload(state.deloadWeeks.join(', '))
     setBenchmark(String(state.benchmarkWeek))
     setCustom(!WEEK_PRESETS.includes(state.blockWeeks as (typeof WEEK_PRESETS)[number]))
   }, [open, state])
@@ -948,10 +945,6 @@ export function SkillBlockSettingsModal({
             blockTitle: theme.trim(),
             blockStartDate: start,
             blockWeeks: totalWeeks,
-            deloadWeeks: deload
-              .split(/[,\s]+/)
-              .map((x) => Math.round(Number(x)))
-              .filter((n) => Number.isFinite(n) && n > 0 && n <= totalWeeks),
             benchmarkWeek: Math.min(totalWeeks, Math.max(1, Math.round(parseDecimal(benchmark) ?? totalWeeks))),
           })
         }}
@@ -1026,7 +1019,6 @@ export function SkillBlockSettingsModal({
           </label>
         </div>
         <div className="grid grid-cols-2 gap-2">
-          <TextField label="שבועות דילואד (בפסיקים)" value={deload} onChange={setDeload} maxLength={60} />
           <label className="block text-xs text-muted">
             שבוע מבחנים
             <NumericInput decimals={0} value={benchmark} onChange={setBenchmark} />

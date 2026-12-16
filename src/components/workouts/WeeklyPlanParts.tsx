@@ -22,7 +22,7 @@ export function DayPlanSelect({ day }: { day: WorkoutDay }) {
 
   return (
     <label className="block text-xs text-muted">
-      אימון ליום {day.title}
+      {day.title}
       <select
         value={value}
         onChange={(e) => {
@@ -30,7 +30,7 @@ export function DayPlanSelect({ day }: { day: WorkoutDay }) {
           if (next === CUSTOM) return
           if (
             value === CUSTOM &&
-            !window.confirm('להחליף את האימון המותאם של היום? התרגילים הנוכחיים יימחקו.')
+            !window.confirm('להחליף את האימון המותאם במקום הזה? התרגילים הנוכחיים יימחקו.')
           ) {
             return
           }
@@ -67,9 +67,12 @@ export function DayPlanSelect({ day }: { day: WorkoutDay }) {
 export function StartWorkoutButton({
   day,
   className = '',
+  minimal = false,
 }: {
   day: WorkoutDay
   className?: string
+  /** Starts the minimum version (first exercises only). */
+  minimal?: boolean
 }) {
   const { workoutTemplates } = useAppData()
   const { activeWorkout, startFlexibleWorkout } = useWorkoutSession()
@@ -78,10 +81,10 @@ export function StartWorkoutButton({
   const isThisDay = activeWorkout?.dayId === day.id
   const otherActive = !!activeWorkout && !isThisDay
 
-  if (day.isRest || !hasExercises) return null
+  if (day.isRest || !hasExercises || (minimal && activeWorkout)) return null
   return (
     <Button
-      variant="accent"
+      variant={minimal ? 'surface' : 'accent'}
       className={className}
       onClick={() =>
         startFlexibleWorkout({
@@ -89,13 +92,14 @@ export function StartWorkoutButton({
           exercises,
           dayId: day.id,
           dayNumber: day.dayNumber,
-          estimatedCalories: estimatedCaloriesForDay(day, workoutTemplates),
+          estimatedCalories: minimal ? null : estimatedCaloriesForDay(day, workoutTemplates),
+          minimal,
         })
       }
       title={otherActive ? 'יש אימון פעיל אחר — הוא ייפתח' : undefined}
     >
-      <Play className="size-3.5" strokeWidth={2} />
-      {isThisDay ? 'המשך אימון' : otherActive ? 'לאימון הפעיל' : 'התחל עכשיו'}
+      {minimal ? null : <Play className="size-3.5" strokeWidth={2} />}
+      {minimal ? 'גרסת מינימום' : isThisDay ? 'המשך אימון' : otherActive ? 'לאימון הפעיל' : 'התחל עכשיו'}
     </Button>
   )
 }

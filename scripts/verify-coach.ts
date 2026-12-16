@@ -1,0 +1,220 @@
+/**
+ * Verifies the coaching logic: workout sequence, weight trend, deload signals,
+ * name merges, durations, body-log ratio and the order of the AI export.
+ *
+ * Run: npm run verify:coach   (DUMP=1 also prints the whole export)
+ */
+import { createOfficialPrograms, SEED_WORKOUT_TEMPLATES } from '../src/data/workouts'
+import { DEFAULT_GOAL, DEFAULT_PROFILE, DEFAULT_MACRO_BULK } from '../src/data/defaults'
+import { exerciseFigureKind } from '../src/components/ExerciseStickmanSvg'
+import { buildBenchmarkCandidates, withBlockBaseline } from '../src/lib/blockCycle'
+import { bodyLogHistory, shoulderWaistRatio, type BodyLogState } from '../src/lib/bodyLog'
+import { createDefaultCoach, mergeCoach, normalizeCoach, outsideVolumeLine, liveHabits } from '../src/lib/coach'
+import { deloadStatus } from '../src/lib/deloadSignals'
+import { buildAiExportPrompt, buildWeeklyCountRows, parseImportSyncedState } from '../src/lib/exportPrompt'
+import { buildExportJson } from '../src/lib/dynamicExport'
+import { createDefaultMorningState } from '../src/lib/morningRoutine'
+import { answerMerge, mergeCandidates } from '../src/lib/nameMerge'
+import { setApprovedMerges, resolveExerciseAlias } from '../src/lib/exerciseAliases'
+import { createDefaultSkillTree } from '../src/lib/skillTree'
+import { dayWorkoutName, planForDate, sequenceDays, sequenceWarnings } from '../src/lib/trainingSequence'
+import { localDateKey, normalizeProfile, type WeightEntry, type WorkoutLog } from '../src/lib/types'
+import { computeWeightTrend } from '../src/lib/weightAnalytics'
+import { workoutDurationMin } from '../src/lib/workoutDuration'
+
+let failures = 0
+function check(label: string, ok: boolean, detail = '') {
+  if (!ok) failures += 1
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${detail ? ` — ${detail}` : ''}`)
+}
+
+const today = localDateKey()
+function daysAgo(n: number): string {
+  const d = new Date()
+  d.setDate(d.getDate() - n)
+  return localDateKey(d)
+}
+let seq = 0
+function log(date: string, workoutName: string, exercises: [string, [number, number][]][], minutes = 60): WorkoutLog {
+  const start = new Date(`${date}T17:00:00`)
+  return {
+    id: `log-${(seq += 1)}`,
+    programId: 'program-block-3',
+    programName: 'בלוק 3',
+    dayId: 'd',
+    dayNumber: 1,
+    workoutName,
+    startedAt: start.toISOString(),
+    completedAt: new Date(start.getTime() + minutes * 60000).toISOString(),
+    performedOn: date,
+    estimatedCalories: null,
+    exercises: exercises.map(([name, sets]) => ({
+      exerciseId: name,
+      name,
+      targetSets: sets.length,
+      targetReps: '',
+      sets: sets.map(([weightKg, reps]) => ({ weightKg, reps, done: true })),
+    })),
+  } as WorkoutLog
+}
+
+const days = createOfficialPrograms().find((p) => p.id === 'program-block-3')!.days
+
+// --- sequence
+const seqDays = sequenceDays(days)
+check('five workouts in the sequence', seqDays.length === 5, seqDays.map(dayWorkoutName).join(' ← '))
+check('no history → first workout', planForDate({ days, logs: [] }).day?.id === seqDays[0]!.id)
+const names = seqDays.map(dayWorkoutName)
+for (let i = 0; i < 5; i++) {
+  const plan = planForDate({ days, logs: [log(daysAgo(i + 1), names[i]!, [])] })
+  check(`after "${names[i]}" comes "${names[(i + 1) % 5]}"`, dayWorkoutName(plan.day!) === names[(i + 1) % 5])
+}
+const restDay = planForDate({
+  days,
+  logs: [log(daysAgo(1), names[0]!, [])],
+  choices: { [today]: { kind: 'rest', dayId: null, updatedAt: '' } },
+})
+check('rest today keeps the next workout waiting', restDay.type === 'rest' && dayWorkoutName(restDay.next!) === names[1])
+check(
+  'three days in a row → soft warning',
+  sequenceWarnings({ days, logs: [1, 2, 3].map((n) => log(daysAgo(n), names[1]!, [])) }, seqDays[2]!).length > 0,
+)
+check('mini-session does not move the sequence', planForDate({ days, logs: [log(today, 'מיני-סשן: עמידת ידיים', [])] }).source === 'sequence')
+
+// --- weight trend
+const ctx = { phaseType: 'bulk' as const, rateMinKg: 0.1, rateMaxKg: 0.25 }
+const weights = (perWeek: [number, number, number]): WeightEntry[] =>
+  perWeek.flatMap((kg, w) =>
+    Array.from({ length: 7 }, (_, i) => ({ id: `w${w}-${i}`, weightKg: kg, loggedAt: `${daysAgo(w * 7 + i)}T07:00:00.000Z` }) as WeightEntry),
+  )
+check('0.2 kg/week is in range', computeWeightTrend(weights([71.4, 71.2, 71.0]), ctx).status === 'on_track')
+check('one high week is not an alarm', computeWeightTrend(weights([71.7, 71.2, 71.0]), ctx).status === 'watch')
+check('two high weeks → remove one carb serving', computeWeightTrend(weights([72.0, 71.5, 71.0]), ctx).action.includes('להוריד'))
+check('two low weeks → add a serving', computeWeightTrend(weights([71.0, 71.0, 71.0]), ctx).action.includes('להוסיף'))
+
+// --- habits, profile
+const coach = createDefaultCoach()
+check('calf volume line', !!outsideVolumeLine(liveHabits(coach))?.includes('~45') && !!outsideVolumeLine(liveHabits(coach))?.includes('~315'))
+const once = normalizeProfile(DEFAULT_PROFILE)
+check('creatine added once', once.supplements.split('קריאטין').length === 2 && normalizeProfile(once).supplements === once.supplements)
+check('creatine removed by the user stays removed', normalizeProfile({ ...once, supplements: '' }).supplements === '')
+
+// --- durations
+check('real duration', workoutDurationMin(log(today, names[0]!, [], 62)) === 62)
+check('a one-minute timer is unknown, not "1 minute"', workoutDurationMin(log(today, names[0]!, [], 1)) === null)
+
+// --- strength: one peak, opening from the log
+const pike = 'לחיצת כתפיים Pike ברגליים מוגבהות (Elevated Pike Push-ups)'
+const rdl = 'דדליפט רומני ברגל אחת (Single-Leg RDL)'
+const history = [
+  log(daysAgo(40), 'דחיפה 3', [[pike, [[0, 5]]], [rdl, [[5.5, 8]]]]),
+  log(daysAgo(30), 'דחיפה 3', [[pike, [[0, 8]]], [rdl, [[8, 8]]]]),
+  log(daysAgo(20), 'דחיפה 3', [[pike, [[0, 5]]], [rdl, [[12, 8]]]]),
+]
+const candidates = withBlockBaseline(
+  buildBenchmarkCandidates({ days, workoutLogs: history, setLogs: [], since: daysAgo(60), includeRetired: true }),
+  {
+    id: 'b', blockStartDate: daysAgo(60), recordedAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    rows: [{ exerciseName: rdl, kind: 'loaded', load: { weightKg: 12, reps: 8 }, source: 'handover' }],
+  } as unknown as Parameters<typeof withBlockBaseline>[1],
+)
+const row = (name: string) => candidates.find((c) => c.exerciseName === name)
+check('Pike: last 5, peak 8', row(pike)?.last?.reps === 5 && row(pike)?.peak?.reps === 8)
+check('single-leg RDL opens at 5.5 from the log', row(rdl)?.baseline?.weightKg === 5.5)
+
+const stale = [12, 5.5, 5.5, 8, 9].map((kg, i) => log(daysAgo(40 - i * 4), 'דחיפה 3', [[rdl, [[kg, 6]]]]))
+const opened = buildBenchmarkCandidates({ days, workoutLogs: stale, setLogs: [], since: daysAgo(60), includeRetired: true }).find(
+  (c) => c.exerciseName === rdl,
+)
+check('a prefilled 12 kg before weeks of 5.5 is not the opening', opened?.baseline?.weightKg === 5.5 && opened.peak?.weightKg === 9)
+
+// --- merges: offered, never applied alone
+const dup = [
+  log(daysAgo(50), 'משיכה 1', [['מתח כבד בפרונציה', [[20, 5]]]]),
+  log(daysAgo(45), 'משיכה 1', [['מתח כבד פרונציה', [[20, 5]]]]),
+]
+const offers = mergeCandidates(dup, days, {})
+check('similar names are offered', offers.length > 0, offers.map((o) => `${o.from} → ${o.to}`).join(' | '))
+check('nothing is merged before approval', resolveExerciseAlias(dup[0]!.exercises[0]!.name) === dup[0]!.exercises[0]!.name)
+if (offers[0]) {
+  const merged = answerMerge(coach, offers[0], 'merged')
+  setApprovedMerges(Object.values(merged.merges))
+  check('approved merge resolves to one name', resolveExerciseAlias(offers[0].from) === offers[0].to)
+  setApprovedMerges([])
+}
+
+// --- deload
+const pains = [log(daysAgo(4), names[0]!, []), log(daysAgo(1), names[1]!, [])]
+const meta = Object.fromEntries(
+  pains.map((l) => [l.id, { minimal: false, jointPain: true, jointArea: 'מרפק', durationMin: null, updatedAt: '' }]),
+)
+const deload = deloadStatus({ logs: pains, meta, weekSignals: {}, weekStartsOn: 0, blockStart: daysAgo(40) })
+check('joint pain over 48 hours = one signal, no deload yet', deload.painSignal && deload.signals === 1 && !deload.recommend)
+
+// --- new stickmen
+for (const [name, kind] of [
+  ['Wall HSPU טווח מלא, חזה לקיר (Full Chest-to-Wall HSPU)', 'hspuFull'],
+  ['דדליפט רומני בעמידת B עם 2 משקולות (B-Stance RDL)', 'bStanceRdl'],
+  ['לחיצת חזה בשיפוע חיובי עם משקולות (30 מעלות)', 'inclinePress'],
+  ['פשיטת מרפקים מעל הראש עם משקולת אחת (Overhead Triceps Extension)', 'overheadExtension'],
+  ["ג'אמפ סקוואט עם משקולות יד (Dumbbell Jump Squat)", 'jumpSquat'],
+  ['הרמת רגליים ישרות למוט (Toes To Bar)', 'toesToBar'],
+  ['משיכות עקבים/בהונות מהקיר בעמידת ידיים (Heel & Toe Pulls)', 'heelPulls'],
+  ['תרגול עלייה בבעיטה ליד הקיר (Kick-up Practice)', 'kickUp'],
+  ['מתיחת צפרדע + נדנודי מקרבים (Frog Stretch)', 'frogStretch'],
+  ['ישיבה בפישוק עם הטיה קדימה (Pancake)', 'pancake'],
+  ['עמידת ידיים מול קיר: הרחקת רגל לסירוגין ונגיעות של שתי הרגליים מהקיר', 'handstandLegLift'],
+  ['הרמות עקב על רגל אחת', 'singleLegCalfRaise'],
+  ['עמידה על רגל אחת', 'singleLegStand'],
+] as const) {
+  check(`figure: ${name}`, exerciseFigureKind(name) === kind, exerciseFigureKind(name))
+}
+
+// --- export
+const bodyLog: BodyLogState = {
+  a: {
+    id: 'a', date: daysAgo(23), bodyFatPct: 13, waistCm: 77.5, neckCm: 37, chestCm: 100, armCm: 35, shouldersCm: 118, thighCm: 55, calfCm: 36,
+    navyFatPct: null, weightKg: 71.3, note: '', updatedAt: new Date().toISOString(),
+  },
+}
+check('shoulder:waist ratio', shoulderWaistRatio(bodyLog.a!) === 1.52)
+const tree = { ...createDefaultSkillTree(today), blockStartDate: daysAgo(60) }
+const minimalLog = log(daysAgo(2), names[0]!, [['מתח בנים', [[25, 2]]]], 25)
+coach.workoutMeta[minimalLog.id] = { minimal: true, jointPain: false, jointArea: '', durationMin: null, updatedAt: new Date().toISOString() }
+const logs = [...history, minimalLog]
+const setLogs = logs.flatMap((l) =>
+  l.exercises.flatMap((e) =>
+    e.sets.map((s, i) => ({ id: `${l.id}-${e.name}-${i}`, exerciseId: e.name, exerciseName: e.name, dayId: 'd', weightKg: s.weightKg ?? 0, reps: s.reps ?? 0, rpe: 0, loggedAt: l.completedAt })),
+  ),
+)
+const goal = { ...DEFAULT_GOAL, startDate: '2026-10-08' }
+const prompt = buildAiExportPrompt({
+  setLogs, weightLogs: weights([71.4, 71.2, 71.0]), foodLogs: [], macroTargets: DEFAULT_MACRO_BULK, goal, phase: 'bulk',
+  workoutDays: days, workoutTemplates: SEED_WORKOUT_TEMPLATES, profile: once, activityLogs: [], lifestyleLogs: {}, phaseHistory: [],
+  workoutLogs: logs, activeProgramId: 'program-block-3', activeProgramName: 'בלוק 3', routines: [], focusTracks: [],
+  consistencyDayMarks: {}, consistencyWeekNotes: {}, weekStartsOn: 0, savedMeals: [], recipes: [], bodyMeasurements: [],
+  morningRoutine: createDefaultMorningState(), skillTree: tree,
+  bodyLogHistory: bodyLogHistory(bodyLog, { weightLogs: [], blockStartDate: tree.blockStartDate }), coach,
+})
+const order = [
+  coach.goal.text.trim().split('\n')[0]!, '## מדדי גוף', '## מגמת משקל', '## המחזור הנוכחי', '## רקע מתודולוגי', '## עקביות אימונים',
+  '## התוכנית הפעילה', '## מיני-סשנים', '=== התקדמות כוח', '=== עץ מיומנויות', '## שגרת בוקר', '## הרגלי אורח חיים קבועים',
+  '## סימני דילואד', '## הנחיית כיול ל-AI',
+]
+const at = order.map((s) => prompt.indexOf(s))
+check('export sections exist, in the agreed order', at.every((n, i) => n >= 0 && (i === 0 ? n === 0 : n > at[i - 1]!)), at.join(','))
+check('goal text is exported word for word', prompt.includes(coach.goal.text.trim()))
+check('no posing, no 3-phase skeleton', !/פוזינג|Blueprint|210 ימים|פריצה למשקל שיא/.test(prompt))
+check('body fat carries date and weight', /13\.0?% · נמדד \d+\.\d+\.\d{4} ב-71\.3 ק"ג/.test(prompt))
+const current = buildWeeklyCountRows({ setLogs, phaseStart: goal.startDate, target: 4, dayMarks: {}, weekNotes: {}, weekStartsOn: 0 }).find((r) => r.inProgress)!
+check('the running week is neutral', prompt.includes(`השבוע הנוכחי (שבוע ${current.week}): ${current.completed}/4, בתהליך`))
+check('minimum versions are listed', prompt.includes('גרסאות מינימום (נספרות כאימון): 1'))
+
+// --- JSON round trip
+const restored = parseImportSyncedState(buildExportJson({ coach: [coach], bodyLog: [bodyLog] }))
+check('JSON keeps goal, habits, extras and calf', JSON.stringify(restored.coach) === JSON.stringify(normalizeCoach(coach)) && restored.bodyLog?.a?.calfCm === 36)
+check('import never overwrites newer data', mergeCoach(normalizeCoach(coach), restored.coach!).workoutMeta[minimalLog.id]?.minimal === true)
+
+if (process.env.DUMP) console.log(`\n${prompt}`)
+console.log(failures ? `\n${failures} check(s) failed` : '\nall checks passed')
+process.exit(failures ? 1 : 0)

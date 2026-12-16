@@ -1,10 +1,11 @@
 import { useState, type MouseEvent } from 'react'
 import { CalendarRange, Pencil, Settings2 } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
-import { useLocalStorage } from '../../hooks/useLocalStorage'
+import { useTrainingSequence } from '../../hooks/useTrainingSequence'
+import { dayWorkoutName, planForDate } from '../../lib/trainingSequence'
 import {
   consistencyWorkoutOptions,
-  scheduledWorkoutForDate,
+  INDEPENDENT_WORKOUT,
   type ConsistencyWorkoutOption,
 } from '../../lib/weekPlan'
 import {
@@ -12,12 +13,10 @@ import {
   parseDayMark,
   parseWeekStartDay,
   WEEK_START_OPTIONS,
-  WEEK_START_STORAGE_KEY,
   weekTone,
   type ConsistencyDayMarks,
   type DaySlot,
   type WeekConsistency,
-  type WeekStartDay,
 } from '../../lib/weeklyConsistency'
 import { Button } from '../ui/button'
 import { AllTimeWeeksTracker } from './AllTimeWeeksTracker'
@@ -42,18 +41,20 @@ function slotLabel(slot: DaySlot, fallbackName?: string) {
 
 function WeekRow({
   week,
+  bonusTarget,
   scheduledName,
   onToggleDay,
   onEditDay,
   onEditCount,
 }: {
   week: WeekConsistency
+  bonusTarget: number
   scheduledName: (date: string) => string | undefined
   onToggleDay: (slot: DaySlot) => void
   onEditDay: (slot: DaySlot) => void
   onEditCount: (week: WeekConsistency) => void
 }) {
-  const tone = weekTone(week.completed, week.target)
+  const tone = weekTone(week.completed, week.target, week.inProgress)
   const startLabel = week.start.toLocaleDateString('he-IL', {
     day: 'numeric',
     month: 'short',
@@ -75,7 +76,9 @@ function WeekRow({
           ? 'border-cyan-200 bg-cyan-50'
           : tone === 'green'
             ? 'border-blue-200 bg-blue-50'
-            : 'border-orange-200 bg-orange-50'
+            : tone === 'neutral'
+              ? 'border-slate-200 bg-white'
+              : 'border-orange-200 bg-orange-50'
       }`}
     >
       <div className="flex items-center justify-between gap-3">
@@ -84,7 +87,16 @@ function WeekRow({
           className="min-w-0 flex-1 text-right"
           onClick={() => onEditCount(week)}
         >
-          <p className="font-semibold text-text">שבוע {week.weekNumber}</p>
+          <p className="font-semibold text-text">
+            שבוע {week.weekNumber}
+            {week.completed >= bonusTarget ? (
+              <span className="ms-2 rounded-full bg-cyan-600 px-2 py-0.5 text-[10px] font-bold text-white">בונוס</span>
+            ) : week.completed >= week.target ? (
+              <span className="ms-2 text-xs font-medium text-cyan-700">עמד ביעד</span>
+            ) : week.inProgress ? (
+              <span className="ms-2 text-xs font-medium text-muted">בתהליך</span>
+            ) : null}
+          </p>
           <p className="mt-1 text-xs text-muted">
             {startLabel} – {endLabel}
           </p>
@@ -98,7 +110,9 @@ function WeekRow({
               ? 'bg-cyan-50 text-cyan-700'
               : tone === 'green'
                 ? 'bg-blue-50 text-blue-700'
-                : 'bg-orange-50 text-orange-700',
+                : tone === 'neutral'
+                  ? 'bg-slate-100 text-slate-700'
+                  : 'bg-orange-50 text-orange-700',
           ].join(' ')}
           aria-label={`עריכת ספירה ${week.completed} מתוך ${week.target}`}
         >
@@ -152,20 +166,19 @@ export function WeeklyConsistencyTracker() {
     setWeekConsistencyCount,
     consistencyWeekNotes,
     setWeekNote,
-    activeProgram,
+    weekStartsOn,
+    setWeekStartsOn,
+    coach,
     workoutTemplates,
   } = useAppData()
   const [historyOpen, setHistoryOpen] = useState(false)
   const [editWeek, setEditWeek] = useState<WeekConsistency | null>(null)
   const [countInput, setCountInput] = useState('0')
   const [pickerDate, setPickerDate] = useState<string | null>(null)
-  const [storedWeekStart, setStoredWeekStart] = useLocalStorage<WeekStartDay>(
-    WEEK_START_STORAGE_KEY,
-    0,
-  )
-  const weekStartsOn = parseWeekStartDay(storedWeekStart)
+  const { input: sequenceInput } = useTrainingSequence()
 
-  const targetPerWeek = goal.weeklyWorkoutTarget || 5
+  const targetPerWeek = goal.weeklyWorkoutTarget || 4
+  const bonusTarget = Math.max(targetPerWeek + 1, coach.cycle.weeklyBonusTarget)
   const options = consistencyWorkoutOptions(workoutTemplates)
 
   const preview = buildRelativeWeeklyConsistency(setLogs, goal.startDate, {
@@ -184,7 +197,9 @@ export function WeeklyConsistencyTracker() {
   })
 
   function scheduledFor(date: string): ConsistencyWorkoutOption {
-    return scheduledWorkoutForDate(activeProgram, date)
+    const day = planForDate(sequenceInput, date).day
+    if (!day) return INDEPENDENT_WORKOUT
+    return { id: day.sessions[0]?.sourceTemplateId || day.id, name: dayWorkoutName(day) }
   }
 
   function assignedFor(date: string): ConsistencyWorkoutOption {
@@ -278,7 +293,7 @@ export function WeeklyConsistencyTracker() {
                 <DropdownMenuRadioGroup
                   value={String(weekStartsOn)}
                   onValueChange={(next) =>
-                    setStoredWeekStart(parseWeekStartDay(next))
+                    setWeekStartsOn(parseWeekStartDay(next))
                   }
                 >
                   {WEEK_START_OPTIONS.map((option) => (
@@ -292,7 +307,7 @@ export function WeeklyConsistencyTracker() {
                 </DropdownMenuRadioGroup>
               </DropdownMenuContent>
             </DropdownMenu>
-            <span className="text-xs text-muted">יעד {targetPerWeek}/שבוע</span>
+            <span className="text-xs text-muted">יעד {targetPerWeek} · בונוס {bonusTarget}</span>
           </div>
         }
       >
@@ -304,6 +319,7 @@ export function WeeklyConsistencyTracker() {
             <WeekRow
               key={week.weekKey}
               week={week}
+              bonusTarget={bonusTarget}
               scheduledName={(date) => scheduledFor(date).name}
               onToggleDay={handleToggleDay}
               onEditDay={handleEditDay}
@@ -439,7 +455,7 @@ export function WeeklyConsistencyTracker() {
             />
           </label>
           <div className="flex flex-wrap gap-2">
-            {[0, 1, 2, 3, 4, 5].map((n) => (
+            {[0, 1, 2, 3, 4, 5, 6, 7].map((n) => (
               <button
                 key={n}
                 type="button"
@@ -451,7 +467,7 @@ export function WeeklyConsistencyTracker() {
                     : 'bg-slate-100 text-muted',
                 ].join(' ')}
               >
-                {n}/{targetPerWeek}
+                {n}
               </button>
             ))}
           </div>

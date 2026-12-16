@@ -7,7 +7,7 @@ import {
 import { Modal } from '../ui/Modal'
 
 export const WEEKS_PER_PAGE = 10
-const COUNT_OPTIONS = [0, 1, 2, 3, 4, 5] as const
+const COUNT_OPTIONS = [0, 1, 2, 3, 4, 5, 6, 7] as const
 
 export type WeekToneFn = (count: number) => { className: string; onDark: boolean }
 
@@ -134,7 +134,10 @@ function TrackerRow({
   countOptions: readonly number[]
   showTarget: boolean
 }) {
-  const { className: toneClass, onDark } = tone(week.completed)
+  const running = week.inProgress && week.completed < week.target
+  const { className: toneClass, onDark } = running
+    ? { className: 'bg-white text-slate-700 border border-dashed border-slate-300', onDark: false }
+    : tone(week.completed)
   const muted = onDark ? 'text-white/80' : 'text-current opacity-70'
   const maxOption = countOptions[countOptions.length - 1] ?? 5
   const editingCount = editMode === 'count'
@@ -145,7 +148,10 @@ function TrackerRow({
     <li className={`rounded-xl px-3 py-2 transition-colors ${toneClass}`}>
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0 text-right">
-          <p className="text-sm font-semibold">שבוע {week.weekNumber}</p>
+          <p className="text-sm font-semibold">
+            שבוע {week.weekNumber}
+            {running ? <span className="ms-1.5 text-[11px] font-medium opacity-70">בתהליך</span> : null}
+          </p>
           <p className={`truncate text-[11px] ${muted}`}>{rangeLabel(week)}</p>
         </div>
         <div className="flex items-center gap-1.5">

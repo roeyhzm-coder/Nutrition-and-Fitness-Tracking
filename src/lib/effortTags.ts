@@ -104,7 +104,7 @@ export function inferEffortTag(
   }
 
   if (
-    /נפח מבוקר|controlled\s*volume|ניטרלית או רחבה \(נפח|^מתח בנים$|חתירה ביד אחת|(single|one)[-\s]*arm\s*(dumbbell\s*)?row/i.test(
+    /נפח מבוקר|controlled\s*volume|ניטרלית או רחבה \(נפח|חתירה ביד אחת|(single|one)[-\s]*arm\s*(dumbbell\s*)?row/i.test(
       name,
     )
   ) {
@@ -124,7 +124,7 @@ export function inferEffortTag(
     // Primary heavy compounds + skill slot work.
     if (
       exercise.skillStageId ||
-      /סופינציה עם משקל|weighted\s*chin|archer|קשת|מקבילים כבד|dip|bulgarian|בולגרי|pike|hspu|handstand|wall\s*hspu|pseudo\s*planche|פסאודו|planche/i.test(
+      /^מתח בנים$|סופינציה עם משקל|weighted\s*chin|archer|קשת|מקבילים כבד|dip|bulgarian|בולגרי|pike|hspu|handstand|wall\s*hspu|pseudo\s*planche|פסאודו|planche/i.test(
         name,
       )
     ) {

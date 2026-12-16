@@ -23,6 +23,7 @@ export type BodyLogField =
   | 'armCm'
   | 'shouldersCm'
   | 'thighCm'
+  | 'calfCm'
 
 export type BodyLogEntry = {
   id: string
@@ -35,6 +36,7 @@ export type BodyLogEntry = {
   armCm: number | null
   shouldersCm: number | null
   thighCm: number | null
+  calfCm: number | null
   /** U.S. Navy formula estimate (waist / neck / height) from the profile calculator. */
   navyFatPct: number | null
   /** Body weight measured with this entry (falls back to that day's weigh-in). */
@@ -64,6 +66,7 @@ export const BODY_LOG_FIELDS: readonly {
   { key: 'armCm', label: 'היקף זרוע (ס"מ)', short: 'זרוע', unit: 'ס"מ', lowerIsBetter: false, max: 100 },
   { key: 'shouldersCm', label: 'היקף כתפיים (ס"מ)', short: 'כתפיים', unit: 'ס"מ', lowerIsBetter: false, max: 250 },
   { key: 'thighCm', label: 'היקף ירך (ס"מ)', short: 'ירך', unit: 'ס"מ', lowerIsBetter: false, max: 150 },
+  { key: 'calfCm', label: 'היקף שוק (ס"מ)', short: 'שוק', unit: 'ס"מ', lowerIsBetter: false, max: 100 },
 ]
 
 /** Block-start baseline (13.5%) and the current reading (13.0%) seeded on every device. */
@@ -97,7 +100,7 @@ function iso(value: unknown): string {
 }
 
 function emptyMeasures(): Pick<BodyLogEntry, BodyLogField> {
-  return { bodyFatPct: null, waistCm: null, neckCm: null, chestCm: null, armCm: null, shouldersCm: null, thighCm: null }
+  return { bodyFatPct: null, waistCm: null, neckCm: null, chestCm: null, armCm: null, shouldersCm: null, thighCm: null, calfCm: null }
 }
 
 function noExtras(): Pick<BodyLogEntry, 'navyFatPct' | 'weightKg'> {
@@ -168,6 +171,7 @@ export function upsertBodyLogEntry(state: BodyLogState, input: BodyLogInput & { 
     armCm: input.armCm,
     shouldersCm: input.shouldersCm,
     thighCm: input.thighCm,
+    calfCm: input.calfCm,
     note: input.note.trim().slice(0, 200),
     updatedAt: new Date().toISOString(),
   }
@@ -361,12 +365,33 @@ export function bodyLogDeltas(history: BodyLogEntry[]): Map<string, Partial<Reco
   return out
 }
 
+/** Shoulders ÷ waist of one measurement (goal ≥ 1.6). */
+export function shoulderWaistRatio(entry: Pick<BodyLogEntry, 'shouldersCm' | 'waistCm'>): number | null {
+  if (entry.shouldersCm == null || entry.waistCm == null || entry.waistCm <= 0) return null
+  return Math.round((entry.shouldersCm / entry.waistCm) * 100) / 100
+}
+
+/** Ratio of each entry with its change from the previous entry that has one. */
+export function shoulderWaistTrend(history: BodyLogEntry[]): Map<string, { value: number; vsPrevious: number | null }> {
+  const out = new Map<string, { value: number; vsPrevious: number | null }>()
+  let previous: number | null = null
+  for (const entry of history) {
+    const value = shoulderWaistRatio(entry)
+    if (value == null) continue
+    out.set(entry.id, { value, vsPrevious: previous == null ? null : Math.round((value - previous) * 100) / 100 })
+    previous = value
+  }
+  return out
+}
+
 export type LatestBodyStats = {
   bodyFatPct: number | null
   bodyFatDate: string | null
   baselineFatPct: number | null
   waistCm: number | null
   waistDate: string | null
+  shoulderWaistRatio: number | null
+  shoulderWaistDate: string | null
 }
 
 export function latestBodyStats(history: BodyLogEntry[]): LatestBodyStats {
@@ -374,12 +399,15 @@ export function latestBodyStats(history: BodyLogEntry[]): LatestBodyStats {
   const withWaist = history.filter((e) => e.waistCm != null)
   const lastFat = withFat.at(-1) ?? null
   const lastWaist = withWaist.at(-1) ?? null
+  const lastRatio = history.filter((e) => shoulderWaistRatio(e) != null).at(-1) ?? null
   return {
     bodyFatPct: lastFat?.bodyFatPct ?? null,
     bodyFatDate: lastFat?.date ?? null,
     baselineFatPct: withFat[0]?.bodyFatPct ?? null,
     waistCm: lastWaist?.waistCm ?? null,
     waistDate: lastWaist?.date ?? null,
+    shoulderWaistRatio: lastRatio ? shoulderWaistRatio(lastRatio) : null,
+    shoulderWaistDate: lastRatio?.date ?? null,
   }
 }
 
@@ -406,6 +434,24 @@ export function weightOnDate(weightLogs: WeightEntry[], date: string): number | 
     .sort((a, b) => a.loggedAt.localeCompare(b.loggedAt))
     .at(-1)
   return hit ? Math.round(hit.weightKg * 100) / 100 : null
+}
+
+/** Weigh-in of that day, else the closest one within three days. */
+function weightNear(weightLogs: WeightEntry[], date: string): number | null {
+  const exact = weightOnDate(weightLogs, date)
+  if (exact != null) return exact
+  const gap = (w: WeightEntry) => Math.abs(Date.parse(w.loggedAt.slice(0, 10)) - Date.parse(date)) / 86_400_000
+  const closest = weightLogs.filter((w) => w.weightKg > 0 && gap(w) <= 3).sort((a, b) => gap(a) - gap(b))[0]
+  return closest ? Math.round(closest.weightKg * 100) / 100 : null
+}
+
+/** `13.0% · נמדד 23.11.2026 ב-71.3 ק"ג`: a body-fat number never appears without its date. */
+export function formatDatedFat(history: BodyLogEntry[], weightLogs: WeightEntry[]): string {
+  const entry = history.filter((e) => e.bodyFatPct != null).at(-1)
+  if (!entry) return 'לא נמדד'
+  const [y, m, d] = entry.date.split('-')
+  const weight = entry.weightKg ?? weightNear(weightLogs, entry.date)
+  return `${formatMeasure(entry.bodyFatPct, '%')} · נמדד ${Number(d)}.${Number(m)}.${y}${weight != null ? ` ב-${weight} ק"ג` : ''}`
 }
 
 /** Body fat cell: "13.0% / 12.99% (חיל הים)" when both a reading and a Navy estimate exist. */
@@ -435,15 +481,21 @@ export function formatBodyLogSection(history: BodyLogEntry[], weightLogs: Weight
       ? `${base} / ${formatMeasure(entry.navyFatPct, '%')} (חיל הים)`
       : base
   }
+  const ratios = shoulderWaistTrend(history)
+  const ratioCell = (entry: BodyLogEntry) => {
+    const r = ratios.get(entry.id)
+    if (!r) return '—'
+    return r.vsPrevious ? `${r.value.toFixed(2)} (${r.vsPrevious > 0 ? '+' : ''}${r.vsPrevious.toFixed(2)})` : r.value.toFixed(2)
+  }
   const rows = [...history].reverse().map((entry) => {
     const weight = entry.weightKg ?? weightOnDate(weightLogs, entry.date)
-    return `| ${entry.date} | ${fatCell(entry)} | ${weight != null ? `${weight} ק"ג` : '—'} | ${cell(entry, 'waistCm', 'ס"מ')} | ${cell(entry, 'neckCm', 'ס"מ')} | ${cell(entry, 'chestCm', 'ס"מ')} | ${cell(entry, 'armCm', 'ס"מ')} | ${cell(entry, 'shouldersCm', 'ס"מ')} | ${cell(entry, 'thighCm', 'ס"מ')} | ${entry.note || '—'} |`
+    return `| ${entry.date} | ${fatCell(entry)} | ${weight != null ? `${weight} ק"ג` : '—'} | ${cell(entry, 'waistCm', 'ס"מ')} | ${cell(entry, 'neckCm', 'ס"מ')} | ${cell(entry, 'chestCm', 'ס"מ')} | ${cell(entry, 'armCm', 'ס"מ')} | ${cell(entry, 'shouldersCm', 'ס"מ')} | ${cell(entry, 'thighCm', 'ס"מ')} | ${cell(entry, 'calfCm', 'ס"מ')} | ${ratioCell(entry)} | ${entry.note || '—'} |`
   })
   return [
     '## היסטוריית מדידות גוף ואחוזי שומן (טבלה מאוחדת — מקור אמת יחיד)',
     fatTrend,
-    '| תאריך | אחוז שומן (שינוי מהקודם) | משקל | מותן | צוואר | חזה | זרוע | כתפיים | ירך | הערה |',
-    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+    '| תאריך | אחוז שומן (שינוי מהקודם) | משקל | מותן | צוואר | חזה | זרוע | כתפיים | ירך | שוק | יחס כתפיים:מותן | הערה |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
     ...rows,
   ]
     .filter(Boolean)

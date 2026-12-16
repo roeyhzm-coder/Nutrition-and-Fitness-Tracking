@@ -10,6 +10,7 @@ import {
   formatSigned,
   formatMeasure,
   hasAnyMeasure,
+  shoulderWaistRatio,
   upsertBodyLogEntry,
   weightOnDate,
   type BodyLogEntry,
@@ -25,7 +26,7 @@ import { NumericInput } from '../ui/NumericInput'
 type Form = Record<BodyLogField, string> & { date: string; note: string }
 
 function emptyForm(): Form {
-  return { date: todayKey(), note: '', bodyFatPct: '', waistCm: '', neckCm: '', chestCm: '', armCm: '', shouldersCm: '', thighCm: '' }
+  return { date: todayKey(), note: '', bodyFatPct: '', waistCm: '', neckCm: '', chestCm: '', armCm: '', shouldersCm: '', thighCm: '', calfCm: '' }
 }
 
 function toForm(entry: BodyLogEntry): Form {
@@ -85,6 +86,7 @@ export function useBodyLogSaver() {
         armCm: patch.armCm ?? base?.armCm ?? null,
         shouldersCm: patch.shouldersCm ?? base?.shouldersCm ?? null,
         thighCm: patch.thighCm ?? base?.thighCm ?? null,
+        calfCm: patch.calfCm ?? base?.calfCm ?? null,
       }
       if (!hasAnyMeasure(input)) return
       updateBodyLog((prev) => upsertBodyLogEntry(prev, sameDay ? { ...input, id: sameDay.id } : input))
@@ -95,7 +97,7 @@ export function useBodyLogSaver() {
   }
 }
 
-/** Date + body fat % + 5 circumferences + note. New entry, or edit when `entry` is given. */
+/** Date + body fat % + circumferences + note. New entry, or edit when `entry` is given. */
 export function BodyLogForm({
   entry,
   onDone,
@@ -173,6 +175,17 @@ export function BodyLogForm({
           </label>
         ))}
       </div>
+      {(() => {
+        const ratio = shoulderWaistRatio({
+          shouldersCm: parsePositiveDecimal(form.shouldersCm),
+          waistCm: parsePositiveDecimal(form.waistCm),
+        })
+        return ratio != null ? (
+          <p className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-700">
+            יחס כתפיים:מותן <span className="font-bold tabular-nums">{ratio.toFixed(2)}</span>
+          </p>
+        ) : null
+      })()}
       <label className="block text-xs text-muted">
         הערה
         <input
@@ -257,6 +270,9 @@ function BodyLogHistoryTable({ onEdit }: { onEdit: (entry: BodyLogEntry) => void
                   {circ.length
                     ? circ.map((f) => `${f.short} ${formatMeasure(entry[f.key], '').trim()}`).join(' · ')
                     : '—'}
+                  {shoulderWaistRatio(entry) != null ? (
+                    <span className="block font-semibold text-text">יחס כתפיים:מותן {shoulderWaistRatio(entry)!.toFixed(2)}</span>
+                  ) : null}
                 </td>
                 <td className="whitespace-nowrap px-0.5 py-1.5">
                   <button

@@ -42,7 +42,7 @@ import type {
   WorkoutDay,
   WorkoutLog,
 } from '../lib/types'
-import { dayAllExercises, localDateKey, uid } from '../lib/types'
+import { dayAllExercises, localDateKey, toLoggedAt, uid } from '../lib/types'
 import {
   dayLineupWithSkills,
   focusSkillItems,
@@ -57,6 +57,10 @@ import {
   pullWorkoutLogs,
   pushWorkoutLogs,
 } from '../lib/workoutHistory'
+import type { WorkoutMeta } from '../lib/coach'
+import { resolveExerciseAlias } from '../lib/exerciseAliases'
+import { isSupabaseConfigured } from '../lib/supabase'
+import { isMiniSession } from '../lib/trainingSequence'
 import { useAppData } from './AppDataContext'
 
 type WorkoutSessionValue = {
@@ -105,13 +109,20 @@ type WorkoutSessionValue = {
    * ("לאימון זה"); a plan swap realigns it to the new plan copy.
    */
   replaceActiveExercise: (exIndex: number, next: Omit<Exercise, 'id'>) => void
-  finishWorkout: () => WorkoutLog | null
+  /** Minimum version: only the first exercises are shown; the log is marked as such. */
+  setMinimalVersion: (minimal: boolean) => void
+  finishWorkout: (extras?: WorkoutExtras) => WorkoutLog | null
   cancelWorkout: () => void
   workoutLogs: WorkoutLog[]
   deleteWorkoutLog: (id: string) => void
 }
 
+/** Optional quick answers when a workout is saved. */
+export type WorkoutExtras = Partial<Pick<WorkoutMeta, 'jointPain' | 'jointArea' | 'durationMin'>>
+
 export type FlexibleWorkoutSource = {
+  /** Start in the minimum version. */
+  minimal?: boolean
   name: string
   exercises: Exercise[]
   dayId?: string
@@ -146,6 +157,7 @@ function loggedAsExercise(logged: LoggedExercise): Exercise {
     defaultSets: logged.defaultSets,
     metric: logged.defaultMetric,
     notes: logged.notes,
+    ...(logged.fixedPrescription ? { fixedPrescription: true } : {}),
   }
 }
 
@@ -294,6 +306,7 @@ function seedLoggedExercise(ex: Exercise, metric = resolveExerciseMetric(ex)): L
     imageUrl: ex.imageUrl,
     mediaUrl: ex.mediaUrl,
     notes: ex.notes,
+    ...(ex.fixedPrescription ? { fixedPrescription: true } : {}),
     sets: buildSetsFromDefaults(defaults),
   }
 }
@@ -307,14 +320,43 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
     persistExerciseDefaults,
     persistExerciseNote,
     skillTree,
+    coach,
+    updateCoach,
+    updateExercise,
+    reportSyncError,
   } = useAppData()
   const [activeWorkout, setActiveWorkout] = useLocalStorage<ActiveWorkout | null>(
     'tn.activeWorkout.v1',
     null,
   )
-  const [workoutLogs, setWorkoutLogs] = useLocalStorage<WorkoutLog[]>(
-    'tn.workoutLogs.v1',
-    [],
+  const [storedLogs, setWorkoutLogs] = useLocalStorage<WorkoutLog[]>('tn.workoutLogs.v1', [])
+  // Approved name merges are applied on read: the stored logs stay untouched, so a merge can be undone.
+  const workoutLogs = useMemo(
+    () =>
+      storedLogs
+        .filter((log) => !coach.deletedLogs[log.id])
+        .map((log) =>
+          log.exercises.some((ex) => resolveExerciseAlias(ex.name) !== ex.name)
+            ? {
+                ...log,
+                exercises: log.exercises.map((ex) => ({ ...ex, name: resolveExerciseAlias(ex.name) })),
+              }
+            : log,
+        ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [storedLogs, coach.merges, coach.deletedLogs],
+  )
+  const deletedLogsRef = useRef(coach.deletedLogs)
+  deletedLogsRef.current = coach.deletedLogs
+  /** Upload logs and say so when the cloud refuses them (they stay on the device and retry). */
+  const uploadLogs = useCallback(
+    async (logs: WorkoutLog[]) => {
+      if (!isSupabaseConfigured) return
+      if (!(await pushWorkoutLogs(logs))) {
+        reportSyncError('האימון נשמר במכשיר, אבל השמירה בענן נכשלה. ננסה שוב בפתיחה הבאה.')
+      }
+    },
+    [reportSyncError],
   )
   const [trackerOpen, setTrackerOpen] = useState(false)
   // Latest workout for async actions, so a value typed right before tapping
@@ -330,8 +372,12 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
       const remote = await pullWorkoutLogs()
       if (cancelled || !remote) return
       setWorkoutLogs((local) => {
-        const { merged, localOnly } = mergeWorkoutLogs(local, remote)
-        if (localOnly.length) void pushWorkoutLogs(localOnly)
+        const { merged, localOnly } = mergeWorkoutLogs(
+          local,
+          remote,
+          new Set(Object.keys(deletedLogsRef.current)),
+        )
+        if (localOnly.length) void uploadLogs(localOnly)
         return merged
       })
     }
@@ -347,7 +393,7 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
       stopRealtime()
       stopResume()
     }
-  }, [setWorkoutLogs])
+  }, [setWorkoutLogs, uploadLogs])
 
   useEffect(() => {
     if (!activeWorkoutId) return
@@ -446,6 +492,7 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
         estimatedCalories: calories,
         exercises,
         ...(source.dayId ? { linkedDayId: source.dayId } : {}),
+        ...(source.minimal ? { minimal: true } : {}),
       })
     },
     [activeWorkout, activeProgram, exerciseDefaults, workoutLogs, skillTree, setActiveWorkout],
@@ -670,9 +717,13 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
       // Every set's own weight + reps/seconds, saved for this block and globally.
       const metric = logged.metric ?? resolveExerciseMetric(loggedAsExercise(logged))
       const defaults = defaultsFromLoggedSets(logged.sets, metric)
-      const result = await persistExerciseDefaults(logged.name, defaults, {
-        blockId: workout.programId,
-      })
+      let result: ExerciseDefaultsWriteResult = { ok: true }
+      if (logged.fixedPrescription) {
+        // A copy with its own numbers: save them on this plan row only.
+        updateExercise(workout.dayId, logged.exerciseId, { ...exercisePatchFromDefaults(defaults), metric })
+      } else {
+        result = await persistExerciseDefaults(logged.name, defaults, { blockId: workout.programId })
+      }
       if (!result.ok) return result
 
       const targets = loggedTargetsFromDefaults(defaults)
@@ -684,7 +735,7 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
       }))
       return result
     },
-    [patchLoggedExercise, persistExerciseDefaults],
+    [patchLoggedExercise, persistExerciseDefaults, updateExercise],
   )
 
   const saveExerciseNote = useCallback(
@@ -709,7 +760,14 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
     [persistExerciseNote, setActiveWorkout],
   )
 
-  const finishWorkout = useCallback(() => {
+  const setMinimalVersion = useCallback(
+    (minimal: boolean) => {
+      setActiveWorkout((prev) => (prev ? { ...prev, minimal } : prev))
+    },
+    [setActiveWorkout],
+  )
+
+  const finishWorkout = useCallback((extras: WorkoutExtras = {}) => {
     if (!activeWorkout) return null
     const completedAt = new Date().toISOString()
     const exercises = activeWorkout.exercises
@@ -728,7 +786,7 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
     if (!exercises.length) return null
 
     const performedOn = activeWorkout.performedOn || localDateKey()
-    const { linkedDayId, ...session } = activeWorkout
+    const { linkedDayId, minimal, ...session } = activeWorkout
     void linkedDayId
     const log: WorkoutLog = {
       ...session,
@@ -741,7 +799,22 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
       exercises,
     }
     setWorkoutLogs((prev) => [...prev, log])
-    void pushWorkoutLogs([log])
+    void uploadLogs([log])
+    const meta: WorkoutMeta = {
+      minimal: minimal === true,
+      jointPain: extras.jointPain ?? null,
+      jointArea: extras.jointPain ? (extras.jointArea ?? '').trim() : '',
+      durationMin: extras.durationMin ?? null,
+      updatedAt: completedAt,
+    }
+    if (meta.minimal || meta.jointPain != null || meta.durationMin != null) {
+      updateCoach((prev) => ({ ...prev, workoutMeta: { ...prev.workoutMeta, [log.id]: meta } }))
+    }
+    setActiveWorkout(null)
+    setTrackerOpen(false)
+    // Rest-day mini-sessions are logged, but never count toward the weekly target.
+    if (isMiniSession(activeWorkout.workoutName)) return log
+    const loggedAt = toLoggedAt(performedOn)
     for (const ex of exercises) {
       for (const set of ex.sets) {
         addSetLog({
@@ -751,6 +824,7 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
           weightKg: set.weightKg ?? 0,
           reps: set.reps ?? 0,
           rpe: set.rpe ?? 0,
+          loggedAt,
         })
       }
     }
@@ -759,8 +833,6 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
       workoutId: activeWorkout.dayId,
       workoutName: activeWorkout.workoutName,
     })
-    setActiveWorkout(null)
-    setTrackerOpen(false)
     return log
   }, [
     activeWorkout,
@@ -768,6 +840,8 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
     setActiveWorkout,
     setConsistencyDayMark,
     setWorkoutLogs,
+    updateCoach,
+    uploadLogs,
   ])
 
   const cancelWorkout = useCallback(() => {
@@ -778,9 +852,14 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
   const deleteWorkoutLog = useCallback(
     (id: string) => {
       setWorkoutLogs((prev) => prev.filter((l) => l.id !== id))
+      // Tombstone first: another device that still holds the log never re-uploads it.
+      updateCoach((prev) => ({
+        ...prev,
+        deletedLogs: { ...prev.deletedLogs, [id]: { updatedAt: new Date().toISOString() } },
+      }))
       void deleteRemoteWorkoutLog(id)
     },
-    [setWorkoutLogs],
+    [setWorkoutLogs, updateCoach],
   )
 
   const value = useMemo(
@@ -803,6 +882,7 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
       reorderActiveExercises,
       moveActiveExercise,
       replaceActiveExercise,
+      setMinimalVersion,
       finishWorkout,
       cancelWorkout,
       workoutLogs,
@@ -825,6 +905,7 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
       reorderActiveExercises,
       moveActiveExercise,
       replaceActiveExercise,
+      setMinimalVersion,
       finishWorkout,
       cancelWorkout,
       workoutLogs,

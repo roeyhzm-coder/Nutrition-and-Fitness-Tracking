@@ -305,7 +305,6 @@ export function BlockAssessmentModal({
         blockTitle: nextTitle.trim(),
         blockStartDate: nextStart,
         blockWeeks: weeks,
-        deloadWeeks: prev.deloadWeeks.filter((w) => w <= weeks),
         benchmarkWeek: weeks,
       })
     })

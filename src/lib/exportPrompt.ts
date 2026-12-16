@@ -1,10 +1,9 @@
 import type {
   ActivityLog,
-  CustomHabit,
+  Exercise,
   FocusTrack,
   FoodLogEntry,
   GoalSettings,
-  HabitChecks,
   Intensity,
   LifestyleLogs,
   MacroTargets,
@@ -18,32 +17,28 @@ import type {
   WeightEntry,
   WorkoutDay,
   WorkoutLog,
-  WorkoutProgram,
+  WorkoutTemplate,
 } from './types'
-import { DEFAULT_ACTIVE_BLOCK_NAME, DEFAULT_ACTIVE_PROGRAM_ID } from '../data/workouts'
-import { EFFORT_EXPORT_LABEL, getExerciseEffortMeta } from './effortTags'
-import { computeWeightTrajectory } from './weightAnalytics'
-import type { BodyMeasurement } from './bodyMeasurements'
-import { extractBodyMeasurementsHistory } from './bodyMeasurements'
 import {
   ACTIVITY_LEVEL_LABELS,
   calcBmi,
-  calcProcessDay,
-  DEFAULT_MASTER_NAME,
   DEFAULT_PHASE_NAME,
-  DEFAULT_TOTAL_PHASES,
-  latestWeighInKg,
+  DEFAULT_WEEKLY_WORKOUTS,
   localDateKey,
   PHASE_LABELS,
   ROUTINE_TIME_LABELS,
   SEX_LABELS,
-  WEEKDAY_SHORT,
   WORK_STYLE_LABELS,
 } from './types'
+import { DEFAULT_ACTIVE_BLOCK_NAME } from '../data/workouts'
+import { EFFORT_EXPORT_LABEL, getExerciseEffortMeta } from './effortTags'
+import { computeWeightTrend, WEIGHT_DECISION_RULE } from './weightAnalytics'
+import type { BodyMeasurement } from './bodyMeasurements'
+import { extractBodyMeasurementsHistory } from './bodyMeasurements'
 import {
   buildRelativeWeeklyConsistency,
-  parseDayMark,
-  relativeWeekNumber,
+  currentWeekNumber,
+  startOfCalendarWeek,
   type ConsistencyDayMarks,
   type ConsistencyWeekNotes,
   type WeekStartDay,
@@ -51,19 +46,36 @@ import {
 import { workoutPerformedOn } from './caloriesBurned'
 import type { MorningRoutineState } from './morningRoutine'
 import { formatAiReviewSchedule, formatMorningRoutineSection } from './morningExport'
-import { normalizeMorningState } from './morningRoutine'
 import type { SkillTreeState } from './skillTree'
 import { formatSkillTreeSection } from './skillTreeExport'
-import { formatBodyLogSection, latestBodyStats, type BodyLogEntry } from './bodyLog'
-import { buildBenchmarkCandidates, formatBlockBenchmarkSection } from './blockCycle'
-import { focusSkillItems } from './skillWorkout'
 import {
-  buildActiveBlockStrengthRows,
-  buildStrengthRowsFromLogs,
-  collectProgramExerciseSlots,
-  formatBlockStrengthMarkdown,
-  formatStrengthDelta,
-} from './blockStrength'
+  formatBodyLogSection,
+  formatDatedFat,
+  latestBodyStats,
+  normalizeBodyLog,
+  type BodyLogEntry,
+  type BodyLogState,
+} from './bodyLog'
+import {
+  buildBenchmarkCandidates,
+  formatBlockBenchmarkSection,
+  HEAVY_HANDLES_ADVICE,
+  reachedHeaviestHandles,
+} from './blockCycle'
+import { focusSkillItems } from './skillWorkout'
+import { buildStrengthRowsFromLogs, formatStrengthDelta } from './blockStrength'
+import { formatHabitsSection, livePhotos, normalizeCoach, type CoachState } from './coach'
+import { formatDeloadSection } from './deloadSignals'
+import { LOW_ENERGY_RULE } from './sequenceRules'
+import {
+  dayWorkoutName,
+  isMiniSession,
+  MAX_TRAINING_STREAK,
+  planForDate,
+  sequenceDays,
+  sequenceLine,
+} from './trainingSequence'
+import { workoutDurationMin } from './workoutDuration'
 import {
   buildFoodCatalog,
   normalizeSearch,
@@ -75,35 +87,7 @@ function average(nums: number[]) {
   return nums.reduce((a, b) => a + b, 0) / nums.length
 }
 
-function startOfRelativeWeek(phaseStartDate: string, date = new Date()) {
-  const start = new Date(phaseStartDate)
-  start.setHours(0, 0, 0, 0)
-  const d = new Date(date)
-  d.setHours(0, 0, 0, 0)
-  const weekIndex = Math.max(
-    0,
-    Math.floor((d.getTime() - start.getTime()) / 86400000 / 7),
-  )
-  const weekStart = new Date(start)
-  weekStart.setDate(start.getDate() + weekIndex * 7)
-  return weekStart
-}
-
-function isInRelativeWeek(iso: string, phaseStartDate: string) {
-  const date = new Date(iso)
-  const start = startOfRelativeWeek(phaseStartDate)
-  const end = new Date(start)
-  end.setDate(end.getDate() + 7)
-  return date >= start && date < end
-}
-
 const NA = 'לא צוין'
-
-export const PHASE_BLUEPRINT = [
-  '1. שלב 1: מסה נקייה ומואצת (71.0 -> 77.0 ק״ג | 210 ימים | עד 15% שומן)',
-  '2. שלב 2: פריצה למשקל שיא (77.0 -> 82.0 ק״ג | 150 ימים | צפיפות שריר מקסימלית)',
-  '3. שלב 3: חיטוב מהודק לגוף אל יווני (82.0 -> 80.0 ק״ג ב-9% שומן | 120 ימים)',
-] as const
 
 const RECENT_WORKOUT_DAYS = 14
 
@@ -111,14 +95,18 @@ const RECENT_WORKOUT_DAYS = 14
 export const COACH_LINEAGE_SECTION = `## רקע מתודולוגי והשראה מבלוקים 1–2 (Coach Lineage)
 **רקע מתודולוגי והשראה מבלוקים 1–2:** את בלוק 1 ובלוק 2 בנה עבורי אלוף הארץ במתח עם משקל ומומחה לקליסטניקס. בכל ניתוח, עדכון או בנייה של בלוק חדש, יש לשאוב תמיד השראה מהמבנה והמתודולוגיה של בלוקים 1 ו-2 (שילוב כוח משוקלל בפירמידה הפוכה, עבודה מתפרצת, החזקות איזומטריות וסקילים), ובמקביל לקדם, לשנות וריאציות ולהתאים את העומסים והתרגילים באופן אקטיבי לפי המשקלים ומבדקי הכוח העדכניים שלי בפועל.`
 
-const RECALIBRATION_DIRECTIVE = `## הנחיית כיול דינמי ל-AI (Dynamic Recalibration Directive)
-1. שלד התוכנית המקורי משמש כקו מנחה בלבד. אין להיצמד למספרים היסטוריים אם קצב ההתקדמות בפועל שונה מהתכנון.
-2. בסיום שלב או בצומת החלטה, יש לנתח את המצב הפיזיולוגי הקיים (קצב עלייה/ירידה שבועי, שינוי אחוזי שומן ועומס אימונים) ולבצע כיול מחדש (Recalibration): לקבוע האם יש צורך בהארכת השלב, מעבר מיידי לחיטוב, או שלב תחזוקה.
-3. ספק יעדי קלוריות ומאקרו מדויקים והתאמות אימונים מעשיות לשלב הבא בהתאם לנתוני האמת שהושגו.
-4. בבניית בלוק אימונים חדש או בעדכון בלוק קיים — פעל לפי "רקע מתודולוגי והשראה מבלוקים 1–2" שלמעלה: שמור על המתודולוגיה של המאמן (פירמידה הפוכה במשקל, עבודה מתפרצת, החזקות איזומטריות וסקילים), והתאם עומסים לפי טבלת "מבדקי חוזק — פתיחה / סיום בלוק" (שיא סיום בלוק N = בסיס פתיחת בלוק N+1, לעולם לא משקל נמוך מהשיא).
-5. עץ המיומנויות מחובר לתרגילים הקיימים בלבד (1 נכנס, 1 יוצא): אל תוסיף עותק כפול של תרגיל שכבר קיים באימון או בשגרת הבוקר — הצע החלפה במקום. מגבלת ציוד: עמדת מתח ביתית (ללא Front Lever Rows) — לכן Archer Pull-ups במקום Tuck FL Rows.
-6. שמור תמיד על מבנה **4 ימי כוח שיא (א׳, ב׳, ג׳, ה׳) + יום משולב בעצימות מבוקרת ביום ו׳** (משיכה מתפרצת קלה + נפח RIR 1–2) כדי להגן על מפרקים והתאוששות CNS. לעולם אל תעמיס משקלי כוח-שיא על יום שישי (משולב), ואל תפרש את המשקלים הקלים המכוונים של יום ו׳ כחולשה או נסיגה.
-7. בכל הוספה, החלפה או בנייה של תרגיל חדש בבלוק נוכחי או עתידי — יש לציין תמיד (א) מיפוי לאיור איש-מקל מתאים (Stickman SVG), ו-(ב) התאמת פוזינג נגדי קצר ללא סוגריים רק לתרגילי דחיפה ("משוך מרפקים אחורה והצמד שכמות חזק"), משיכה ("הצמד כפות ידיים מול החזה ולחץ חזק פנימה"), יד קדמית ("יישר ידיים חזק לצד הגוף ונעל מרפקים") ויד אחורית ("כופף מרפקים ועשה 'שרירים' חזק") — וללא מתג פוזינג כלל לתרגילי רגליים, ליבה/בטן, תלייה/שיווי משקל והרחקות לצדדים.`
+function calibrationDirective({ coach, macroTargets }: AiExportInput): string {
+  return `## הנחיית כיול ל-AI
+1. "הגדרת היעד" שבראש המסמך היא מקור האמת. אם נתון אחר סותר אותה, היא קובעת. שתי המטרות, הגוף והתנועה, חשובות באותה מידה.
+2. העבודה היא במחזורים: מסה נקייה איטית עד תנאי הסיום של המחזור הנוכחי, ואז חיטוב קצר. אל תציע יעד משקל או לוח זמנים מחוץ למחזורים ולתחנות.
+3. אין ספירת קלוריות. התאמת תזונה נעשית רק לפי מגמת המשקל: ${WEIGHT_DECISION_RULE} חלבון נשאר ${fmtNum(macroTargets.protein)} ג׳. אל תמליץ על שינוי אחרי שבוע חריג אחד.
+4. בניתוח או בבנייה של בלוק, שמור על שיטת המאמן (פירמידה הפוכה, עבודה מתפרצת, החזקות איזומטריות וסקילים) ועל הסדר סקיל ← כוח ← היפרטרופיה. עומס של תרגיל קיים לעולם לא יורד מתחת לשיא שבטבלת ההתקדמות. הסט העליון האחרון יכול להיות נמוך מהשיא, וזה לא השיא.
+5. סקילים: לכל היותר 2 מסלולים בפוקוס, והמשתמש בוחר אותם. המסלולים האחרים בתור. אל תוסיף עותק שני של תרגיל שכבר קיים באימון או בשגרה. החלפה היא רק בין תרגילים שונים.
+6. התוכנית היא רצף של אימונים ולא ימי שבוע. אל תשבץ אימונים לימים קבועים. האימון המשולב מבוקר (RIR 2–3): המשקלים הקלים בו מכוונים ואינם נסיגה, ואין להעמיס בו משקלי שיא.
+7. שבוע מוצלח הוא יעד הבסיס, ו-${coach.cycle.weeklyBonusTarget} אימונים הם בונוס. גרסת מינימום היא אימון שבוצע. שבוע בתהליך אינו שבוע שהוחמץ.
+8. דילואד נקבע לפי סימנים ולא לפי מספר השבוע. התייחס לכאבי המפרקים שדווחו לפני שאתה מעלה עומס.
+9. לכל תרגיל חדש ציין איור איש-מקל מתאים (Stickman SVG), ובחר רק תרגילים שאפשריים בציוד שברשימה.`
+}
 
 function fmtNum(value: number | null | undefined, digits = 0) {
   if (value == null || !Number.isFinite(value)) return NA
@@ -193,43 +181,6 @@ function sessionRoleLabel(sessionName: string, intensity?: string | null) {
   return sessionName
 }
 
-function formatSplitSummary(days: WorkoutDay[]) {
-  if (days.length === 0) return NA
-  return days
-    .map((d) => {
-      const label = WEEKDAY_SHORT[d.dayNumber - 1] ?? d.title
-      const sessions = (d.sessions ?? [])
-        .map((s) => sessionRoleLabel(s.name.trim(), s.sessionIntensity))
-        .filter(Boolean)
-      if (d.isRest && sessions.length === 0) return `${label} מנוחה`
-      if (sessions.length) return `${label} ${sessions.join('+')}`
-      if (d.focus.trim()) return `${label} ${d.focus}`
-      return `${label} ${d.title}`
-    })
-    .join(' · ')
-}
-
-/** Weekly rate from the latest weigh-in vs the closest entry ~7 days earlier. */
-function weeklyWeightRate(sorted: WeightEntry[]): number | null {
-  if (sorted.length < 2) return null
-  const latest = sorted.at(-1)
-  if (!latest) return null
-  const target = new Date(latest.loggedAt).getTime() - 7 * 86400000
-  let prev: WeightEntry | null = null
-  for (const w of sorted) {
-    if (w.id === latest.id) break
-    if (new Date(w.loggedAt).getTime() <= target) prev = w
-  }
-  prev ??= sorted[0]
-  if (prev.id === latest.id) return null
-  const days = Math.max(
-    1,
-    (new Date(latest.loggedAt).getTime() - new Date(prev.loggedAt).getTime()) /
-      86400000,
-  )
-  return ((latest.weightKg - prev.weightKg) / days) * 7
-}
-
 function startOfDay(date = new Date()) {
   const next = new Date(date)
   next.setHours(0, 0, 0, 0)
@@ -248,83 +199,13 @@ function isInLastDays(iso: string, days: number, today = startOfDay()) {
   return date >= start && date <= today
 }
 
-function eachDateKey(start: Date, end: Date): string[] {
-  const keys: string[] = []
-  for (let cursor = startOfDay(start); cursor <= end; cursor = addDays(cursor, 1)) {
-    keys.push(localDateKey(cursor))
-  }
-  return keys
-}
-
-function weekdayNumberFromKey(dateKey: string) {
-  const [y, m, d] = dateKey.split('-').map(Number)
-  return new Date(y || 1970, (m || 1) - 1, d || 1).getDay() + 1
-}
-
-function scheduledDayNumbers(days: WorkoutDay[]): Set<number> {
-  const planned = days.filter((day) => {
-    if (day.isRest) return false
-    return (day.sessions?.length ?? 0) > 0 || (day.exercises?.length ?? 0) > 0
-  })
-  if (planned.length) return new Set(planned.map((day) => day.dayNumber))
-  return new Set(days.filter((day) => !day.isRest).map((day) => day.dayNumber))
-}
-
-function completedDateKeys(input: {
-  workoutLogs: WorkoutLog[]
-  setLogs: SetLog[]
-  activityLogs: ActivityLog[]
-  dayMarks: ConsistencyDayMarks
-}): Set<string> {
-  const dates = new Set<string>()
-  for (const log of input.workoutLogs) dates.add(workoutPerformedOn(log))
-  for (const set of input.setLogs) dates.add(set.loggedAt.slice(0, 10))
-  for (const activity of input.activityLogs) {
-    dates.add(activity.loggedAt.slice(0, 10))
-  }
-  for (const [date, mark] of Object.entries(input.dayMarks)) {
-    if (parseDayMark(mark)?.done) dates.add(date)
-  }
-  return dates
-}
-
-/** User-written reasons for each noted week (same numbering/counts as the tracker). */
-function formatWeekNotes(input: {
-  setLogs: SetLog[]
-  phaseStart: string
-  target: number
-  dayMarks: ConsistencyDayMarks
-  weekNotes: ConsistencyWeekNotes
-  weekStartsOn: WeekStartDay
-}): string {
-  const fmt = (d: Date) =>
-    d.toLocaleDateString('he-IL', { day: 'numeric', month: 'short' })
-  return buildRelativeWeeklyConsistency(input.setLogs, input.phaseStart, {
-    weeksBack: 'all',
-    target: input.target,
-    dayMarks: input.dayMarks,
-    weekStartsOn: input.weekStartsOn,
-    weekNotes: input.weekNotes,
-  })
-    .filter((week) => week.note)
-    .sort((a, b) => a.weekNumber - b.weekNumber)
-    .map((week) => {
-      const status =
-        week.completed >= week.target
-          ? 'עמד ביעד'
-          : `חסרו ${week.target - week.completed}`
-      const note = (week.note ?? '').replace(/\s*\n+\s*/g, ' / ')
-      return `- שבוע ${week.weekNumber} (${fmt(week.start)} – ${fmt(week.end)}): ${week.completed}/${week.target} אימונים (${status}) · הערה: ${note}`
-    })
-    .join('\n')
-}
-
 export type WeeklyCountRow = {
   week: number
   start: string
   end: string
   completed: number
   target: number
+  inProgress: boolean
   note: string | null
 }
 
@@ -351,14 +232,9 @@ export function buildWeeklyCountRows(input: {
       end: localDateKey(week.end),
       completed: week.completed,
       target: week.target,
+      inProgress: week.inProgress,
       note: week.note?.trim() || null,
     }))
-}
-
-function formatWeeklyCounts(rows: WeeklyCountRow[]): string {
-  if (!rows.length) return ''
-  const hit = rows.filter((r) => r.completed >= r.target).length
-  return `- ספירה שבועית (שבוע: בוצע/יעד): ${rows.map((r) => `${r.week}: ${r.completed}/${r.target}`).join(' · ')} | עמד ביעד ב-${hit}/${rows.length} שבועות`
 }
 
 function prescription(
@@ -373,76 +249,14 @@ function prescription(
   const effort = getExerciseEffortMeta(ex, session)
   const effortTag = effort ? `[${EFFORT_EXPORT_LABEL[effort.tag]}]` : ''
   return [
-    `${ex.sets} סטים × ${ex.reps.trim() || '?'}`,
+    `${ex.sets === 1 ? 'סט אחד' : `${ex.sets} סטים`} × ${ex.reps.trim() || '?'}`,
     sets ? `סטים: ${sets}` : ex.weight?.trim() ? `משקל: ${ex.weight.trim()}` : '',
     ex.rest?.trim() ? `מנוחה ${ex.rest.trim()}` : '',
+    ex.progression?.trim() ? `התקדמות: ${ex.progression.trim()}` : '',
     effortTag,
   ]
     .filter(Boolean)
     .join(' · ')
-}
-
-/** Full prescribed plan of the active block; identical days are merged (e.g. "א׳/ג׳"). */
-function formatActiveProgramPlan(days: WorkoutDay[], programName: string): string {
-  const groups = new Map<string, { labels: string[]; body: string }>()
-  for (const day of [...days].sort((a, b) => a.dayNumber - b.dayNumber)) {
-    const lists = [
-      ...(day.sessions ?? []).map((s) => ({
-        name: sessionRoleLabel(s.name.trim(), s.sessionIntensity),
-        session: s,
-        exercises: s.exercises,
-      })),
-      ...(day.exercises?.length
-        ? [{ name: day.focus.trim() || day.title, session: undefined, exercises: day.exercises }]
-        : []),
-    ].filter((l) => l.exercises.length)
-    if (day.isRest || !lists.length) continue
-    const body = lists
-      .map((l) =>
-        [
-          `#### ${l.name || 'אימון'}`,
-          ...l.exercises.map((ex, i) => `${i + 1}. ${ex.name} — ${prescription(ex, l.session)}`),
-        ].join('\n'),
-      )
-      .join('\n')
-    const label = WEEKDAY_SHORT[day.dayNumber - 1] ?? day.title
-    const group = groups.get(body)
-    if (group) group.labels.push(label)
-    else groups.set(body, { labels: [label], body })
-  }
-  if (!groups.size) return ''
-  return [
-    `## תוכנית האימונים הפעילה — ${programName} (מרשם מלא)`,
-    ...[...groups.values()].map(
-      (g) => `### ${g.labels.length > 1 ? 'ימים' : 'יום'} ${g.labels.join('/')}\n${g.body}`,
-    ),
-  ].join('\n')
-}
-
-type Adherence = { scheduled: number; completed: number; pct: number }
-
-function adherenceForDates(
-  dateKeys: string[],
-  scheduledDays: Set<number>,
-  completedDates: Set<string>,
-): Adherence | null {
-  let scheduled = 0
-  let completed = 0
-  for (const date of dateKeys) {
-    if (!scheduledDays.has(weekdayNumberFromKey(date))) continue
-    scheduled += 1
-    if (completedDates.has(date)) completed += 1
-  }
-  if (!scheduled) return null
-  return {
-    scheduled,
-    completed,
-    pct: (completed / scheduled) * 100,
-  }
-}
-
-function formatAdherenceLine(label: string, value: Adherence) {
-  return `- ${label}: ${fmtNum(value.pct)}% (${value.completed}/${value.scheduled} ימים מתוכננים)`
 }
 
 function summarizeSets(
@@ -458,40 +272,25 @@ function summarizeSets(
   return tokens.join('/')
 }
 
-function formatRecentWorkouts(
-  logs: WorkoutLog[],
-  days?: WorkoutDay[],
-): string {
+function formatRecentWorkouts(logs: WorkoutLog[], coach: CoachState): string {
   const today = startOfDay()
-  const recent = [...logs]
-    .filter((log) =>
-      isInLastDays(workoutPerformedOn(log), RECENT_WORKOUT_DAYS, today),
-    )
+  return logs
+    .filter((log) => isInLastDays(workoutPerformedOn(log), RECENT_WORKOUT_DAYS, today))
     .sort((a, b) => workoutPerformedOn(a).localeCompare(workoutPerformedOn(b)))
-  if (recent.length) {
-    return recent
-      .map((log) => {
-        const session = log.workoutName.trim() || 'אימון'
-        const exercises = (log.exercises ?? [])
-          .map((ex) => {
-            const sets = summarizeSets(ex.sets ?? [])
-            return sets ? `${ex.name} ${sets}` : ex.name
-          })
-          .filter(Boolean)
-          .join('; ')
-        return `- ${workoutPerformedOn(log)} · ${session}${exercises ? `: ${exercises}` : ''}`
-      })
-      .join('\n')
-  }
-  const planned = [
-    ...new Set(
-      collectProgramExerciseSlots(days)
-        .map((slot) => slot.sessionName || slot.focus)
-        .filter(Boolean),
-    ),
-  ]
-  if (!planned.length) return ''
-  return `- אין אימונים מתועדים ב-${RECENT_WORKOUT_DAYS} הימים האחרונים. סוגי אימון פעילים בבלוק: ${planned.join(' · ')}`
+    .map((log) => {
+      const meta = coach.workoutMeta[log.id]
+      const minutes = workoutDurationMin(log, meta)
+      const tags = [minutes != null ? `${minutes} דק׳` : '', meta?.minimal ? 'גרסת מינימום' : ''].filter(Boolean)
+      const exercises = (log.exercises ?? [])
+        .map((ex) => {
+          const sets = summarizeSets(ex.sets ?? [])
+          return sets ? `${ex.name} ${sets}` : ex.name
+        })
+        .filter(Boolean)
+        .join('; ')
+      return `- ${workoutPerformedOn(log)} · ${log.workoutName.trim() || 'אימון'}${tags.length ? ` (${tags.join(', ')})` : ''}${exercises ? `: ${exercises}` : ''}`
+    })
+    .join('\n')
 }
 
 function findCatalogMatch(
@@ -748,9 +547,7 @@ function formatPastBlockSnapshots(
   logs: WorkoutLog[],
   activeProgramId: string,
   activeProgramName: string,
-  programs: WorkoutProgram[],
   sortedWeights: WeightEntry[],
-  weeklyTarget: number,
 ): string {
   const groups = new Map<string, WorkoutLog[]>()
   for (const log of logs) {
@@ -777,34 +574,9 @@ function formatPastBlockSnapshots(
         (first.blockNumber != null ? `בלוק ${first.blockNumber}` : 'בלוק קודם')
       const startW = weightNearDate(sortedWeights, start)
       const endW = weightNearDate(sortedWeights, end)
-      const program =
-        programs.find((p) => p.id === first.programId) ??
-        programs.find((p) => p.name === first.programName)
-      const scheduledDays = scheduledDayNumbers(program?.days ?? [])
-      const completed = new Set(ordered.map((log) => workoutPerformedOn(log)))
-      const adherence = adherenceForDates(
-        eachDateKey(startOfDay(new Date(start)), startOfDay(new Date(end))),
-        scheduledDays.size ? scheduledDays : new Set(),
-        completed,
-      )
-      const fallbackAdherence = (): Adherence => {
-        const span = Math.max(
-          1,
-          Math.round(
-            (startOfDay(new Date(end)).getTime() -
-              startOfDay(new Date(start)).getTime()) /
-              86400000,
-          ) + 1,
-        )
-        const weeks = Math.max(1, span / 7)
-        const scheduled = Math.max(1, Math.round(weeks * (weeklyTarget || 5)))
-        return {
-          scheduled,
-          completed: completed.size,
-          pct: (completed.size / scheduled) * 100,
-        }
-      }
-      const used = adherence ?? fallbackAdherence()
+      const days = new Set(ordered.map((log) => workoutPerformedOn(log))).size
+      const span = Math.round((startOfDay(new Date(end)).getTime() - startOfDay(new Date(start)).getTime()) / 86400000) + 1
+      const perWeek = (days / Math.max(1, span / 7)).toFixed(1)
       const keyChanges = buildStrengthRowsFromLogs(ordered)
         .map((row) => ({
           row,
@@ -823,7 +595,7 @@ function formatPastBlockSnapshots(
           : ''
       const details = [
         weightPart,
-        `התמדה: ${fmtNum(used.pct)}%`,
+        `${days} אימונים, כ-${perWeek} בשבוע`,
         keyChanges.length ? `שינויי מפתח: ${keyChanges.join(', ')}` : '',
       ].filter(Boolean)
       return `- ${name} (${start} עד ${end}): ${details.join(' | ')}`
@@ -835,356 +607,304 @@ function formatPastBlockSnapshots(
   return `## היסטוריית בלוקים קודמים\n${lines.join('\n')}`
 }
 
-export function buildAiExportPrompt(input: {
+export type AiExportInput = {
   setLogs: SetLog[]
   weightLogs: WeightEntry[]
   foodLogs: FoodLogEntry[]
-  habits: CustomHabit[]
-  habitChecks: HabitChecks
   macroTargets: MacroTargets
   goal: GoalSettings
   phase: Phase
   workoutDays: WorkoutDay[]
+  workoutTemplates: WorkoutTemplate[]
   profile: UserProfile
   activityLogs: ActivityLog[]
   lifestyleLogs: LifestyleLogs
   phaseHistory: PhaseHistoryEntry[]
-  workoutLogs?: WorkoutLog[]
-  activeProgramId?: string
-  activeProgramName?: string
-  routines?: Routine[]
-  focusTracks?: FocusTrack[]
-  consistencyDayMarks?: ConsistencyDayMarks
-  consistencyWeekNotes?: ConsistencyWeekNotes
-  weekStartsOn?: WeekStartDay
-  savedMeals?: SavedMeal[]
-  recipes?: Recipe[]
-  workoutPrograms?: WorkoutProgram[]
-  bodyMeasurements?: BodyMeasurement[]
-  morningRoutine?: MorningRoutineState
-  skillTree?: SkillTreeState
+  workoutLogs: WorkoutLog[]
+  activeProgramId: string
+  activeProgramName: string
+  routines: Routine[]
+  focusTracks: FocusTrack[]
+  consistencyDayMarks: ConsistencyDayMarks
+  consistencyWeekNotes: ConsistencyWeekNotes
+  weekStartsOn: WeekStartDay
+  savedMeals: SavedMeal[]
+  recipes: Recipe[]
+  bodyMeasurements: BodyMeasurement[]
+  morningRoutine: MorningRoutineState
+  skillTree: SkillTreeState
   /** Monthly body-fat & circumference log (chronological). */
-  bodyLogHistory?: BodyLogEntry[]
-}): string {
-  const phaseStart = input.goal.startDate
-  const { profile, goal, macroTargets } = input
-  const workoutLogs = input.workoutLogs ?? []
-  const savedMeals = input.savedMeals ?? []
-  const recipes = input.recipes ?? []
-  const today = startOfDay()
+  bodyLogHistory: BodyLogEntry[]
+  coach: CoachState
+}
 
-  const weekActivities = input.activityLogs.filter((a) =>
-    isInRelativeWeek(a.loggedAt, phaseStart),
-  )
-  const activitiesSummary = formatActivitiesSummary(
-    aggregateActivities(weekActivities),
-  )
+/** 1. The goal, word for word, plus the structured numbers the app calculates with. */
+function goalSection({ coach, goal }: AiExportInput): string {
+  const facts = [
+    goal.masterTargetWeightKg != null ? `משקל יעד: ${goal.masterTargetWeightKg} ק״ג` : '',
+    goal.masterTargetBodyFatPct != null ? `שומן יעד: ${goal.masterTargetBodyFatPct}%` : '',
+    `יחס כתפיים:מותן יעד: ≥ ${coach.goal.shoulderWaistTarget}`,
+    coach.goal.station.trim() ? `תחנה נוכחית: ${coach.goal.station.trim()}` : '',
+  ].filter(Boolean)
+  return [coach.goal.text.trim(), `- ${facts.join(' | ')}`].filter(Boolean).join('\n\n')
+}
 
-  const sortedWeights = [...input.weightLogs].sort((a, b) =>
-    a.loggedAt.localeCompare(b.loggedAt),
-  )
-  const startWeight =
-    goal.startWeightKg ?? profile.startWeightKg ?? sortedWeights[0]?.weightKg ?? null
-  const currentWeight = latestWeighInKg(
-    sortedWeights,
-    input.bodyMeasurements ?? [],
-    [goal.startWeightKg, profile.startWeightKg],
-  )
-  const monthlyBody = latestBodyStats(input.bodyLogHistory ?? [])
-  const latestFat =
-    monthlyBody.bodyFatPct ??
-    [...sortedWeights].reverse().find((w) => w.bodyFatPct != null)
-      ?.bodyFatPct ??
-    [...(input.bodyMeasurements ?? [])]
-      .sort((a, b) => a.recordedAt.localeCompare(b.recordedAt))
-      .reverse()
-      .find((row) => row.bodyFatPercentage != null)?.bodyFatPercentage ??
-    profile.estimatedBodyFatPct ??
-    null
-  const latestWaist =
-    (monthlyBody.waistCm != null && monthlyBody.waistDate
-      ? { waistCircumferenceCm: monthlyBody.waistCm, recordedAt: monthlyBody.waistDate }
-      : null) ??
-    [...(input.bodyMeasurements ?? [])]
-      .filter((row) => row.waistCircumferenceCm != null)
-      .sort((a, b) => a.recordedAt.localeCompare(b.recordedAt))
-      .at(-1) ?? null
-  const heightCm = profile.heightCm ?? 182
-  const bmi = calcBmi(currentWeight, heightCm)
-  const weightDelta =
-    startWeight != null && currentWeight != null
-      ? currentWeight - startWeight
-      : null
-
-  const weeklyRate = weeklyWeightRate(sortedWeights)
+/** 2. Body metrics, weight trend and the decision rule; every reading carries its date. */
+function bodySection(input: AiExportInput): string {
+  const { profile, goal, coach, macroTargets, bodyLogHistory, weightLogs } = input
+  const latest = latestBodyStats(bodyLogHistory)
+  const sorted = [...weightLogs].sort((a, b) => a.loggedAt.localeCompare(b.loggedAt))
+  const weighIn = sorted.filter((w) => w.weightKg > 0).at(-1)
+  const startWeight = goal.startWeightKg ?? profile.startWeightKg ?? null
+  const trend = computeWeightTrend(weightLogs, {
+    phaseType: input.phase,
+    rateMinKg: coach.cycle.rateMinKg,
+    rateMaxKg: coach.cycle.rateMaxKg,
+  })
+  const avg14 = rollingWeightAverage(weightLogs, 14)
+  const fat = bodyLogHistory.some((e) => e.bodyFatPct != null)
+    ? formatDatedFat(bodyLogHistory, weightLogs)
+    : profile.estimatedBodyFatPct != null
+      ? `${profile.estimatedBodyFatPct}% (הערכה מהפרופיל, בלי תאריך מדידה)`
+      : NA
   const dayMacros = macrosByDay(input.foodLogs)
   const minDayCalories = Math.max(200, Math.round((macroTargets.calories || 0) * 0.25))
-  const avgWeight7 = rollingWeightAverage(sortedWeights, 7)
-  const avgWeight14 = rollingWeightAverage(sortedWeights, 14)
-  const avgMacros7 = rollingMacroAverage(dayMacros, 7, minDayCalories)
-  const avgMacros14 = rollingMacroAverage(dayMacros, 14, minDayCalories)
-
-  const masterDay = calcProcessDay(goal.masterStartDate, goal.masterTotalDays)
-  const phaseDay = calcProcessDay(goal.startDate, goal.totalDays)
-  const phaseWeek = relativeWeekNumber(phaseStart)
-  const phaseTotalWeeks = Math.max(1, Math.round(goal.totalDays / 7))
-  const masterPercent = (
-    (masterDay / Math.max(1, goal.masterTotalDays)) *
-    100
-  ).toFixed(1)
-  const masterName = goal.masterName || DEFAULT_MASTER_NAME
-  const masterWeight = goal.masterTargetWeightKg ?? 80
-  const masterFat = goal.masterTargetBodyFatPct ?? 9
-  const phaseName = goal.phaseName || DEFAULT_PHASE_NAME
-  const phaseNumber = goal.phaseNumber || 1
-  const totalPhases = goal.totalPhases || DEFAULT_TOTAL_PHASES
-
-  const historySection = input.phaseHistory.length
-    ? [
-        '## היסטוריית שלבים קודמים (תכנון מול ביצוע בפועל)',
-        input.phaseHistory
-          .map((h, i) => {
-            const type = PHASE_LABELS[h.phase]
-            const name = h.name?.trim() || type
-            return `- שלב ${i + 1} (${name}, ${type}): ${h.startDate} עד ${h.endDate} | משקל התחלה: ${fmtNum(h.startWeightKg, 2)} ק״ג -> משקל סיום: ${fmtNum(h.endWeightKg, 2)} ק״ג (יעד היה ${fmtNum(h.targetWeightKg, 2)} ק״ג) | שומן: ${fmtNum(h.endBodyFatPct, 2)}% | ממוצע צריכה בפועל: ${fmtNum(h.avgCalories)} קק״ל`
-          })
-          .join('\n'),
-      ].join('\n')
-    : ''
-
-  const programs = input.workoutPrograms ?? []
-  const activeProgram =
-    programs.find((program) => program.id === DEFAULT_ACTIVE_PROGRAM_ID) ??
-    programs.find((program) => program.name.trim() === DEFAULT_ACTIVE_BLOCK_NAME) ??
-    programs.find((program) => program.id === (input.activeProgramId ?? '')) ??
-    programs.find(
-      (program) => program.name.trim() === (input.activeProgramName?.trim() ?? ''),
-    )
-  const activeProgramId = activeProgram?.id ?? input.activeProgramId ?? DEFAULT_ACTIVE_PROGRAM_ID
-  const activeProgramName = activeProgram?.name.trim() || input.activeProgramName?.trim() || DEFAULT_ACTIVE_BLOCK_NAME
-  const activeDays = activeProgram?.days?.length
-    ? activeProgram.days
-    : input.workoutDays
-  const strengthRows = buildActiveBlockStrengthRows({
-    logs: workoutLogs,
-    days: activeDays,
-    setLogs: input.setLogs,
-    activeProgramId,
-    activeProgramName,
-  })
-  const strengthSection = strengthRows.length
-    ? formatBlockStrengthMarkdown(
-        strengthRows,
-        activeProgramName || 'בלוק פעיל',
-      )
-    : ''
-  const pastBlocksSection = formatPastBlockSnapshots(
-    workoutLogs,
-    activeProgramId,
-    activeProgramName,
-    input.workoutPrograms ?? [],
-    sortedWeights,
-    goal.weeklyWorkoutTarget || 5,
-  )
-
-  const routinesSection = formatRoutinesDump(input.routines ?? [])
-  const tracksSection = formatFocusTracksDump(input.focusTracks ?? [])
-  const workoutLogsSection = formatRecentWorkouts(workoutLogs, activeDays)
-  const foodLogsSection = formatFoodLogs(input.foodLogs, savedMeals, recipes)
-  const splitSummary = formatSplitSummary(activeDays)
-
-  const completedDates = completedDateKeys({
-    workoutLogs,
-    setLogs: input.setLogs,
-    activityLogs: input.activityLogs,
-    dayMarks: input.consistencyDayMarks ?? {},
-  })
-  const scheduledDays = scheduledDayNumbers(activeDays)
-  const weekStart = startOfRelativeWeek(phaseStart, today)
-  const weekAdherence = adherenceForDates(
-    eachDateKey(weekStart, today),
-    scheduledDays,
-    completedDates,
-  )
-  const monthAdherence = adherenceForDates(
-    eachDateKey(addDays(today, -29), today),
-    scheduledDays,
-    completedDates,
-  )
-  const weekNotesSection = formatWeekNotes({
-    setLogs: input.setLogs,
-    phaseStart,
-    target: goal.weeklyWorkoutTarget || 5,
-    dayMarks: input.consistencyDayMarks ?? {},
-    weekNotes: input.consistencyWeekNotes ?? {},
-    weekStartsOn: input.weekStartsOn ?? 0,
-  })
-  const weeklyCountRows = buildWeeklyCountRows({
-    setLogs: input.setLogs,
-    phaseStart,
-    target: goal.weeklyWorkoutTarget || 5,
-    dayMarks: input.consistencyDayMarks ?? {},
-    weekNotes: input.consistencyWeekNotes ?? {},
-    weekStartsOn: input.weekStartsOn ?? 0,
-  })
-  const planSection = formatActiveProgramPlan(activeDays, activeProgramName)
-  const healthLines = [
-    profile.avoidFoods?.trim() ? `- מאכלים שנמנעים מהם: ${profile.avoidFoods.trim()}` : '',
-    profile.supplements?.trim() ? `- תוספי תזונה: ${profile.supplements.trim()}` : '',
-    profile.injuries?.trim() ? `- רגישויות מפרקיות / פציעות: ${profile.injuries.trim()}` : '',
-  ].filter(Boolean)
-  const lifestyleProfile = [
-    profile.avgSleepHours != null ? `שעות שינה ממוצעות: ${fmtNum(profile.avgSleepHours, 1)} ש׳` : '',
+  const lifestyle = [
+    profile.avgSleepHours != null ? `שינה ממוצעת: ${fmtNum(profile.avgSleepHours, 1)} ש׳` : '',
     profile.activityLevel ? `רמת פעילות: ${ACTIVITY_LEVEL_LABELS[profile.activityLevel]}` : '',
     profile.workStyle ? `עבודה: ${WORK_STYLE_LABELS[profile.workStyle]}` : '',
   ].filter(Boolean)
-  const adherenceLines = [
-    formatWeeklyCounts(weeklyCountRows),
-    weekAdherence ? formatAdherenceLine('השבוע הנוכחי', weekAdherence) : '',
-    monthAdherence
-      ? formatAdherenceLine('30 הימים האחרונים', monthAdherence)
-      : '',
-  ].filter(Boolean)
-
-  const trajectory = computeWeightTrajectory(sortedWeights, {
-    startWeight: goal.startWeightKg ?? startWeight ?? 71,
-    targetWeight: goal.targetWeightKg ?? 77,
-    startDate: goal.startDate,
-    durationDays: goal.totalDays || 210,
-    phaseType: input.phase,
-  })
-  const rollingLines = [
-    trajectory.avg7d != null || avgWeight7 != null
-      ? `- ממוצע משקל 7 ימים (נע): ${fmtNum(trajectory.avg7d ?? avgWeight7, 2)} ק״ג (${trajectory.count7d} שקילות)`
-      : '',
-    avgWeight14 != null
-      ? `- ממוצע משקל 14 ימים: ${fmtNum(avgWeight14, 2)} ק״ג`
-      : '',
-    trajectory.weeklyRate != null
-      ? `- קצב שבועי (ממוצע 7 מול קודם): ${fmtSigned(trajectory.weeklyRate)} ק״ג/שבוע`
-      : weeklyRate != null
-        ? `- קצב שבועי: ${fmtSigned(weeklyRate)} ק״ג/שבוע`
-        : '',
-    trajectory.expectedWeightToday != null
-      ? `- משקל צפוי לפי תוכנית להיום: ${fmtNum(trajectory.expectedWeightToday, 1)} ק״ג · סטייה: ${fmtSigned(trajectory.deviationFromPlan, 1)} ק״ג`
-      : '',
-    `- מסלול משקל: ${trajectory.statusLabel} (יעד: ${trajectory.targetRateLabel})`,
-    formatMacroAverage('ממוצע מאקרו 7 ימים', avgMacros7),
-    formatMacroAverage('ממוצע מאקרו 14 ימים', avgMacros14),
-  ].filter(Boolean)
-
-  const habitLines = input.habits
-    .map((habit) => habit.label.trim())
-    .filter(Boolean)
-    .map((label) => `- ${label}`)
-
-  const lifestyleLines = Object.entries(input.lifestyleLogs)
-    .filter(([, entry]) =>
-      Object.values(entry).some((value) => value != null),
-    )
+  const photoDate = livePhotos(coach)[0]?.date
+  const foodLog = formatFoodLogs(input.foodLogs, input.savedMeals, input.recipes)
+  const lifestyleLog = Object.entries(input.lifestyleLogs)
     .sort(([a], [b]) => a.localeCompare(b))
     .slice(-14)
-    .map(([date, entry]) => {
+    .flatMap(([date, entry]) => {
       const parts = [
         entry.steps != null ? `${entry.steps} צעדים` : '',
         entry.sleepHours != null ? `${fmtNum(entry.sleepHours, 1)} ש׳ שינה` : '',
         entry.recovery != null ? `התאוששות ${entry.recovery}/10` : '',
       ].filter(Boolean)
-      return parts.length ? `- ${date} · ${parts.join(' · ')}` : ''
+      return parts.length ? [`- ${date} · ${parts.join(' · ')}`] : []
     })
-    .filter(Boolean)
 
   return joinSections([
-    `אנא נתח את הנתונים שלי לאימונים ותזונה ותן המלצות ממוקדות בעברית:
+    [
+      '## מדדי גוף',
+      `- גיל: ${fmtNum(profile.age)} | מין: ${profile.sex ? SEX_LABELS[profile.sex] : NA} | גובה: ${fmtNum(profile.heightCm)} ס״מ${profile.wristCm != null ? ` | פרק כף יד: ${profile.wristCm} ס״מ` : ''}`,
+      `- שקילה אחרונה: ${weighIn ? `${fmtNum(weighIn.weightKg, 2)} ק״ג (${weighIn.loggedAt.slice(0, 10)})` : NA} | משקל בתחילת המחזור: ${fmtNum(startWeight, 2)} ק״ג | BMI: ${fmtNum(calcBmi(weighIn?.weightKg ?? null, profile.heightCm), 1)}`,
+      `- אחוז שומן: ${fat}`,
+      `- היקף מותן: ${latest.waistCm != null ? `${latest.waistCm} ס״מ (${latest.waistDate})` : NA}`,
+      `- יחס כתפיים:מותן: ${latest.shoulderWaistRatio != null ? `${latest.shoulderWaistRatio.toFixed(2)} (${latest.shoulderWaistDate})` : 'עוד לא נמדד'} | יעד ≥ ${coach.goal.shoulderWaistTarget}`,
+      photoDate ? `- תמונות התקדמות אחרונות: ${photoDate} (לא מצורפות)` : '',
+      lifestyle.length ? `- ${lifestyle.join(' | ')}` : '',
+      profile.injuries?.trim() ? `- רגישויות מפרקיות / פציעות: ${profile.injuries.trim()}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n'),
+    [
+      '## מגמת משקל וכלל ההחלטה',
+      `- ממוצע 7 ימים: ${fmtNum(trend.avg7d, 2)} ק״ג (${trend.count7d} שקילות)${avg14 != null ? ` | ממוצע 14 ימים: ${fmtNum(avg14, 2)} ק״ג` : ''}`,
+      `- קצב שבועי: ${fmtSigned(trend.weeklyRate)} ק״ג | שבוע קודם: ${fmtSigned(trend.prevWeeklyRate)} ק״ג | טווח תקין: ${trend.targetRateLabel}`,
+      `- מצב: ${trend.statusLabel} | פעולה: ${trend.action}`,
+      input.phase === 'bulk' ? `- כלל: ${WEIGHT_DECISION_RULE}` : '',
+      '- "חריגה" היא רק כשהקצב מחוץ לטווח שבועיים ברצף. שבוע בודד הוא רעש.',
+    ]
+      .filter(Boolean)
+      .join('\n'),
+    [
+      '## תזונה',
+      `- המשתמש לא סופר קלוריות. מקפיד על ${fmtNum(macroTargets.protein)} ג׳ חלבון. הכיול לפי מגמת משקל.`,
+      `- יעדי מאקרו בפרופיל (רקע בלבד): ${fmtNum(macroTargets.calories)} קק״ל | שומן ${fmtNum(macroTargets.fats)} ג׳ | פחמימות ${fmtNum(macroTargets.carbs)} ג׳`,
+      profile.supplements?.trim() ? `- תוספי תזונה: ${profile.supplements.trim()}` : '',
+      profile.avoidFoods?.trim() ? `- מאכלים שנמנעים מהם: ${profile.avoidFoods.trim()}` : '',
+      profile.allergies?.trim() ? `- אלרגיות: ${profile.allergies.trim()}` : '',
+      formatMacroAverage('ממוצע מאקרו 7 ימים (רק ימים שנרשמו)', rollingMacroAverage(dayMacros, 7, minDayCalories)),
+      foodLog ? `### יומן מזון (עד ${RECENT_WORKOUT_DAYS} ימים)\n${foodLog}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n'),
+    formatBodyLogSection(bodyLogHistory, weightLogs),
+    lifestyleLog.length ? `## שינה, צעדים והתאוששות (14 ימים)\n${lifestyleLog.join('\n')}` : '',
+  ])
+}
 
-## מדדי גוף ומטרות (Biometrics & Goals)
-- גיל: ${fmtNum(profile.age)} | מין: ${profile.sex ? SEX_LABELS[profile.sex] : NA} | גובה: ${fmtNum(heightCm)} ס״מ
-- משקל התחלתי: ${fmtNum(startWeight, 2)} ק״ג | משקל עדכני: ${fmtNum(currentWeight, 2)} ק״ג (שינוי: ${fmtSigned(weightDelta)} ק״ג)
-- אחוז שומן מוערך: ${fmtNum(latestFat, 2)}% | היקף מותן: ${latestWaist ? `${fmtNum(latestWaist.waistCircumferenceCm, 1)} ס״מ (${latestWaist.recordedAt.slice(0, 10)})` : NA} | BMI: ${fmtNum(bmi, 1)}${lifestyleProfile.length ? `\n- ${lifestyleProfile.join(' | ')}` : ''}
+/** 3. Active cycle with its end conditions, then finished cycles and blocks. */
+function cycleSection(input: AiExportInput): string {
+  const { goal, coach, phase, phaseHistory } = input
+  const c = coach.cycle
+  const week = currentWeekNumber(goal.startDate, input.weekStartsOn)
+  const history = phaseHistory.map((h) => {
+    const name = h.name?.trim() || PHASE_LABELS[h.phase]
+    const calories = h.avgCalories != null ? ` | ממוצע קלוריות שנרשם: ${fmtNum(h.avgCalories)}` : ''
+    return `- ${name} (${PHASE_LABELS[h.phase]}): ${h.startDate} עד ${h.endDate} | משקל ${fmtNum(h.startWeightKg, 2)} ← ${fmtNum(h.endWeightKg, 2)} ק״ג | שומן בסיום: ${fmtNum(h.endBodyFatPct, 1)}%${calories}`
+  })
+  return joinSections([
+    [
+      '## המחזור הנוכחי',
+      `- ${goal.phaseName || DEFAULT_PHASE_NAME} (${PHASE_LABELS[phase]}) | התחלה: ${goal.startDate} | שבוע ${week}`,
+      phase === 'bulk'
+        ? `- תנאי סיום: מותן ${c.endWaistMinCm}–${c.endWaistMaxCm} ס״מ (בסיס ${c.baseWaistCm}) או שומן ${c.endBodyFatMinPct}–${c.endBodyFatMaxPct}%, מה שמגיע קודם`
+        : '',
+      phase === 'bulk' && c.nextStep.trim() ? `- אחריו: ${c.nextStep.trim()}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n'),
+    history.length ? `## מחזורים שהסתיימו\n${history.join('\n')}` : '',
+    formatPastBlockSnapshots(
+      input.workoutLogs,
+      input.activeProgramId,
+      input.activeProgramName,
+      [...input.weightLogs].sort((a, b) => a.loggedAt.localeCompare(b.loggedAt)),
+    ),
+  ])
+}
 
-## מטרת על ארוכת טווח (Master Plan)
-- יעד: ${masterName} (${fmtNum(masterWeight, 1)} ק״ג ו-${fmtNum(masterFat, 0)}% שומן)
-- התקדמות: יום ${masterDay} מתוך ${goal.masterTotalDays} (${masterPercent}%)
-- תאריך התחלה: ${goal.masterStartDate}
+/** 5. One weekly count for everything: the tracker's. The running week is never a miss. */
+function consistencySection(input: AiExportInput): string {
+  const { goal, coach, weekStartsOn, workoutLogs } = input
+  const target = goal.weeklyWorkoutTarget || DEFAULT_WEEKLY_WORKOUTS
+  const bonus = Math.max(target + 1, coach.cycle.weeklyBonusTarget)
+  const rows = buildWeeklyCountRows({
+    setLogs: input.setLogs,
+    phaseStart: goal.startDate,
+    target,
+    dayMarks: input.consistencyDayMarks,
+    weekNotes: input.consistencyWeekNotes,
+    weekStartsOn,
+  })
+  const current = rows.find((r) => r.inProgress)
+  const finished = rows.filter((r) => !r.inProgress)
+  const met = finished.filter((r) => r.completed >= r.target).length
+  const bonusWeeks = rows.filter((r) => r.completed >= bonus).length
+  const lastFour = finished.slice(-4)
+  const minimal = workoutLogs.filter((l) => coach.workoutMeta[l.id]?.minimal)
+  const weekStart = startOfCalendarWeek(new Date(), weekStartsOn)
+  const activities = formatActivitiesSummary(
+    aggregateActivities(input.activityLogs.filter((a) => new Date(a.loggedAt) >= weekStart)),
+  )
+  const notes = rows.filter((r) => r.note)
+  return joinSections([
+    [
+      '## עקביות אימונים',
+      `- יעד שבועי: ${target} אימונים = שבוע מוצלח. ${bonus} = בונוס, לא חובה.`,
+      current
+        ? `- השבוע הנוכחי (שבוע ${current.week}): ${current.completed}/${target}, ${current.completed >= bonus ? 'בונוס' : current.completed >= target ? 'עמד ביעד' : 'בתהליך'}`
+        : '',
+      finished.length
+        ? `- שבועות שהסתיימו (שבוע: בוצע/יעד): ${finished.map((r) => `${r.week}: ${r.completed}/${r.target}`).join(' · ')} | עמד ביעד ב-${met}/${finished.length} | שבועות בונוס: ${bonusWeeks}`
+        : '',
+      lastFour.length
+        ? `- ממוצע ב-${lastFour.length} השבועות האחרונים: ${(lastFour.reduce((n, r) => n + r.completed, 0) / lastFour.length).toFixed(1)} אימונים בשבוע`
+        : '',
+      `- גרסאות מינימום (נספרות כאימון): ${minimal.length ? `${minimal.length} · ${minimal.map((l) => `${workoutPerformedOn(l)} ${l.workoutName}`).join(' · ')}` : 'אין'}`,
+      activities !== NA ? `- פעילויות נוספות השבוע: ${activities}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n'),
+    notes.length
+      ? `## הערות שבועיות שכתב המתאמן\n${notes
+          .map(
+            (r) =>
+              `- שבוע ${r.week} (${r.start} עד ${r.end}): ${r.completed}/${r.target}${r.inProgress ? ' בתהליך' : ''} · ${(r.note ?? '').replace(/\s*\n+\s*/g, ' / ')}`,
+          )
+          .join('\n')}`
+      : '',
+  ])
+}
 
-## שלד התוכנית המקורית (3-Phase Blueprint Reference)
-${PHASE_BLUEPRINT.join('\n')}
-
-## שלב פעיל נוכחי (Current Phase)
-- שלב ${phaseNumber} מתוך ${totalPhases}: ${phaseName} (סוג: ${PHASE_LABELS[input.phase]})
-- התקדמות בשלב: יום ${phaseDay} מתוך ${goal.totalDays} (שבוע ${phaseWeek} מתוך ${phaseTotalWeeks})
-- יעד משקל לשלב: ${fmtNum(goal.targetWeightKg, 2)} ק״ג | יעד שומן: עד ${fmtNum(goal.targetBodyFatPct, 2)}%
-- יעדי מאקרו יומיים: ${fmtNum(macroTargets.calories)} קק״ל | חלבון: ${fmtNum(macroTargets.protein)}ג׳ | שומן: ${fmtNum(macroTargets.fats)}ג׳ | פחמימות: ${fmtNum(macroTargets.carbs)}ג׳`,
-    COACH_LINEAGE_SECTION,
-    historySection,
-    formatBodyLogSection(input.bodyLogHistory ?? [], input.weightLogs),
-    pastBlocksSection,
-    adherenceLines.length || splitSummary !== NA || activitiesSummary !== NA
+/** 6. Active plan as a sequence, the mini-sessions, and what was really done lately. */
+function planSection(input: AiExportInput, days: WorkoutDay[], programName: string): string {
+  const { coach, workoutLogs } = input
+  const sequence = sequenceDays(days)
+  const plan = planForDate({ days, logs: workoutLogs, marks: input.consistencyDayMarks, choices: coach.dayChoices })
+  const line = (ex: Exercise, i: number, session?: WorkoutDay['sessions'][number]) =>
+    `${i + 1}. ${ex.name} — ${prescription(ex, session)}`
+  const body = sequence.map((day, at) => {
+    const lists = [
+      ...day.sessions.map((s) => s.exercises.map((ex, i) => line(ex, i, s))),
+      ...(day.exercises.length ? [day.exercises.map((ex, i) => line(ex, i))] : []),
+    ]
+    const name = sessionRoleLabel(dayWorkoutName(day), day.sessions[0]?.sessionIntensity)
+    return `### אימון ${at + 1} ברצף: ${name}\n${lists.flat().join('\n')}`
+  })
+  const minis = input.workoutTemplates.filter((t) => isMiniSession(t.name) && t.exercises.length)
+  const recent = formatRecentWorkouts(workoutLogs, coach)
+  const waiting = plan.next ?? plan.day
+  return joinSections([
+    sequence.length
       ? [
-          '## עקביות ואימונים',
-          ...adherenceLines,
-          splitSummary !== NA ? `- חלוקת תוכנית: ${splitSummary}` : '',
-          activitiesSummary !== NA
-            ? `- פילוח פעילויות השבוע: ${activitiesSummary}`
-            : '',
+          `## התוכנית הפעילה: ${programName}`,
+          `- רצף של ${sequence.length} אימונים, לא ימי שבוע: ${sequenceLine(days)}`,
+          waiting ? `- הבא ברצף: ${dayWorkoutName(waiting)}` : '',
+          `- כללים: מקסימום ${MAX_TRAINING_STREAK} ימי אימון ברצף · שני אימוני משיכה כבדים לא ביומיים צמודים · עדיף שהמשולב יבוא לפני יום מנוחה`,
+          `- יום בלי כוח: ${LOW_ENERGY_RULE}`,
+          '',
+          body.join('\n'),
         ]
-          .filter(Boolean)
+          .filter((l, i) => l !== '' || i === 5)
           .join('\n')
       : '',
-    weekNotesSection
-      ? `## הערות שבועיות — סיבות לחריגות (נכתבו על ידי המתאמן)
-התייחס לסיבות אלו בניתוח העקביות: זהה דפוסים חוזרים (עבודה, שינה, פציעה, נסיעות) והצע התאמות מעשיות לתוכנית.
-${weekNotesSection}`
+    minis.length
+      ? [
+          '## מיני-סשנים לימי מנוחה (כ-15 דק׳, עצימות נמוכה, לא נספרים כאימון)',
+          ...minis.map((t) => `### ${t.name}\n${t.exercises.map((ex, i) => line(ex, i)).join('\n')}`),
+        ].join('\n')
       : '',
-    input.morningRoutine
-      ? formatMorningRoutineSection(input.morningRoutine, input.weekStartsOn ?? 0)
-      : '',
-    formatAiReviewSchedule({
-      mainAnchor: profile.lastAiExportAt ?? goal.startDate,
-      mainIntervalDays: profile.aiCheckinIntervalDays,
-      morning: input.morningRoutine,
+    recent ? `## אימונים אחרונים (עד ${RECENT_WORKOUT_DAYS} ימים)\n${recent}` : '',
+  ])
+}
+
+/** The "copy AI prompt" text, in the fixed order: goal first, calibration directive last. */
+export function buildAiExportPrompt(input: AiExportInput): string {
+  const { coach, skillTree, workoutLogs, setLogs, morningRoutine } = input
+  const days = input.workoutDays
+  const programName = input.activeProgramName.trim() || DEFAULT_ACTIVE_BLOCK_NAME
+  const routines = formatRoutinesDump(input.routines)
+  const tracks = formatFocusTracksDump(input.focusTracks.filter((t) => !t.archivedAt))
+  return joinSections([
+    goalSection(input),
+    bodySection(input),
+    cycleSection(input),
+    `${COACH_LINEAGE_SECTION}\n- ציוד: לפי סעיף "ציוד" שבהגדרת היעד.${reachedHeaviestHandles(workoutLogs) ? ` ${HEAVY_HANDLES_ADVICE}` : ''}`,
+    consistencySection(input),
+    planSection(input, days, programName),
+    formatBlockBenchmarkSection({
+      tree: skillTree,
+      candidates: buildBenchmarkCandidates({
+        days,
+        workoutLogs,
+        setLogs,
+        since: skillTree.blockStartDate,
+        extraExercises: focusSkillItems(skillTree, 'both').map((i) => i.exercise),
+        includeRetired: true,
+      }),
     }),
-    routinesSection ? `## שגרות והרגלים\n${routinesSection}` : '',
-    habitLines.length ? `## הרגלים\n${habitLines.join('\n')}` : '',
-    tracksSection ? `## מסלולי מיקוד\n${tracksSection}` : '',
-    planSection,
-    strengthSection,
-    input.skillTree
-      ? formatBlockBenchmarkSection({
-          tree: input.skillTree,
-          candidates: buildBenchmarkCandidates({
-            days: activeDays,
-            workoutLogs,
-            setLogs: input.setLogs,
-            since: input.skillTree.blockStartDate,
-            extraExercises: focusSkillItems(input.skillTree, 'both').map((i) => i.exercise),
-          }),
-        })
-      : '',
-    workoutLogsSection
-      ? `## אימונים אחרונים (עד ${RECENT_WORKOUT_DAYS} ימים)\n${workoutLogsSection}`
-      : '',
-    input.skillTree
-      ? formatSkillTreeSection(input.skillTree, {
-          workoutLogs,
-          setLogs: input.setLogs,
-          weightLogs: input.weightLogs,
-          bodyMeasurements: input.bodyMeasurements ?? [],
-          morningRoutine: input.morningRoutine ?? normalizeMorningState(null),
-          programDays: activeDays,
-        })
-      : '',
-    healthLines.length ? `## תזונה ובריאות\n${healthLines.join('\n')}` : '',
-    foodLogsSection
-      ? `## יומן מזון (עד ${RECENT_WORKOUT_DAYS} ימים)\n${foodLogsSection}`
-      : '',
-    rollingLines.length
-      ? `## ממוצעים נעים (Rolling Averages)\n${rollingLines.join('\n')}`
-      : '',
-    lifestyleLines.length
-      ? `## אורח חיים (14 ימים)\n${lifestyleLines.join('\n')}`
-      : '',
-    RECALIBRATION_DIRECTIVE,
+    formatSkillTreeSection(skillTree, {
+      workoutLogs,
+      setLogs,
+      weightLogs: input.weightLogs,
+      bodyMeasurements: input.bodyMeasurements,
+      morningRoutine,
+      programDays: days,
+    }),
+    tracks ? `## מעקב תרגול שבועי\n${tracks}` : '',
+    formatMorningRoutineSection(morningRoutine, input.weekStartsOn),
+    formatHabitsSection(coach),
+    routines ? `## שגרות נוספות\n${routines}` : '',
+    formatDeloadSection({
+      logs: workoutLogs,
+      meta: coach.workoutMeta,
+      weekSignals: coach.weekSignals,
+      weekStartsOn: input.weekStartsOn,
+      blockStart: skillTree.blockStartDate,
+    }),
+    formatAiReviewSchedule({
+      mainAnchor: input.profile.lastAiExportAt ?? input.goal.startDate,
+      mainIntervalDays: input.profile.aiCheckinIntervalDays,
+      morning: morningRoutine,
+    }),
+    calibrationDirective(input),
   ])
 }
 
@@ -1193,6 +913,22 @@ export type ImportPayload = {
   recipes?: Array<Partial<Recipe> & { name: string }>
   body_measurements_history?: unknown
   entities?: Record<string, unknown>
+}
+
+function firstRow(value: unknown): unknown {
+  return Array.isArray(value) ? value[0] : undefined
+}
+
+/** Goal, cycle, habits, sequence, workout extras, merges and the body log of a JSON backup. */
+export function parseImportSyncedState(raw: string): { coach: CoachState | null; bodyLog: BodyLogState | null } {
+  const data: unknown = JSON.parse(raw)
+  const entities = (data && typeof data === 'object' ? (data as ImportPayload).entities : undefined) ?? {}
+  const coach = firstRow(entities.coach)
+  const bodyLog = firstRow(entities.bodyLog)
+  return {
+    coach: coach ? normalizeCoach(coach) : null,
+    bodyLog: bodyLog ? normalizeBodyLog(bodyLog) : null,
+  }
 }
 
 export function parseImportJson(raw: string): {

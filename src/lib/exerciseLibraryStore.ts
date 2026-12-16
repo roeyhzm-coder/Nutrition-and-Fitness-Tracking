@@ -128,7 +128,7 @@ export function withoutCustomExercise(state: CustomExerciseState, id: string): C
   return { ...state, [id]: { ...prev, deleted: true, updatedAt } }
 }
 
-/** Live custom entries as library exercises (figure + posing derived from the name). */
+/** Live custom entries as library exercises (figure derived from the name). */
 export function customLibraryExercises(state: CustomExerciseState): LibraryExercise[] {
   return Object.values(state)
     .filter((e) => !e.deleted)

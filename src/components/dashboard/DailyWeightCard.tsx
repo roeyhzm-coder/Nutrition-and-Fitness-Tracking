@@ -1,22 +1,15 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { CircleCheck, Scale } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
 import { formatKg, parsePositiveDecimal } from '../../lib/numericInput'
-import { localDateKey } from '../../lib/types'
-import { computeWeightTrajectory } from '../../lib/weightAnalytics'
+import { localDateKey, parseLocalDateKey } from '../../lib/types'
 import { sortWeightEntriesDesc, weightEntryOn } from '../../lib/weightLog'
 import { Button } from '../ui/button'
 import { Card } from '../ui/Card'
 import { NumericInput } from '../ui/NumericInput'
 
-function fmtSignedKg(value: number | null | undefined, digits = 2) {
-  if (value == null || !Number.isFinite(value)) return null
-  const sign = value > 0 ? '+' : ''
-  return `${sign}${value.toFixed(digits)}`
-}
-
 export function DailyWeightCard() {
-  const { weightLogs, addWeight, updateWeight, goal, phase } = useAppData()
+  const { weightLogs, addWeight, updateWeight } = useAppData()
   const today = localDateKey()
   const latest = sortWeightEntriesDesc(weightLogs).find((e) => e.weightKg > 0)
   const todayEntry = weightEntryOn(weightLogs, today)
@@ -25,44 +18,18 @@ export function DailyWeightCard() {
   const [saved, setSaved] = useState(false)
   const updatingToday = date === today && !!todayEntry
 
-  const weekly = useMemo(() => {
-    return computeWeightTrajectory(
-      weightLogs,
-      {
-        startWeight: goal.startWeightKg ?? 71,
-        targetWeight: goal.targetWeightKg ?? 77,
-        startDate: goal.startDate,
-        durationDays: goal.totalDays || 210,
-        phaseType: phase,
-      },
-      today,
-    )
-  }, [weightLogs, goal, phase, today])
-
-  const weeklyDelta = fmtSignedKg(weekly.weeklyRate)
-
   return (
     <Card
       title="שקילה יומית"
       action={
         <span className="flex items-center gap-1 text-xs text-muted">
           <Scale className="size-3.5 text-blue-600" strokeWidth={1.75} />
-          {latest ? `${formatKg(latest.weightKg)} ק״ג` : 'אין מדידה'}
+          {latest
+            ? `${formatKg(latest.weightKg)} ק״ג · ${parseLocalDateKey(latest.loggedAt.slice(0, 10)).toLocaleDateString('he-IL')}`
+            : 'אין מדידה'}
         </span>
       }
     >
-      <div className="mb-3 flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded-2xl border border-slate-200 bg-slate-50/80 px-3 py-2.5">
-        <p className="text-sm font-semibold tabular-nums text-text">
-          ממוצע שבועי (7 ימים):{' '}
-          {weekly.avg7d != null ? `${weekly.avg7d.toFixed(2)} ק״ג` : '—'}
-        </p>
-        {weeklyDelta ? (
-          <span className="text-[11px] font-medium tabular-nums text-slate-500">
-            {weeklyDelta} ק״ג
-          </span>
-        ) : null}
-      </div>
-
       {todayEntry ? (
         <p
           role="status"

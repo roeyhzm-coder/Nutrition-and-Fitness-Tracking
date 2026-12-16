@@ -1,5 +1,5 @@
 /**
- * Seed for the skill tree: 8 calisthenics & mobility master tracks, 5 tiers
+ * Seed for the skill tree: 9 calisthenics & mobility master tracks, 3-5 tiers
  * each (Tier 1 mastered → Tier 2 active / queued → Tiers 3-5 locked).
  * Every tier carries its measures (linked to the exercise names it puts in the
  * plan) and a Smart Slot Swap recipe.
@@ -18,6 +18,8 @@ import type {
   SkillValue,
 } from './skillTree'
 
+import { WALL_HSPU_NAME } from '../data/workouts'
+
 const EPOCH = '1970-01-01T00:00:00.000Z'
 /** Block 3 tiers were already written into the plan when the block started. */
 const IN_BLOCK_3 = '2026-11-15T00:00:00.000Z'
@@ -35,7 +37,7 @@ export const SKILL_SEED_V2_AT = '2026-11-17T10:30:00.000Z'
  * reset to the seed on load — independent of its timestamp, so a stale client
  * can never resurrect an old tier state again. Bump when the seed changes.
  */
-export const SKILL_SEED_REV = 9
+export const SKILL_SEED_REV = 10
 /**
  * Floor timestamp for the current seed revision's migration.
  * Rev 6: the pull/dip station can't fit Front Lever rows → Front Lever queued
@@ -50,8 +52,13 @@ export const SKILL_SEED_REV = 9
  * Negative / Jumping / Strict Muscle-Up) and swaps Friday's High Pull-ups for
  * straight-bar dips; Splits stage 1 gets its Push 3 finisher; weighted chin-up
  * alias. Content refresh (status kept).
+ * Rev 10: real status. The user does not perform muscle-ups (only stage 1 is
+ * mastered, track queued); Handstand is on stage 4; Splits became two tracks,
+ * middle split (focus) and front split (queued). Focus = Handstand + middle split.
  */
-export const SKILL_SEED_REV_AT = '2026-12-13T08:00:00.000Z'
+export const SKILL_SEED_REV_AT = '2026-12-16T00:00:00.000Z'
+/** Below this revision the seed's own focus choice replaces the stored one, once. */
+export const SKILL_FOCUS_RESET_BELOW = 10
 /** Seed entities older than this revision are fully reset (rev 4: clean Stage 1 baseline). */
 export const SKILL_FULL_RESET_BELOW = 4
 /**
@@ -60,6 +67,7 @@ export const SKILL_FULL_RESET_BELOW = 4
  */
 export const SKILL_TRACK_RESETS: Readonly<Record<number, readonly string[]>> = {
   5: ['sk-handstand'],
+  10: ['sk-muscle-up', 'sk-handstand', 'sk-splits'],
 }
 
 /**
@@ -84,17 +92,18 @@ function startFor(metric: SkillMeasure['metricType'], target: SkillValue, own: S
   return { ...own, amount: Math.min(amount, t > 1 ? t - 1 : 0), reps: target.reps, sets: target.sets }
 }
 
-export type SkillTrackCategory = 'pull' | 'push'
-/** Training-day category of each seed track (badge on the card + 1 pull / 1 push focus). */
+export type SkillTrackCategory = 'pull' | 'push' | 'mobility'
+/** Training category of each seed track (badge on the card + list filter). */
 export const SKILL_TRACK_CATEGORY: Readonly<Record<string, { kind: SkillTrackCategory; badge: string }>> = {
-  'sk-front-lever': { kind: 'pull', badge: "משיכה (ימים א', ג')" },
-  'sk-one-arm': { kind: 'pull', badge: "משיכה (ימים א', ג')" },
-  'sk-muscle-up': { kind: 'pull', badge: "משיכה מתפרצת (ימים א', ג' + ו')" },
-  'sk-core-flag': { kind: 'pull', badge: "משיכה וליבה (ימים א', ג')" },
-  'sk-handstand': { kind: 'push', badge: "דחיפה אנכית (ימים ב', ה' + בוקר B)" },
-  'sk-planche': { kind: 'push', badge: "דחיפה אופקית (ימים ב', ה')" },
-  'sk-pistol': { kind: 'push', badge: "רגליים (ימים ב', ה')" },
-  'sk-splits': { kind: 'push', badge: "גמישות - סוף אימון דחיפה/רגליים (ב', ה')" },
+  'sk-front-lever': { kind: 'pull', badge: 'אימוני משיכה' },
+  'sk-one-arm': { kind: 'pull', badge: 'משיכה B' },
+  'sk-muscle-up': { kind: 'pull', badge: 'משיכה B + משולב' },
+  'sk-core-flag': { kind: 'pull', badge: 'ליבה באימוני משיכה' },
+  'sk-handstand': { kind: 'push', badge: 'אימוני דחיפה + בוקר B + מיני-סשן' },
+  'sk-planche': { kind: 'push', badge: 'אימוני דחיפה' },
+  'sk-pistol': { kind: 'push', badge: 'רגליים באימוני דחיפה' },
+  'sk-splits': { kind: 'mobility', badge: 'ערב B + מיני-סשן' },
+  'sk-front-split': { kind: 'mobility', badge: 'גמישות' },
 }
 const LEGACY_BRANCHES = ['st-muscle-up', 'st-front-lever', 'st-hspu-planche', 'st-one-arm', 'st-physique']
 export const LEGACY_SEED_IDS: ReadonlySet<string> = new Set([
@@ -147,7 +156,7 @@ function hold(
 function maxReps(label: string, link: string, from: number, to: number, source?: SkillMeasure['sourceType']): SeedMeasure {
   return { label, linkedExercise: link, metricType: 'max_reps', baseline: val(from), target: val(to), source }
 }
-function gap(label: string, link: string, from: number, to: number): SeedMeasure {
+function gap(label: string, link: string, from: number | null, to: number): SeedMeasure {
   return {
     label,
     linkedExercise: link,
@@ -289,12 +298,13 @@ export function seedSkillBranches(): SkillBranch[] {
   return [
     track('sk-muscle-up', 1, 'muscleUp', 'Muscle-Up & Explosive Bar Mastery', 'משיכה מתפרצת ומאסל-אפ', 'queued_next_block', 'Strict Bar Muscle-Up נקי ללא קיפ'),
     track('sk-front-lever', 2, 'frontLever', 'Front Lever Mastery', 'פרונט לבר וכוח משיכה אופקי', 'queued_next_block', 'Tuck Front Lever Rows', FRONT_LEVER_HOLD_NOTE),
-    track('sk-one-arm', 3, 'oneArm', 'One-Arm Chin-Up & Streetlifting Pull', 'מתח יד אחת ומשיכה מקסימלית', 'active_focus', 'מתח בסופינציה +35 ק"ג × 2'),
-    track('sk-handstand', 4, 'handstand', 'Handstand & Freestanding HSPU', 'עמידת ידיים ולחיצה אנכית', 'active_focus', 'Elevated Pike Push-ups 3×8'),
+    track('sk-one-arm', 3, 'oneArm', 'One-Arm Chin-Up & Streetlifting Pull', 'מתח יד אחת ומשיכה מקסימלית', 'queued_next_block', 'מתח בסופינציה +35 ק"ג × 2'),
+    track('sk-handstand', 4, 'handstand', 'Handstand & Freestanding HSPU', 'עמידת ידיים ולחיצה אנכית', 'active_focus', 'Freestanding HSPU'),
     track('sk-planche', 5, 'flame', 'Planche & Heavy Push Mastery', 'פלאנש ודחיפה כבדה', 'queued_next_block', 'Tuck Planche Hold'),
     track('sk-core-flag', 6, 'flag', 'Human Flag & Elite Core Compression', 'דגל אנושי, V-Sit וליבה', 'queued_next_block', 'Full L-Sit 3×20 שנ׳'),
     track('sk-pistol', 7, 'leg', 'Single-Leg Strength & Pistol Squat', 'שליטה ברגל אחת ופיסטול סקוואט', 'queued_next_block', 'Box Pistol Squat'),
-    track('sk-splits', 8, 'stretch', 'Splits & Mobility Mastery', 'שפגאט קדמי/אמצעי וגמישות קצה', 'queued_next_block', 'בסיס לשפגאט (Couch + PNF + Frog)'),
+    track('sk-splits', 8, 'stretch', 'שפגאט רחב', 'Middle Split: פתיחת מפשעה ומקרבים', 'active_focus', '25 ס"מ מהרצפה'),
+    track('sk-front-split', 9, 'stretch', 'שפגאט קדמי', 'Front Split: מכופפי ירך והמסטרינג', 'queued_next_block', '20 ס"מ מהרצפה'),
   ]
 }
 
@@ -344,6 +354,7 @@ export function seedSkillNodes(): SkillNode[] {
   const cf = 'sk-core-flag'
   const ps = 'sk-pistol'
   const sp = 'sk-splits'
+  const fs = 'sk-front-split'
   const MU2 = 'High Pull-ups לחזה / בטן עליונה'
   const MU3 = 'ירידות איטיות מעליית כוח (Negative Muscle-Up)'
   const MU4 = 'עליית כוח קופצת / גומייה (Jumping / Band Muscle-Up)'
@@ -358,7 +369,6 @@ export function seedSkillNodes(): SkillNode[] {
   const OA5 = 'מתח מלא ביד אחת (One-Arm Chin-Up)'
   const HS1 = 'עמידת ידיים חזה לקיר (Chest-to-Wall Handstand)'
   const HS3 = 'Wall HSPU שלילי איטי (5 שנ׳ ירידה)'
-  const HS4 = 'Full Chest-to-Wall HSPU'
   const HS5 = 'Freestanding HSPU'
   const PL2 = 'Tuck Planche Hold'
   const PL3 = 'Advanced Tuck Planche Push-ups'
@@ -377,14 +387,14 @@ export function seedSkillNodes(): SkillNode[] {
     // slot's default (weighted chin-ups). Friday's explosive slot complements it
     // with straight-bar dips (the muscle-up transition) instead of repeating
     // the same High Pull-ups twice a week.
-    tier(mu, 1, 'queued', 'מתח מתפרץ גבוה (High Pull-ups) — 3×4', {
+    tier(mu, 1, 'mastered', 'מתח מתפרץ גבוה (High Pull-ups) — 3×4', {
       measure: setsReps('High Pull-ups — חזרות מתפרצות', HIGH_PULL, 3, 2, 4),
       slots: [
         pullSlot(ex(HIGH_PULL_NAME, 3, '4', '2-3 דקות', 'משיכה מתפרצת לגובה בטן עליונה, ירידה בשליטה.', { perSet: same(3, null, 4) })),
         muComboSlot(),
       ],
     }),
-    tier(mu, 2, 'locked', 'High Pull-ups לחזה / בטן עליונה — 3×5', {
+    tier(mu, 2, 'queued', 'High Pull-ups לחזה / בטן עליונה — 3×5', {
       prereq: 'High Pull-ups 3×4',
       measure: setsReps('High Pull-ups לחזה — חזרות', MU2, 3, 2, 5),
       slots: [
@@ -444,7 +454,7 @@ export function seedSkillNodes(): SkillNode[] {
     }),
 
     // 3. One-Arm Chin-Up — Pull Skill Slot (slot 2 of משיכה 3, default Archer Pull-ups).
-    tier(oa, 1, 'active', 'מתח בסופינציה עם משקל — 32.5 ק"ג × 2', {
+    tier(oa, 1, 'queued', 'מתח בסופינציה עם משקל — 32.5 ק"ג × 2', {
       measure: exact(weighted('מתח סופינציה עם משקל', HEAVY_CHIN, [15, 2], [32.5, 2])),
       slot: pullSlot(
         ex(HEAVY_CHIN_NAME, 3, '2 / 4 / 6', '3 דקות', 'פירמידה הפוכה: 32.5×2, 27.5×4, 22.5×6. טווח מלא, סנטר מעל המוט.', {
@@ -488,26 +498,30 @@ export function seedSkillNodes(): SkillNode[] {
     }),
 
     // 4. Handstand & HSPU — stage 1 lives in Morning Routine B; stages 2-5 own the Push Skill Slot.
-    tier(hs, 1, 'active', "עמידת ידיים חזה לקיר (Chest-to-Wall Handstand) — 60 שנ'", {
+    tier(hs, 1, 'mastered', "עמידת ידיים חזה לקיר (Chest-to-Wall Handstand) — 60 שנ'", {
       measure: exact(hold('עמידת ידיים חזה לקיר', `${CTW_HS}|עמידת ידיים מול קיר`, 30, 60, { sets: 1, source: 'morning_routine' })),
       slot: slot('morningB', 'accessory_core_slot', `${CTW_HS}|עמידת ידיים מול קיר`, [
         ex(HS1, 1, '60 שניות', '—', 'סט נקי אחד של 60 שניות, חזה לקיר, גוף ישר.', { perSet: same(1, null, 60) }),
       ]),
     }),
-    tier(hs, 2, 'locked', 'לחיצת כתפיים Pike ברגליים מוגבהות (Elevated Pike Push-ups) — 3×8', {
+    tier(hs, 2, 'mastered', 'לחיצת כתפיים Pike ברגליים מוגבהות (Elevated Pike Push-ups) — 3×8', {
       prereq: "עמידת ידיים חזה לקיר 60 שנ'",
       measure: exact(setsReps('Elevated Pike Push-ups — חזרות מלאות', ELEVATED_PIKE, 3, 5, 8)),
       slot: pushSlot(ex(PIKE_NAME, 3, '8', '2 דקות', 'טווח מלא, ראש מעבר לקו הידיים.', { perSet: same(3, null, 8) })),
     }),
-    tier(hs, 3, 'locked', "Wall HSPU שלילי איטי (5 שנ' ירידה) — 3×5", {
+    tier(hs, 3, 'mastered', "Wall HSPU שלילי איטי (5 שנ' ירידה) — 3×5", {
       prereq: 'Elevated Pike 3×8',
       measure: exact(setsReps('Wall HSPU שלילי — חזרות', 'Wall HSPU שלילי|Negative Wall HSPU', 3, 2, 5)),
       slot: pushSlot(ex(HS3, 3, '5', '2-3 דקות', 'ירידה של 5 שניות עד הראש, עלייה ברגליים / עזרה.', { perSet: same(3, null, 5) })),
     }),
-    tier(hs, 4, 'locked', 'Full Chest-to-Wall HSPU — 3×5', {
+    tier(hs, 4, 'active', 'Full Chest-to-Wall HSPU — 3×5', {
       prereq: 'Wall HSPU שלילי 3×5',
       measure: exact(setsReps('Chest-to-Wall HSPU — טווח מלא', 'Chest-to-Wall HSPU', 3, 1, 5)),
-      slot: pushSlot(ex(HS4, 3, '5', '3 דקות', '', { perSet: same(3, null, 5) })),
+      slot: pushSlot(
+        ex(WALL_HSPU_NAME, 4, "1-2 + ירידה איטית 5 שנ'", '2.5 דקות', 'בסוף כל סט: ירידה איטית אחת של 5 שניות. התקדמות: 4×2 נקי ← 4×3.', {
+          perSet: same(4, null, 1),
+        }),
+      ),
     }),
     tier(hs, 5, 'locked', 'Freestanding HSPU — 3 חזרות רצופות', {
       prereq: 'Chest-to-Wall HSPU 3×5',
@@ -593,31 +607,39 @@ export function seedSkillNodes(): SkillNode[] {
       slot: legsSlot(ex(PS5, 3, '5 לכל רגל', '2 דקות', '', { perSet: same(3, null, 5) })),
     }),
 
-    // 8. Splits & Mobility — one 6-minute finisher appended to Push 3, swapped per tier.
-    tier(sp, 1, 'queued', "ישיבת סקוואט עמוקה (90 שנ')", {
-      measure: hold('ישיבת סקוואט עמוקה', 'ישיבת סקוואט עמוקה|Deep Squat Hold', 45, 90, { source: 'morning_routine' }),
-      slot: finisher('Deep Squat + Couch', 'ישיבת סקוואט עמוקה 90 שנ׳ · Couch Stretch 60 שנ׳ לכל רגל · Frog Stretch 60 שנ׳.'),
+    // 8. Middle split: practised in evening routine B and the rest-day mini-session
+    // (no workout slot). Distance to the floor is measured by hand.
+    ...([
+      [1, 'active', 40, 'פישוק על הקיר + Pancake + צפרדע'],
+      [2, 'locked', 25, 'פישוק עמוק'],
+      [3, 'locked', 15, 'שפגאט רחב עם תמיכת ידיים'],
+      [4, 'locked', 5, 'כמעט מלא'],
+    ] as const).map(([order, status, cm, name]) =>
+      tier(sp, order, status, `${name}: עד ${cm} ס"מ מהרצפה`, {
+        prereq: order === 1 ? '' : 'השלב הקודם',
+        note: 'מתורגל בשגרת ערב B ובמיני-סשן שפגאט רחב. מודדים מרחק מפשעה מהרצפה.',
+        measure: gap(`שפגאט רחב: מרחק מהרצפה (שלב ${order})`, '', null, cm),
+      }),
+    ),
+    tier(sp, 5, 'locked', "שפגאט רחב מלא (30 שנ')", {
+      prereq: '5 ס"מ מהרצפה',
+      measure: hold('שפגאט רחב מלא', 'Middle Split', 0, 30, { source: 'manual_benchmark' }),
     }),
-    tier(sp, 2, 'locked', 'בסיס לשפגאט: Frog Stretch (ירידה ל-15 ס"מ מהרצפה)', {
-      prereq: "ישיבת סקוואט עמוקה 90 שנ'",
-      note: 'סיומת של 6 דקות בסוף אימון דחיפה ורגליים כשהשרירים חמים — בלי אימון נפרד.',
-      measure: gap('Frog Stretch — מרחק מהרצפה', 'Frog Stretch', 30, 15),
-      slot: finisher('Couch + PNF + Frog', 'Couch Stretch 60 שנ׳ לכל רגל · PNF Hamstring (10 שנ׳ כיווץ, שחרור והעמקה) · Frog Stretch 60 שנ׳.'),
+
+    // 9. Front split (queued): one 6-minute finisher after push sessions while in focus.
+    tier(fs, 1, 'queued', 'Front Split (20 ס"מ מהרצפה)', {
+      measure: gap('שפגאט קדמי: מרחק מהרצפה (שלב 1)', '', null, 20),
+      slot: finisher('Couch + PNF', 'Couch Stretch 60 שנ׳ לכל רגל · PNF Hamstring (10 שנ׳ כיווץ, שחרור והעמקה).'),
     }),
-    tier(sp, 3, 'locked', 'Front Split (5 ס"מ מהרצפה)', {
-      prereq: 'Frog Stretch 15 ס"מ מהרצפה',
-      measure: gap('Front Split — מרחק מהרצפה', 'Front Split', 20, 5),
-      slot: finisher('Butterfly + Pancake + Front Split', 'Loaded Butterfly 60 שנ׳ · Pancake 60 שנ׳ · Front Split עם בלוקים 60 שנ׳ לכל רגל.'),
+    tier(fs, 2, 'locked', 'Front Split (5 ס"מ מהרצפה)', {
+      prereq: 'Front Split 20 ס"מ מהרצפה',
+      measure: gap('שפגאט קדמי: מרחק מהרצפה (שלב 2)', '', null, 5),
+      slot: finisher('Front Split', 'Front Split עם בלוקים 60 שנ׳ לכל רגל · PNF Hamstring.'),
     }),
-    tier(sp, 4, 'locked', 'Full Front Split (שפגאט קדמי מלא בשתי הרגליים - 30 שניות)', {
+    tier(fs, 3, 'locked', 'שפגאט קדמי מלא בשתי הרגליים (30 שניות)', {
       prereq: 'Front Split 5 ס"מ מהרצפה',
-      measure: hold('Full Front Split — לכל רגל', 'Full Front Split', 0, 30, { source: 'manual_benchmark' }),
-      slot: finisher('Full Front Split', 'Full Front Split 2×30 שנ׳ לכל רגל · Pancake 60 שנ׳.'),
-    }),
-    tier(sp, 5, 'locked', 'Full Middle Split (שפגאט אמצעי מלא - 30 שניות)', {
-      prereq: "Full Front Split 30 שנ' בשתי הרגליים",
-      measure: hold('Full Middle Split', 'Middle Split', 0, 30, { source: 'manual_benchmark' }),
-      slot: finisher('Middle Split', 'Middle Split 2×30-60 שנ׳ · Full Front Split 30 שנ׳ לכל רגל.'),
+      measure: hold('Full Front Split, לכל רגל', 'Full Front Split', 0, 30, { source: 'manual_benchmark' }),
+      slot: finisher('Full Front Split', 'Full Front Split 2×30 שנ׳ לכל רגל.'),
     }),
   ]
 }

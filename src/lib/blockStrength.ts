@@ -1,3 +1,4 @@
+import { resolveExerciseAlias } from './exerciseAliases'
 import type {
   LoggedSet,
   SetLog,
@@ -129,7 +130,7 @@ const STRENGTH_ALIASES: readonly [string, RegExp][] = [
 
 /** Canonical identity of an exercise for strength tracking (alias group, else the cleaned name). */
 export function strengthKey(name: string): string {
-  const text = name.normalize('NFKC').trim()
+  const text = resolveExerciseAlias(name).normalize('NFKC').trim()
   for (const [id, re] of STRENGTH_ALIASES) if (re.test(text)) return `alias:${id}`
   return text
     .toLocaleLowerCase('he')

@@ -28,8 +28,8 @@ import {
   MORNING_PAYLOAD_KEY,
   SKILL_TREE_PAYLOAD_KEY,
   BODY_LOG_PAYLOAD_KEY,
-  ANTAGONIST_PAYLOAD_KEY,
   EXERCISE_LIBRARY_PAYLOAD_KEY,
+  COACH_PAYLOAD_KEY,
   splitConsistencyPayload,
   WEEK_NOTES_MARKS_KEY,
   type ConsistencyDayMarks,
@@ -49,8 +49,8 @@ import {
 import { normalizeMorningState, type MorningRoutineState } from './morningRoutine'
 import { normalizeSkillTree, type SkillTreeState } from './skillTree'
 import { normalizeBodyLog, type BodyLogState } from './bodyLog'
-import { normalizeAntagonistState, type AntagonistState } from './antagonistPosing'
 import { normalizeCustomExercises, type CustomExerciseState } from './exerciseLibraryStore'
+import { normalizeCoach, type CoachState } from './coach'
 
 const DEVICE_KEY = 'tn.deviceId'
 
@@ -134,10 +134,10 @@ export type SyncedAppState = {
   skillTree?: SkillTreeState
   /** Undefined when the remote payload predates the monthly body log (keep local). */
   bodyLog?: BodyLogState
-  /** Undefined when the remote payload predates antagonist posing (keep local). */
-  antagonistPosing?: AntagonistState
   /** Undefined when the remote payload predates the Exercise Library (keep local). */
   customExercises?: CustomExerciseState
+  /** Undefined when the remote payload predates the coaching state (keep local). */
+  coach?: CoachState
   foodCategories: FoodCategory[]
   /** Undefined when the remote table lacks the extended columns. */
   savedMeals?: SavedMeal[]
@@ -318,14 +318,11 @@ function parseRow(
         : normalizeSkillTree(consistency.skillTree),
     bodyLog:
       consistency.bodyLog === undefined ? undefined : normalizeBodyLog(consistency.bodyLog),
-    antagonistPosing:
-      consistency.antagonist === undefined
-        ? undefined
-        : normalizeAntagonistState(consistency.antagonist),
     customExercises:
       consistency.exerciseLibrary === undefined
         ? undefined
         : normalizeCustomExercises(consistency.exerciseLibrary),
+    coach: consistency.coach === undefined ? undefined : normalizeCoach(consistency.coach),
     foodCategories: (data.food_categories as FoodCategory[]) ?? [],
     ...(flags.hasExtended
       ? {
@@ -511,12 +508,10 @@ function buildNutritionPayloads(
         : {}),
       ...(state.skillTree ? { [SKILL_TREE_PAYLOAD_KEY]: state.skillTree } : {}),
       ...(state.bodyLog ? { [BODY_LOG_PAYLOAD_KEY]: state.bodyLog } : {}),
-      ...(state.antagonistPosing
-        ? { [ANTAGONIST_PAYLOAD_KEY]: state.antagonistPosing }
-        : {}),
       ...(state.customExercises
         ? { [EXERCISE_LIBRARY_PAYLOAD_KEY]: state.customExercises }
         : {}),
+      ...(state.coach ? { [COACH_PAYLOAD_KEY]: state.coach } : {}),
     },
     food_categories: state.foodCategories,
     user_profile: state.profile ?? null,

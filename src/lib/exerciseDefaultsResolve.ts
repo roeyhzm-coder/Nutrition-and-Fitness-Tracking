@@ -52,6 +52,9 @@ export function resolveExerciseDefaults(
   ex: Exercise,
   ctx: ExerciseDefaultsContext,
 ): ResolvedExerciseDefaults {
+  if (ex.fixedPrescription) {
+    return { exercise: ex, metric: resolveExerciseMetric(ex), source: 'definition' }
+  }
   const block = ctx.blockId ? ctx.stored[blockExerciseKey(ctx.blockId, ex.name)] : undefined
   const global = ctx.stored[canonicalExerciseKey(ex.name)]
 

@@ -25,7 +25,9 @@ import {
   setMeasureManual,
   SKILL_FOCUS_LIMIT,
   addStage,
-  soloFocusInCategory,
+  hasFocusRoom,
+  limitFocus,
+  otherFocusedBranches,
   trackCategory,
   upsertBranch,
   upsertNode,
@@ -38,49 +40,44 @@ import { SkillBlockSettingsModal, SkillBranchModal, SkillNodeModal } from './Ski
 import { SkillTierModal, type TierModalMode } from './SkillTierModal'
 import { useLinkableExerciseNames, useSkillStageActions, useSkillTreeEvaluation } from './useSkillTree'
 
-type Filter = 'all' | 'active' | 'pull' | 'push' | 'queued' | 'completed'
+type Filter = 'all' | 'active' | 'pull' | 'push' | 'mobility' | 'queued' | 'completed'
 
 function matchesFilter(e: BranchEvaluation, filter: Filter) {
-  if (filter === 'pull' || filter === 'push') return trackCategory(e.branch.id)?.kind === filter
+  if (filter === 'pull' || filter === 'push' || filter === 'mobility') return trackCategory(e.branch.id)?.kind === filter
   return filter === 'all' || e.focus === filter
 }
 
 function BlockWeeksStrip({
   week,
   total,
-  deload,
   benchmark,
 }: {
   week: number
   total: number
-  deload: number[]
   benchmark: number
 }) {
   return (
     <ol className="flex gap-1" aria-label="שבועות הבלוק">
       {Array.from({ length: total }, (_, i) => i + 1).map((w) => {
-        const isDeload = deload.includes(w)
         const isBench = w === benchmark
         const past = w < week
         const current = w === week
         return (
           <li
             key={w}
-            title={`שבוע ${w}${isDeload ? ' · דילואד' : isBench ? ' · מבחנים' : ''}`}
+            title={`שבוע ${w}${isBench ? ' · מבחנים' : ''}`}
             className={[
               'flex h-6 min-w-0 flex-1 items-center justify-center rounded-md text-[9px] font-bold tabular-nums',
               current
                 ? 'bg-white text-blue-700 shadow-sm'
                 : past
                   ? 'bg-white/45 text-blue-900'
-                  : isDeload
-                    ? 'bg-white/10 text-white/70 ring-1 ring-inset ring-white/30'
-                    : isBench
-                      ? 'bg-amber-300/90 text-amber-950'
-                      : 'bg-white/15 text-white/80',
+                  : isBench
+                    ? 'bg-amber-300/90 text-amber-950'
+                    : 'bg-white/15 text-white/80',
             ].join(' ')}
           >
-            {isBench ? '★' : isDeload ? 'D' : w}
+            {isBench ? '★' : w}
           </li>
         )
       })}
@@ -88,12 +85,12 @@ function BlockWeeksStrip({
   )
 }
 
-function FocusMeter({ count, pull, push }: { count: number; pull: number; push: number }) {
-  const warn = count > SKILL_FOCUS_LIMIT || pull > 1 || push > 1
+function FocusMeter({ count }: { count: number }) {
+  const warn = count > SKILL_FOCUS_LIMIT
   return (
     <p className={`flex items-center gap-1.5 text-xs font-bold ${warn ? 'text-amber-200' : 'text-white'}`}>
       {warn ? <AlertTriangle className="size-3.5 shrink-0" strokeWidth={2.25} /> : null}
-      פוקוס פעיל: {count}/{SKILL_FOCUS_LIMIT} מסלולים ({pull} משיכה · {push} דחיפה)
+      פוקוס פעיל: {count}/{SKILL_FOCUS_LIMIT} מסלולים
     </p>
   )
 }
@@ -151,8 +148,9 @@ export function SkillTreePanel() {
     if (toastTimer.current != null) window.clearTimeout(toastTimer.current)
     toastTimer.current = window.setTimeout(() => setToast(null), ms)
   }
-  const [expandedRaw, setExpanded] = useLocalStorage<string[]>('tn.skillTree.expanded.v2', [
-    'sk-muscle-up',
+  const [expandedRaw, setExpanded] = useLocalStorage<string[]>('tn.skillTree.expanded.v3', [
+    'sk-handstand',
+    'sk-splits',
   ])
   const expanded = Array.isArray(expandedRaw) ? expandedRaw : []
 
@@ -170,8 +168,7 @@ export function SkillTreePanel() {
       completed: evaluations.filter((e) => e.focus === 'completed').length,
       pull: evaluations.filter((e) => trackCategory(e.branch.id)?.kind === 'pull').length,
       push: evaluations.filter((e) => trackCategory(e.branch.id)?.kind === 'push').length,
-      activePull: evaluations.filter((e) => e.focus === 'active' && trackCategory(e.branch.id)?.kind === 'pull').length,
-      activePush: evaluations.filter((e) => e.focus === 'active' && trackCategory(e.branch.id)?.kind === 'push').length,
+      mobility: evaluations.filter((e) => trackCategory(e.branch.id)?.kind === 'mobility').length,
     }),
     [evaluations],
   )
@@ -185,45 +182,42 @@ export function SkillTreePanel() {
     setExpanded(expanded.includes(id) ? expanded.filter((x) => x !== id) : [...expanded, id])
   }
 
-  /** Same-category track already in focus (it moves to the queue when `branchId` joins). */
-  function focusRival(branchId: string): BranchEvaluation | null {
-    const kind = trackCategory(branchId)?.kind
-    if (!kind || skillTree.branches[branchId]?.status === 'active_focus') return null
-    return (
-      evaluations.find(
-        (e) => e.branch.id !== branchId && e.focus === 'active' && trackCategory(e.branch.id)?.kind === kind,
-      ) ?? null
-    )
+  /** Two tracks are already in focus: the user has to release one first. */
+  function focusBlocked(branchId: string): string | null {
+    if (skillTree.branches[branchId]?.status === 'active_focus' || hasFocusRoom(skillTree, branchId)) return null
+    const names = otherFocusedBranches(skillTree, branchId).map((b) => b.title).join(' + ')
+    return `כבר ${SKILL_FOCUS_LIMIT} מסלולים בפוקוס (${names}). העבר אחד מהם לבתור ואז הפעל את זה.`
   }
 
-  /** Activate a tier; a track joining focus swaps out the focused track of its category. */
-  function activateWithFocus(
-    nodeId: string,
-    slotsApplied: boolean,
-  ): { rival: string | null; changes: SlotChange[] } | null {
+  /** Activate a tier; its track joins focus (only called when there is room). */
+  function activateWithFocus(nodeId: string, slotsApplied: boolean): { changes: SlotChange[] } | null {
     const node = skillTree.nodes[nodeId]
     if (!node) return null
-    const rival = focusRival(node.branchId)
     const focus = (prev: typeof skillTree) =>
-      soloFocusInCategory(activateTier(prev, nodeId, { slotsApplied }), node.branchId)
+      limitFocus(activateTier(prev, nodeId, { slotsApplied }), node.branchId)
     // Designated slots follow automatically (AppData reconciler, then the open
     // workout realigns); preview the exact swap for the toast.
     const changes = reconcileSlotDays(workoutDays, focus(skillTree)).changes
     updateSkillTree(focus)
-    return { rival: rival ? `${rival.branch.title} עבר לבתור.` : null, changes }
+    return { changes }
   }
 
   function confirmTier(apply: boolean) {
     if (!tierModal) return
     const node = skillTree.nodes[tierModal.nodeId]
     if (!node) return
+    const blocked = node.tierStatus === 'active' ? null : focusBlocked(node.branchId)
+    if (blocked) {
+      showToast(blocked)
+      return
+    }
     const message = apply ? writeSlots(node) : null
     let swapped: string | null = null
     if (node.tierStatus === 'active') {
       updateSkillTree((prev) => markSlotsApplied(prev, node.id))
     } else {
       const res = activateWithFocus(node.id, apply)
-      swapped = res ? [res.rival, describeSlotChanges(res.changes)].filter(Boolean).join(' ') || null : null
+      swapped = res ? describeSlotChanges(res.changes) : null
     }
     const text = [message, swapped].filter(Boolean).join(' ')
     if (text) showToast(text)
@@ -252,6 +246,11 @@ export function SkillTreePanel() {
     }
     const target = e.nodes.find((n) => n.status !== 'mastered')
     if (!target) return
+    const blocked = focusBlocked(e.branch.id)
+    if (blocked) {
+      showToast(blocked)
+      return
+    }
     const previews = planSlotSwap(target.node.slots, workoutDays, morningRoutine)
     const customPending = previews.some(
       (p) => !isManagedSlot(p.slot) && !p.missingTarget && !p.alreadyApplied,
@@ -272,13 +271,14 @@ export function SkillTreePanel() {
       (morning
         ? `${e.branch.title}: השלב נמדד משגרת הבוקר`
         : `${e.branch.title} בפוקוס פעיל`)
-    showToast(`פוקוס הופעל! ${body}${res.rival ? ` · ${res.rival}` : ''}`, FOCUS_TOAST_MS)
+    showToast(`פוקוס הופעל! ${body}`, FOCUS_TOAST_MS)
   }
 
   const filters: { id: Filter; label: string }[] = [
     { id: 'active', label: 'בפוקוס פעיל' },
     { id: 'pull', label: 'משיכה' },
     { id: 'push', label: 'דחיפה / רגליים' },
+    { id: 'mobility', label: 'גמישות' },
     { id: 'all', label: 'הכל' },
     { id: 'queued', label: 'בתור' },
     { id: 'completed', label: 'נשלטו' },
@@ -304,10 +304,9 @@ export function SkillTreePanel() {
         <BlockWeeksStrip
           week={week.started ? week.week : 0}
           total={skillTree.blockWeeks}
-          deload={skillTree.deloadWeeks}
           benchmark={skillTree.benchmarkWeek}
         />
-        <FocusMeter count={counts.active} pull={counts.activePull} push={counts.activePush} />
+        <FocusMeter count={counts.active} />
       </section>
 
       <HowItWorks />
@@ -401,8 +400,7 @@ export function SkillTreePanel() {
         mode={tierModal?.mode ?? 'details'}
         evaluation={modalNode}
         branch={modalBranch}
-        focusCount={counts.active}
-        focusRival={modalBranch ? (focusRival(modalBranch.branch.id)?.branch.title ?? null) : null}
+        focusBlocked={modalBranch ? focusBlocked(modalBranch.branch.id) : null}
         onClose={() => setTierModal(null)}
         onModeChange={(mode) => {
           if (tierModal) setTierModal({ ...tierModal, mode })
@@ -424,10 +422,12 @@ export function SkillTreePanel() {
         isNew={branchDraft?.isNew ?? false}
         onClose={() => setBranchDraft(null)}
         onSave={(branch) => {
-          // The chosen status always wins; joining focus keeps 1 pull + 1 push.
+          const blocked = branch.status === 'active_focus' ? focusBlocked(branch.id) : null
+          if (blocked) showToast(blocked)
+          // The chosen status wins, up to two tracks in focus.
           updateSkillTree((prev) => {
             const next = upsertBranch(prev, branch)
-            return branch.status === 'active_focus' ? soloFocusInCategory(next, branch.id) : next
+            return limitFocus(next, branch.id)
           })
           if (branchDraft?.isNew) setExpanded([...expanded, branch.id])
           setBranchDraft(null)
@@ -445,7 +445,7 @@ export function SkillTreePanel() {
         onClose={() => setNodeDraft(null)}
         onSave={(node) => {
           updateSkillTree((prev) =>
-            nodeDraft?.isNew ? soloFocusInCategory(addStage(prev, node), node.branchId) : upsertNode(prev, node),
+            nodeDraft?.isNew ? limitFocus(addStage(prev, node), node.branchId) : upsertNode(prev, node),
           )
           setNodeDraft(null)
         }}

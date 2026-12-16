@@ -19,7 +19,7 @@ import {
   liveNodes,
   masterTier,
   resetBranchProgress,
-  soloFocusInCategory,
+  limitFocus,
   unmasterTier,
   clearRewind,
   type SkillSlotRecipe,
@@ -143,7 +143,7 @@ export function useSkillStageActions(): {
   /** "אפס התקדמות מסלול": Tier 1 at 0% in active focus, plan swapped back. */
   function resetTrack(branchId: string): string {
     rewindPlan(branchId, 1)
-    updateSkillTree((prev) => soloFocusInCategory(resetBranchProgress(prev, branchId), branchId))
+    updateSkillTree((prev) => limitFocus(resetBranchProgress(prev, branchId), branchId))
     const title = skillTree.branches[branchId]?.title ?? 'המסלול'
     return `🔄 ${title} אופס — שלב 1 בפוקוס פעיל (0%).`
   }
@@ -153,7 +153,7 @@ export function useSkillStageActions(): {
     const node = skillTree.nodes[nodeId]
     if (!node || node.tierStatus !== 'mastered') return null
     rewindPlan(node.branchId, node.order)
-    updateSkillTree((prev) => soloFocusInCategory(unmasterTier(prev, nodeId), node.branchId))
+    updateSkillTree((prev) => limitFocus(unmasterTier(prev, nodeId), node.branchId))
     return `↩️ שלב ${node.order} חזר לפוקוס — ${node.title}`
   }
 

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Check, Plus, Settings2, Undo2 } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
-import { useTodayKey } from '../../hooks/useTodayKey'
+import { useTrainingSequence } from '../../hooks/useTrainingSequence'
 import {
   completionFor,
   effectiveMorningStart,
@@ -12,6 +12,7 @@ import {
   type MorningExercise,
   type MorningRoutineId,
 } from '../../lib/morningRoutine'
+import { DAY_TYPE_LABELS } from '../../lib/trainingSequence'
 import { uid } from '../../lib/types'
 import { AiReviewBadge } from '../ai/AiReviewBadge'
 import { EveningForearmsCard } from './EveningForearmsCard'
@@ -30,10 +31,11 @@ export function MorningRoutinePanel() {
     resetMorningRoutine,
     setMorningAiReview,
   } = useAppData()
-  const today = useTodayKey()
-  const [selected, setSelected] = useState<MorningRoutineId>(() =>
-    suggestedMorningRoutine(morningRoutine, today),
-  )
+  const { today, plan } = useTrainingSequence()
+  const suggested = suggestedMorningRoutine(morningRoutine, today, plan.type)
+  // Follows the day's workout until the user taps the other routine.
+  const [picked, setSelected] = useState<MorningRoutineId | null>(null)
+  const selected = picked ?? suggested
   const [editing, setEditing] = useState<{ exercise: MorningExercise; isNew: boolean } | null>(null)
   const [metaOpen, setMetaOpen] = useState(false)
 
@@ -128,6 +130,10 @@ export function MorningRoutinePanel() {
           )
         })}
       </div>
+
+      <p className="text-center text-[11px] text-muted">
+        היום {DAY_TYPE_LABELS[plan.type]} ← {MORNING_ROUTINE_LABELS[suggested]}
+      </p>
 
       <section className="space-y-3">
         <div className="flex items-start justify-between gap-3">

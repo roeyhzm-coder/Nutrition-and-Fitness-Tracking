@@ -14,13 +14,12 @@ import {
   ExerciseFormFields,
   ExerciseMedia,
 } from '../components/workouts/ExerciseFields'
-import { AntagonistStrip, AntagonistToggle } from '../components/workouts/AntagonistPosing'
 import { Button } from '../components/ui/button'
 import { IconButton } from '../components/ui/IconButton'
 import { Modal } from '../components/ui/Modal'
 import { useAppData } from '../context/AppDataContext'
 import type { DaySession, Exercise, WorkoutDay } from '../lib/types'
-import { dayAllExercises, WEEKDAYS, weekdayNumber } from '../lib/types'
+import { dayAllExercises } from '../lib/types'
 import { getSessionIntensityMeta } from '../lib/effortTags'
 import { dayPlanLabel } from '../lib/weekPlan'
 import { dayLineupWithSkills, focusSkillItems, skillItemSource, skillKindOfDay } from '../lib/skillWorkout'
@@ -30,6 +29,9 @@ import { WorkoutHistoryCard } from '../components/workouts/WorkoutHistoryCard'
 import { WorkoutCompletedBadge } from '../components/workouts/WorkoutCompletedBadge'
 import { WeeklyPlanEditor } from '../components/workouts/WeeklyPlanEditor'
 import { FocusTracksCard } from '../components/workouts/FocusTracksCard'
+import { DeloadCard } from '../components/workouts/DeloadCard'
+import { EquipmentNotice, LowEnergyRule, MiniSessions, SequenceWarnings, TodayChoice } from '../components/workouts/SequenceParts'
+import { useTrainingSequence } from '../hooks/useTrainingSequence'
 import { BlockStatusCard } from '../components/workouts/BlockStatusCard'
 import {
   ExerciseLibrarySheet,
@@ -77,6 +79,7 @@ export function WorkoutsPage() {
         <div className="space-y-5 px-4 py-5">
           {tabs}
           <SkillTreePanel />
+          <FocusTracksCard />
         </div>
       </>
     )
@@ -93,7 +96,7 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
     updateExercise,
     deleteExercise,
     removeDaySession,
-    addSetLog,
+    addQuickSet,
     setDayPlan,
     resetDayToOfficialPlan,
     skillTree,
@@ -142,10 +145,11 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
     )
   }
 
-  const todayNumber = weekdayNumber()
-  const todayDayId = (programDays: WorkoutDay[]) =>
-    programDays.find((d) => d.dayNumber === todayNumber)?.id ?? programDays[0]?.id ?? ''
-  const [dayId, setDayId] = useState(() => todayDayId(workoutDays))
+  const { sequence, plan, warnings } = useTrainingSequence()
+  /** Workout of today, else the one waiting next in the sequence. */
+  const currentDayId = plan.day?.id ?? plan.next?.id ?? ''
+  const [pickedDayId, setDayId] = useState<string | null>(null)
+  const dayId = pickedDayId ?? currentDayId
   const day = workoutDays.find((d) => d.id === dayId) ?? workoutDays[0]
   const [activeExerciseId, setActiveExerciseId] = useState<string | null>(null)
   const [dayDetailsOpen, setDayDetailsOpen] = useState(false)
@@ -159,7 +163,7 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
   const [exForm, setExForm] = useState<ExerciseForm>(EMPTY_EXERCISE_FORM)
 
   useEffect(() => {
-    setDayId(todayDayId(activeProgram?.days ?? []))
+    setDayId(null)
     setActiveExerciseId(null)
     setDayDetailsOpen(false)
   }, [activeProgram?.id])
@@ -212,12 +216,11 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
         </button>
         {/* Row 2 — chips, full width. */}
         <ExerciseDetails exercise={ex} session={session} />
-        {/* Row 3 — actions: swap + posing on the start side, edit / delete on the end. */}
+        {/* Row 3 — actions: swap on the start side, edit / delete on the end. */}
         <div className="mt-2 flex w-full flex-wrap items-center gap-1.5">
           <div className="flex items-center gap-1.5">
             {/* Skill-stage rows are owned by the Skill Tree (focus toggle). */}
             {ex.skillStageId ? null : <SwapButton onClick={() => openSwap(ex, session)} />}
-            <AntagonistToggle name={ex.name} />
           </div>
           <div className="ms-auto flex items-center gap-0.5">
             <IconButton label="עריכת תרגיל" tone="accent" onClick={() => openEditExercise(ex)}>
@@ -228,8 +231,13 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
             </IconButton>
           </div>
         </div>
-        {/* Row 4 — posing strip + notes, full width. */}
-        <AntagonistStrip name={ex.name} className="mt-2" />
+        {ex.progression ? (
+          <p className="mt-2 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs text-emerald-900" dir="auto">
+            <span className="font-bold">התקדמות: </span>
+            {ex.progression}
+          </p>
+        ) : null}
+        {/* Row 4 — notes, full width. */}
         <PlanExerciseNotes exercise={ex} />
       </li>
     )
@@ -282,7 +290,6 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
         <div className="space-y-5 px-4 py-5">
           {tabs}
           <ProgramManager />
-          <FocusTracksCard />
           <BlockStatusCard />
           <ActivityLogCard />
           <WeeklyPlanEditor />
@@ -291,10 +298,12 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
     )
   }
 
-  const dayTitle = `יום ${day.title}${day.dayNumber === todayNumber ? ' · היום' : ''}`
+  const dayTag = (d: WorkoutDay) =>
+    d.id === plan.day?.id ? (plan.source === 'done' ? 'בוצע היום' : 'היום') : d.id === plan.next?.id ? 'הבא בתור' : ''
+  const dayTitle = [day.isRest ? day.title : dayPlanLabel(day), dayTag(day)].filter(Boolean).join(' · ')
   const daySummary = day.isRest
     ? 'יום מנוחה'
-    : `${lineup.length} תרגילים · ${dayPlanLabel(day)}`
+    : `${lineup.length} תרגילים · ${day.title} ברצף`
 
   return (
     <>
@@ -326,22 +335,31 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
           </span>
           <span className="min-w-0 flex-1">
             <span className="block text-sm font-bold text-slate-900">מאגר תרגילים</span>
-            <span className="block truncate text-[11px] text-muted">איורים, מנוחה, שריר ופוזינג · הוספת תרגיל משלך</span>
+            <span className="block truncate text-[11px] text-muted">איורים, מנוחה ושריר · הוספת תרגיל משלך</span>
           </span>
           <ChevronLeft className="size-4 shrink-0 text-slate-400" strokeWidth={2} />
         </button>
         <WorkoutCompletedBadge />
-        <FocusTracksCard />
+        <section
+          aria-label="האימון של היום"
+          className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm shadow-slate-200/80"
+        >
+          <TodayChoice />
+          <SequenceWarnings warnings={warnings} />
+          {plan.type === 'rest' ? <MiniSessions /> : null}
+          <LowEnergyRule />
+          <EquipmentNotice />
+        </section>
         <WorkoutLibrary
           currentDayId={day.id}
           currentDayExercises={allExercises}
           expandSignal={librarySignal}
         />
 
-        <section aria-label="לוח שבועי" className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
-          {workoutDays.map((d) => {
+        <section aria-label="רצף האימונים" className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
+          {sequence.map((d, i) => {
             const selected = d.id === day.id
-            const isToday = d.dayNumber === todayNumber
+            const tag = dayTag(d)
             return (
               <button
                 key={d.id}
@@ -358,18 +376,18 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
                     : d.isRest
                       ? 'border border-slate-200 bg-slate-50 text-muted'
                       : 'border border-slate-200 bg-white text-text backdrop-blur-md',
-                  isToday && !selected ? 'ring-1 ring-blue-400' : '',
+                  tag && !selected ? 'ring-1 ring-blue-400' : '',
                 ].join(' ')}
               >
-                <span className="text-sm font-bold">{WEEKDAYS[d.dayNumber - 1]}</span>
-                {isToday ? (
+                <span className="text-sm font-bold tabular-nums">{i + 1}</span>
+                {tag ? (
                   <span
                     className={[
                       'text-[10px] font-semibold',
                       selected ? 'text-white/80' : 'text-blue-600',
                     ].join(' ')}
                   >
-                    היום
+                    {tag}
                   </span>
                 ) : null}
                 <span
@@ -407,7 +425,6 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
               />
             </button>
             <div className="flex shrink-0 items-center gap-0.5 pe-1">
-              <StartWorkoutButton day={day} />
               <DayActionsMenu
                 isRest={!!day.isRest}
                 onReplace={() => {
@@ -423,6 +440,13 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
               />
             </div>
           </div>
+
+          {day.isRest ? null : (
+            <div className="flex flex-wrap gap-2 border-b border-slate-200 px-4 py-3">
+              <StartWorkoutButton day={day} className="flex-1" />
+              <StartWorkoutButton day={day} minimal />
+            </div>
+          )}
 
           {day.sessions.length > 1 ? (
             <div className="flex flex-wrap gap-1.5 border-b border-slate-200 px-4 py-2">
@@ -456,7 +480,7 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
               <div className="space-y-3 p-3 sm:p-5">
                 {day.isRest ? (
                   <p className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-5 text-center text-sm text-muted">
-                    יום מנוחה — אין אימון מתוכנן.
+                    המקום הזה מוגדר כמנוחה ולא נכלל ברצף.
                   </p>
                 ) : (
                   <>
@@ -556,11 +580,12 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
           <SetLogger
             exercise={activeExercise}
             dayId={day.id}
-            onLog={addSetLog}
+            onLog={addQuickSet}
           />
         ) : null}
 
         <WorkoutHistoryCard collapseAfter={3} />
+        <DeloadCard />
         <BlockStatusCard />
         <ActivityLogCard />
         <WeeklyPlanEditor />

@@ -6,7 +6,6 @@ import {
   formatSkillValue,
   isStageInPlan,
   percent,
-  SKILL_FOCUS_LIMIT,
   SKILL_SLOT_ROLE_LABELS,
   SKILL_TIER_LABELS,
   type BranchEvaluation,
@@ -36,9 +35,13 @@ function SlotPreviewCard({ preview }: { preview: SlotPreview }) {
           </dd>
         </div>
         <div className="rounded-xl bg-rose-50 p-2 ring-1 ring-rose-100">
-          <dt className="font-bold text-rose-700">יוצא מהאימון (מוחלף):</dt>
+          <dt className="font-bold text-rose-700">
+            {preview.mode === 'prescription' ? 'שינוי מרשם:' : 'יוצא מהאימון (מוחלף):'}
+          </dt>
           <dd className="mt-0.5 text-slate-800">
-            {preview.outgoing.length
+            {preview.mode === 'prescription'
+              ? 'אותו תרגיל נשאר, רק הסטים, החזרות או המשקל מתעדכנים'
+              : preview.outgoing.length
               ? preview.outgoing.join(' · ')
               : slot.replaces.trim() && !preview.alreadyApplied
                 ? `— (לא נמצא "${slot.replaces.split('|')[0]}" — יתווסף בסוף האימון)`
@@ -80,8 +83,7 @@ export function SkillTierModal({
   mode,
   evaluation,
   branch,
-  focusCount,
-  focusRival,
+  focusBlocked,
   onClose,
   onModeChange,
   onEdit,
@@ -93,9 +95,8 @@ export function SkillTierModal({
   mode: TierModalMode
   evaluation: NodeEvaluation | null
   branch: BranchEvaluation | null
-  focusCount: number
-  /** Focused track of the same category that moves to the queue on activation. */
-  focusRival: string | null
+  /** Why the track cannot join focus now (two tracks already there), else null. */
+  focusBlocked: string | null
   onClose: () => void
   onModeChange: (mode: TierModalMode) => void
   onEdit: () => void
@@ -120,7 +121,7 @@ export function SkillTierModal({
   const isActive = status === 'active'
   const otherActive = branch.activeNode && branch.activeNode.node.id !== node.id ? branch.activeNode : null
   const branchInFocus = branch.focus === 'active'
-  const overLimit = !branchInFocus && !focusRival && focusCount >= SKILL_FOCUS_LIMIT
+  const blocked = branchInFocus ? null : focusBlocked
   const writable = previews.some((p) => !p.missingTarget && !p.alreadyApplied)
   const alreadyInPlan = isStageInPlan(node, workoutDays)
   const lowerOpen = branch.nodes.filter(
@@ -227,21 +228,10 @@ export function SkillTierModal({
           </>
         ) : (
           <>
-            {!branchInFocus && focusRival ? (
-              <p className="rounded-xl bg-blue-50 p-2.5 text-xs text-blue-900 ring-1 ring-blue-100">
-                <span className="font-bold">החלפת פוקוס: </span>
-                {focusRival} יעבור לבתור (1 מסלול משיכה + 1 מסלול דחיפה בפוקוס).
-              </p>
-            ) : null}
-            {overLimit ? (
+            {blocked ? (
               <div className="flex items-start gap-2 rounded-xl bg-amber-50 p-2.5 text-xs text-amber-900 ring-1 ring-amber-200">
                 <AlertTriangle className="mt-0.5 size-4 shrink-0" strokeWidth={2} />
-                <p>
-                  <span className="font-bold">
-                    פוקוס פעיל: {focusCount + 1}/{SKILL_FOCUS_LIMIT} מסלולים.{' '}
-                  </span>
-                  מומלץ 2 מסלולים בלבד (1 משיכה + 1 דחיפה) כדי למנוע עומס יתר. מומלץ להעביר מסלול אחר לבתור.
-                </p>
+                <p>{blocked}</p>
               </div>
             ) : null}
             {!isActive && otherActive ? (
@@ -263,7 +253,7 @@ export function SkillTierModal({
               <Button
                 variant="accent"
                 className="w-full"
-                disabled={busy}
+                disabled={busy || !!blocked}
                 aria-busy={busy}
                 onClick={() => {
                   setBusy(true)
@@ -276,7 +266,7 @@ export function SkillTierModal({
                 <Button
                   variant="ghost"
                   className="w-full"
-                  disabled={busy}
+                  disabled={busy || !!blocked}
                   onClick={() => {
                     setBusy(true)
                     onActivateOnly()

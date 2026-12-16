@@ -23,7 +23,7 @@ import {
   PlanExerciseNotes,
   ExerciseMedia,
 } from './ExerciseFields'
-import { AntagonistStrip, AntagonistToggle } from './AntagonistPosing'
+import { dayPlanLabel } from '../../lib/weekPlan'
 import { ExerciseSwapSheet, SwapButton, useFlashToast } from './ExerciseLibrarySheets'
 import { type LibraryExercise } from '../../data/exerciseLibrary'
 import { useExerciseSwap } from './useExerciseSwap'
@@ -90,7 +90,6 @@ function TemplateExerciseRow({
       <div className="mt-2 flex w-full flex-wrap items-center gap-1.5">
         <div className="flex items-center gap-1.5">
           {ex.name.trim() && !ex.skillStageId ? <SwapButton onClick={onSwap} /> : null}
-          <AntagonistToggle name={ex.name} />
         </div>
         <div className="ms-auto flex items-center gap-0.5">
           <IconButton label="ערוך" tone="accent" onClick={onEdit}>
@@ -101,7 +100,6 @@ function TemplateExerciseRow({
           </IconButton>
         </div>
       </div>
-      <AntagonistStrip name={ex.name} className="mt-2" />
       {ex.name.trim() ? <PlanExerciseNotes exercise={ex} onSaved={onNoteSaved} /> : null}
     </li>
   )
@@ -368,10 +366,10 @@ export function TemplateEditor({
                 }}
               >
                 <p className="font-semibold text-text">
-                  יום {d.dayNumber} — {d.title}
+                  {d.title} — {dayPlanLabel(d)}
                 </p>
                 <p className="text-xs text-muted">
-                  מחליף את האימון הנוכחי ביום {d.title}
+                  מחליף את מה שמוגדר במקום הזה ברצף
                 </p>
               </button>
             </li>

@@ -1,30 +1,28 @@
 import { useState } from 'react'
 import { Check, Moon, Pencil, X } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
-import { useTodayKey } from '../../hooks/useTodayKey'
+import { useTrainingSequence } from '../../hooks/useTrainingSequence'
 import {
   EVENING_DAY_LABELS,
-  EVENING_DAYS,
   EVENING_ITEM_IDS,
   EVENING_SCHEDULE_LEGEND,
   eveningHeaderTitle,
+  eveningTypeFor,
   type EveningDayType,
   type EveningItem,
 } from '../../lib/morningRoutine'
-import { parseLocalDateKey } from '../../lib/types'
 
 const DAY_TYPES: readonly EveningDayType[] = ['pull', 'push']
 
 /**
- * Compact evening routine reminder: 1:1 with Morning A/B
- * (A on א׳·ג׳·ו׳ · B on ב׳·ד׳·ה׳·ש׳). Header and legend read the live saved items.
+ * Compact evening routine reminder, 1:1 with Morning A/B by the day's workout type
+ * (pull / combo → A, push / rest → B). Header and legend read the live saved items.
  */
 export function EveningForearmsCard() {
   const { morningRoutine, setEveningForearmsDone, updateEveningItem } = useAppData()
-  const today = useTodayKey()
-  const weekday = parseLocalDateKey(today).getDay()
+  const { today, plan } = useTrainingSequence()
   const items = EVENING_ITEM_IDS.map((id) => morningRoutine.eveningItems[id])
-  const todayItem = items.find((item) => EVENING_DAYS[item.dayType].includes(weekday))
+  const todayItem = items.find((item) => item.dayType === eveningTypeFor(plan.type))
   const done = morningRoutine.evening[today]?.done === true
   const [editing, setEditing] = useState<EveningItem['id'] | null>(null)
 

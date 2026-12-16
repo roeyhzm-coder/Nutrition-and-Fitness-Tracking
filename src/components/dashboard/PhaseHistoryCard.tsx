@@ -14,7 +14,7 @@ export function PhaseHistoryCard() {
   if (phaseHistory.length === 0) return null
 
   return (
-    <Card title={`היסטוריית שלבים · ${phaseHistory.length}`}>
+    <Card title={`היסטוריית מחזורים · ${phaseHistory.length}`}>
       <ul className="space-y-2">
         {[...phaseHistory].reverse().map((h) => {
           const delta =
@@ -50,7 +50,7 @@ export function PhaseHistoryCard() {
                 label="מחק מההיסטוריה"
                 tone="danger"
                 onClick={() => {
-                  if (window.confirm('למחוק את השלב מההיסטוריה?')) {
+                  if (window.confirm('למחוק את המחזור מההיסטוריה?')) {
                     deletePhaseHistory(h.id)
                   }
                 }}

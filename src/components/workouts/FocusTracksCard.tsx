@@ -246,7 +246,7 @@ export function FocusTracksCard() {
 
   return (
     <Card
-      title="מסלולי מיקוד"
+      title="מעקב תרגול שבועי"
       action={
         <Button
           variant="accent"
@@ -257,13 +257,13 @@ export function FocusTracksCard() {
           }}
         >
           <Plus className="size-3.5" strokeWidth={2} />
-          מסלול אימון חדש
+          חדש
         </Button>
       }
     >
       {active.length === 0 ? (
         <p className="text-sm text-muted">
-          אין מסלולים פעילים. הוסף שפגאט, שחייה, מתח או כל מסלול אחר.
+          המיקוד במיומנויות מנוהל בעץ שלמעלה. כאן אפשר לעקוב אחרי תרגול נוסף, למשל שחייה, לפי ימים בשבוע.
         </p>
       ) : (
         <ul className="space-y-3">

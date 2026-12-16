@@ -26,18 +26,18 @@ type NumericKey =
   | 'age'
   | 'heightCm'
   | 'startWeightKg'
-  | 'targetWeightKg'
   | 'waistCircumferenceCm'
   | 'neckCircumferenceCm'
+  | 'wristCm'
 type TextKey = 'avoidFoods' | 'allergies' | 'supplements' | 'injuries'
 
 const NUMERIC_FIELDS: ReadonlyArray<[NumericKey, string, number]> = [
   ['age', 'גיל', 0],
   ['heightCm', 'גובה (ס״מ)', 2],
   ['startWeightKg', 'משקל התחלתי (ק״ג)', 2],
-  ['targetWeightKg', 'משקל יעד (ק״ג)', 2],
   ['waistCircumferenceCm', 'היקף מותניים (ס״מ)', 2],
   ['neckCircumferenceCm', 'היקף צוואר (ס״מ)', 2],
+  ['wristCm', 'פרק כף יד (ס״מ, פעם אחת)', 1],
 ]
 
 const TEXT_FIELDS: ReadonlyArray<[TextKey, string, string]> = [
@@ -51,17 +51,14 @@ type ProfileForm = Record<NumericKey | TextKey, string> & { sex: Sex | '' }
 
 const inputClass = 'mt-1 field'
 
-function toForm(
-  p: UserProfile,
-  targetWeightKg: number | null,
-): ProfileForm {
+function toForm(p: UserProfile): ProfileForm {
   return {
     age: displayDecimal(p.age),
     heightCm: displayDecimal(p.heightCm),
     startWeightKg: displayDecimal(p.startWeightKg),
-    targetWeightKg: displayDecimal(targetWeightKg),
     waistCircumferenceCm: displayDecimal(p.waistCircumferenceCm),
     neckCircumferenceCm: displayDecimal(p.neckCircumferenceCm),
+    wristCm: displayDecimal(p.wristCm),
     sex: p.sex ?? '',
     avoidFoods: p.avoidFoods,
     allergies: p.allergies,
@@ -72,28 +69,21 @@ function toForm(
 
 export function ProfileCard() {
   const { mergeDay } = useBodyLogSaver()
-  const { profile, setProfile, goal, setGoal, weightLogs, recordBodyMeasurement, latestBody } =
+  const { profile, setProfile, goal, weightLogs, recordBodyMeasurement, latestBody } =
     useAppData()
   const latestWeight = latestWeighInKg(weightLogs, [], [
     goal.startWeightKg,
     profile.startWeightKg,
   ])
-  const [form, setForm] = useState<ProfileForm>(() =>
-    toForm(profile, goal.masterTargetWeightKg),
-  )
-  const [source, setSource] = useState({
-    profile,
-    target: goal.masterTargetWeightKg,
-  })
+  const latestWeighIn = [...weightLogs].sort((a, b) => a.loggedAt.localeCompare(b.loggedAt)).at(-1)
+  const [form, setForm] = useState<ProfileForm>(() => toForm(profile))
+  const [source, setSource] = useState(profile)
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  if (
-    source.profile !== profile ||
-    source.target !== goal.masterTargetWeightKg
-  ) {
-    setSource({ profile, target: goal.masterTargetWeightKg })
-    setForm(toForm(profile, goal.masterTargetWeightKg))
+  if (source !== profile) {
+    setSource(profile)
+    setForm(toForm(profile))
   }
 
   const heightCm = parsePositiveDecimal(form.heightCm)
@@ -131,15 +121,12 @@ export function ProfileCard() {
             startWeightKg: parsePositiveDecimal(form.startWeightKg),
             waistCircumferenceCm: waistCm,
             neckCircumferenceCm: neckCm,
+            wristCm: parsePositiveDecimal(form.wristCm),
             estimatedBodyFatPct,
             avoidFoods: form.avoidFoods.trim(),
             allergies: form.allergies.trim(),
             supplements: form.supplements.trim(),
             injuries: form.injuries.trim(),
-          })
-          setGoal({
-            ...goal,
-            masterTargetWeightKg: parsePositiveDecimal(form.targetWeightKg),
           })
           // A new waist / neck calculation lands in today's history entry (other dates untouched).
           if (
@@ -202,6 +189,11 @@ export function ProfileCard() {
           <p className="mt-1 font-display text-2xl font-extrabold tabular-nums text-text">
             {latestWeight != null ? `${formatKg(latestWeight)} ק״ג` : '—'}
           </p>
+          {latestWeighIn ? (
+            <p className="mt-1 text-[11px] text-muted">
+              נשקל ב-{new Date(latestWeighIn.loggedAt).toLocaleDateString('he-IL')}
+            </p>
+          ) : null}
         </div>
 
         <div className="rounded-2xl bg-slate-50 px-4 py-3">

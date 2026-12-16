@@ -34,7 +34,7 @@ export function BlockStatusCard() {
     timer.current = window.setTimeout(() => setToast(null), 6000)
   }
 
-  const weekTag = t.isDeload ? 'שבוע דילואד' : t.isBenchmark ? 'שבוע מבחנים' : ''
+  const weekTag = t.isBenchmark ? 'שבוע מבחנים' : ''
 
   return (
     <section

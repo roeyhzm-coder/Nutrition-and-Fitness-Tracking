@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowLeftRight, Check, Library, Plus, Search, Sparkles, Trash2, X, Zap } from 'lucide-react'
+import { ArrowLeftRight, Check, Library, Plus, Search, Sparkles, Trash2, X } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
 import { ExerciseStickmanSvg } from '../ExerciseStickmanSvg'
 import {
@@ -211,7 +211,7 @@ type CardProps = {
   trailing?: ReactNode
 }
 
-/** Library card: figure (RTL start), name, muscle · equipment, chips, posing preview. */
+/** Library card: figure (RTL start), name, muscle · equipment, chips. */
 export function LibraryExerciseCard({ item, tone = 'default', onSelect, disabled, badge, busy, expanded, trailing }: CardProps) {
   const effort = item.effortTag ? EFFORT_CHIP[item.effortTag] : null
   const body = (
@@ -240,12 +240,6 @@ export function LibraryExerciseCard({ item, tone = 'default', onSelect, disabled
           {item.defaultWeight ? <Chip>{item.defaultWeight}</Chip> : null}
           {effort ? <Chip className={effort.className}>{effort.label}</Chip> : null}
         </div>
-        {item.antagonistCue ? (
-          <p className={`mt-1.5 flex items-start gap-1 text-[11px] leading-snug text-slate-500 ${expanded ? '' : 'line-clamp-1'}`}>
-            <Zap className="mt-px size-3 shrink-0 text-amber-500" strokeWidth={2.4} />
-            <span>פוזינג: {item.antagonistCue}</span>
-          </p>
-        ) : null}
         {expanded && (item.englishName || item.cue) ? (
           <div className="mt-2 space-y-1 rounded-xl bg-slate-50 px-2.5 py-2 text-[11px] leading-snug text-slate-600">
             {item.englishName ? (
@@ -570,7 +564,7 @@ function CustomExerciseForm({ onDone, onCancel }: { onDone: (name: string) => vo
       </Field>
       {preview ? (
         <div>
-          <p className="mb-1.5 text-xs font-semibold text-slate-500">תצוגה מקדימה · איור ופוזינג אוטומטיים</p>
+          <p className="mb-1.5 text-xs font-semibold text-slate-500">תצוגה מקדימה · האיור נבחר לפי השם</p>
           <ul>
             <LibraryExerciseCard item={{ ...preview, custom: true }} expanded />
           </ul>

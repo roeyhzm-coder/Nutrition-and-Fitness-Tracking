@@ -455,7 +455,9 @@ export function defaultsFromHistory(
   let best: { log: WorkoutLog; sets: LoggedSet[]; metric?: ExerciseMetric } | null = null
   for (const log of logs) {
     if (best && log.completedAt <= best.log.completedAt) continue
-    const logged = log.exercises.find((ex) => canonicalExerciseKey(ex.name) === key)
+    const logged = log.exercises.find(
+      (ex) => !ex.fixedPrescription && canonicalExerciseKey(ex.name) === key,
+    )
     const sets = logged?.sets.filter((s) => s.weightKg != null || s.reps != null) ?? []
     if (sets.length) best = { log, sets, metric: logged?.metric ?? logged?.defaultMetric }
   }

@@ -9,12 +9,10 @@
  * follows from it. The swap picker's "מתאימים להחלפה" lists ONLY entries
  * with the same workoutType AND muscleGroup.
  *
- * Every entry carries a guaranteed Stickman figure (`svgKey`) and its
- * antagonist-posing cue (one of the four, or null) derived from the name, so
- * a swapped-in exercise renders exactly like a plan exercise.
+ * Every entry carries a guaranteed Stickman figure (`svgKey`) derived from the
+ * name, so a swapped-in exercise renders exactly like a plan exercise.
  */
 import { exerciseFigureKind, type ExerciseFigureKind } from '../components/ExerciseStickmanSvg'
-import { recommendAntagonist } from '../lib/antagonistPosing'
 import type { EffortTag, Exercise, ExerciseMetric } from '../lib/types'
 
 export type WorkoutType = 'pull' | 'push' | 'legs' | 'core'
@@ -122,17 +120,15 @@ export type LibraryExercise = {
   cue?: string
   metric?: ExerciseMetric
   svgKey: ExerciseFigureKind
-  /** One of the four antagonist cues; null for legs / core / hangs / lateral raises. */
-  antagonistCue: string | null
   /** True for the user's own exercises. */
   custom?: boolean
 }
 
-/** Raw entry: everything derived (type, labels, figure, posing) is filled in. */
-export type LibrarySeed = Omit<LibraryExercise, 'workoutType' | 'groupLabel' | 'svgKey' | 'antagonistCue'>
+/** Raw entry: everything derived (type, labels, figure) is filled in. */
+export type LibrarySeed = Omit<LibraryExercise, 'workoutType' | 'groupLabel' | 'svgKey'>
 type Seed = LibrarySeed
 
-/** Resolve the derived fields (type, group label, figure, posing) of a raw entry. */
+/** Resolve the derived fields (type, group label, figure) of a raw entry. */
 export function toLibraryExercise(seed: LibrarySeed): LibraryExercise {
   const lookup = `${seed.name} ${seed.englishName ?? ''}`
   const byName = exerciseFigureKind(seed.name)
@@ -142,7 +138,6 @@ export function toLibraryExercise(seed: LibrarySeed): LibraryExercise {
     workoutType,
     groupLabel: WORKOUT_TYPE_LABEL[workoutType],
     svgKey: byName !== 'generic' ? byName : exerciseFigureKind(lookup),
-    antagonistCue: recommendAntagonist(lookup)?.cue ?? null,
   }
 }
 
@@ -153,8 +148,8 @@ const WALL: LibraryEquipment = 'קיר / משקל גוף'
 
 const SEED: readonly Seed[] = [
   // ── משיכה אנכית · גב רחב (pull_vertical) ──────────────────────────────────────────────
-  { id: 'lib-pullups', name: 'מתח בנים', englishName: 'Weighted Pull-ups', muscleGroup: 'pull_vertical', muscleLabel: 'גב רחב ויד קדמית', equipment: BELT, defaultSets: 3, defaultReps: '5-6', defaultRest: '2-3 דקות', defaultWeight: '15 ק"ג', defaultWeightKg: 15, effortTag: 'controlled_volume', cue: 'שליטה מלאה ועצירה קצרה למעלה' },
-  { id: 'lib-weighted-chin', name: 'מתח בנות עם משקל', englishName: 'Weighted Chin-ups', muscleGroup: 'pull_vertical', muscleLabel: 'גב רחב ויד קדמית', equipment: BELT, defaultSets: 3, defaultReps: '4-6', defaultRest: '2-3 דקות', defaultWeight: '20 ק"ג', defaultWeightKg: 20, effortTag: 'peak_strength', cue: 'אחיזה תחתית (כפות ידיים אליך), סנטר מעל המוט בשליטה מלאה' },
+  { id: 'lib-pullups', name: 'מתח בנים', englishName: 'Weighted Pull-ups', muscleGroup: 'pull_vertical', muscleLabel: 'גב רחב ויד קדמית', equipment: BELT, defaultSets: 3, defaultReps: '5-6', defaultRest: '2-3 דקות', defaultWeight: '15 ק"ג', defaultWeightKg: 15, effortTag: 'peak_strength', cue: 'שליטה מלאה ועצירה קצרה למעלה' },
+  { id: 'lib-weighted-chin', name: 'מתח בסופינציה עם משקל', englishName: 'Weighted Chin-ups', muscleGroup: 'pull_vertical', muscleLabel: 'גב רחב ויד קדמית', equipment: BELT, defaultSets: 3, defaultReps: '4-6', defaultRest: '2-3 דקות', defaultWeight: '20 ק"ג', defaultWeightKg: 20, effortTag: 'peak_strength', cue: 'אחיזה תחתית (כפות ידיים אליך), סנטר מעל המוט בשליטה מלאה' },
   { id: 'lib-wide-pull', name: 'מתח באחיזה רחבה', englishName: 'Wide-Grip Pull-ups', muscleGroup: 'pull_vertical', muscleLabel: 'גב רחב', equipment: BW, defaultSets: 3, defaultReps: '6-8', defaultRest: '2 דקות', cue: 'מרפקים למטה ולצדדים, חזה אל המוט' },
   { id: 'lib-ctb', name: 'מתח חזה מתפרץ (Chest To Bar)', englishName: 'Chest-to-Bar Pull-ups', muscleGroup: 'pull_vertical', muscleLabel: 'גב רחב ויד קדמית', equipment: BW, defaultSets: 3, defaultReps: '4-6', defaultRest: '2 דקות', effortTag: 'explosive', cue: 'משיכה מתפרצת עד שהחזה נוגע במוט' },
   { id: 'lib-high-pull', name: 'מתח מתפרץ גבוה (High Pull-ups)', englishName: 'High Pull-ups', muscleGroup: 'pull_vertical', muscleLabel: 'גב רחב ויד קדמית', equipment: BW, defaultSets: 3, defaultReps: '4', defaultRest: '2-3 דקות', effortTag: 'explosive', cue: 'משיכה מתפרצת לגובה בטן עליונה, ירידה בשליטה' },
@@ -182,7 +177,7 @@ const SEED: readonly Seed[] = [
   // ── דחיפה אנכית / כתפיים ─────────────────────────────────────
   { id: 'lib-db-press', name: 'לחיצת כתפיים עם משקולות יד', englishName: 'Dumbbell Shoulder Press', muscleGroup: 'push_vertical', muscleLabel: 'כתפיים', equipment: DB, defaultSets: 3, defaultReps: '8-10', defaultRest: '2 דקות', defaultWeight: '14 ק"ג', defaultWeightKg: 14, cue: 'ליבה נעולה, לחיצה ישרה מעל הראש' },
   { id: 'lib-wall-hspu-neg', name: 'Wall HSPU שלילי איטי', englishName: 'Negative Wall HSPU', muscleGroup: 'push_vertical', muscleLabel: 'כתפיים ויד אחורית', equipment: WALL, defaultSets: 3, defaultReps: '5', defaultRest: '2-3 דקות', effortTag: 'peak_strength', cue: 'ירידה של 5 שניות עד הראש' },
-  { id: 'lib-ctw-hspu', name: 'Full Chest-to-Wall HSPU', englishName: 'Chest-to-Wall HSPU', muscleGroup: 'push_vertical', muscleLabel: 'כתפיים ויד אחורית', equipment: WALL, defaultSets: 3, defaultReps: '3-5', defaultRest: '3 דקות', effortTag: 'peak_strength', cue: 'גוף ישר מול הקיר, טווח מלא' },
+  { id: 'lib-ctw-hspu', name: 'Wall HSPU טווח מלא, חזה לקיר (Full Chest-to-Wall HSPU)', englishName: 'Chest-to-Wall HSPU', muscleGroup: 'push_vertical', muscleLabel: 'כתפיים ויד אחורית', equipment: WALL, defaultSets: 3, defaultReps: '3-5', defaultRest: '3 דקות', effortTag: 'peak_strength', cue: 'גוף ישר מול הקיר, טווח מלא' },
   { id: 'lib-elevated-pike', name: 'לחיצת כתפיים Pike ברגליים מוגבהות (Elevated Pike Push-ups)', englishName: 'Elevated Pike Push-ups', muscleGroup: 'push_vertical', muscleLabel: 'כתפיים', equipment: BW, defaultSets: 3, defaultReps: '5-8', defaultRest: '2 דקות', effortTag: 'peak_strength', cue: 'אגן גבוה, ראש עובר אל מעבר לקו הידיים' },
   { id: 'lib-arnold', name: 'לחיצת ארנולד עם משקולות יד (Arnold Press)', englishName: 'Arnold Press', muscleGroup: 'push_vertical', muscleLabel: 'כתפיים', equipment: DB, defaultSets: 3, defaultReps: '8-10', defaultRest: '1.5-2 דקות', defaultWeight: '12 ק"ג', defaultWeightKg: 12, cue: 'סיבוב כפות הידיים בזמן הלחיצה' },
   { id: 'lib-lateral', name: 'הרחקות לצדדים (Lateral Raises)', englishName: 'Lateral Raises', muscleGroup: 'delts_lateral', muscleLabel: 'כתף צידית', equipment: DB, defaultSets: 3, defaultReps: '10-12', defaultRest: '1 דקה', defaultWeight: '6-8 ק"ג', defaultWeightKg: 6, cue: 'מרפק מוביל, עצירה בגובה הכתף' },
@@ -201,11 +196,18 @@ const SEED: readonly Seed[] = [
   { id: 'lib-incline-curl', name: 'כפיפת מרפקים בשיפוע + החזקה ב-90°', englishName: 'Incline Curl + 90° Hold', muscleGroup: 'biceps', muscleLabel: 'יד קדמית', equipment: DB, defaultSets: 3, defaultReps: '8-10', defaultRest: '1-2 דקות', defaultWeight: '10 ק"ג', defaultWeightKg: 10, cue: 'מרפק מאחורי הגוף, עצירה של 2 שניות ב-90°' },
   { id: 'lib-standing-curl', name: 'כפיפת מרפקים בעמידה עם משקולות', englishName: 'Standing Dumbbell Curl', muscleGroup: 'biceps', muscleLabel: 'יד קדמית', equipment: DB, defaultSets: 3, defaultReps: '10-12', defaultRest: '1 דקה', defaultWeight: '10 ק"ג', defaultWeightKg: 10, cue: 'מרפקים צמודים, בלי תנופה' },
   { id: 'lib-skull', name: 'Skull Crushers עם משקולות', englishName: 'Dumbbell Skull Crushers', muscleGroup: 'triceps', muscleLabel: 'יד אחורית', equipment: DB, defaultSets: 3, defaultReps: '10-12', defaultRest: '1-2 דקות', defaultWeight: '8 ק"ג', defaultWeightKg: 8, cue: 'מרפקים מכוונים לתקרה, ירידה אל המצח' },
-  { id: 'lib-oh-ext', name: 'פשיטת מרפקים מעל הראש עם משקולת', englishName: 'Overhead Triceps Extension', muscleGroup: 'triceps', muscleLabel: 'יד אחורית', equipment: DB, defaultSets: 3, defaultReps: '10-12', defaultRest: '1 דקה', defaultWeight: '14 ק"ג', defaultWeightKg: 14, cue: 'מרפקים צמודים לראש, מתיחה מלאה למטה' },
+  { id: 'lib-oh-ext', name: 'פשיטת מרפקים מעל הראש עם משקולת אחת (Overhead Triceps Extension)', englishName: 'Overhead Triceps Extension', muscleGroup: 'triceps', muscleLabel: 'יד אחורית', equipment: DB, defaultSets: 3, defaultReps: '10-12', defaultRest: '1 דקה', defaultWeight: '14 ק"ג', defaultWeightKg: 14, cue: 'מרפקים צמודים לראש, מתיחה מלאה למטה' },
   { id: 'lib-narrow-dips', name: 'מקבילים צרים ליד אחורית', englishName: 'Narrow Triceps Dips', muscleGroup: 'triceps', muscleLabel: 'יד אחורית', equipment: BW, defaultSets: 3, defaultReps: '10-12', defaultRest: '1.5 דקות', cue: 'גוף זקוף, מרפקים צמודים לאחור' },
 
   // ── ליבה ומיומנות ───────────────────────────────────────────
   { id: 'lib-wipers', name: 'וישרים על המוט (Hanging Windshield Wipers)', englishName: 'Hanging Windshield Wipers', muscleGroup: 'core_rotation', muscleLabel: 'ליבה ואלכסונים', equipment: BW, defaultSets: 3, defaultReps: '6-8', defaultRest: '1-2 דקות', cue: 'רגליים ישרות או ברכיים כפופות בשליטה' },
+  { id: 'lib-b-stance-rdl', name: 'דדליפט רומני בעמידת B עם 2 משקולות (B-Stance RDL)', englishName: 'B-Stance RDL', muscleGroup: 'legs_hinge', muscleLabel: 'המסטרינג וישבן', equipment: 'משקולות יד', defaultSets: 3, defaultReps: '8', defaultRest: '2 דקות', cue: 'רוב המשקל על הרגל הקדמית, אגן אחורה, גב ישר' },
+  { id: 'lib-incline-db-press', name: 'לחיצת חזה בשיפוע חיובי עם משקולות (30 מעלות)', englishName: 'Incline Dumbbell Press', muscleGroup: 'push_horizontal', muscleLabel: 'חזה עליון', equipment: 'משקולות יד', defaultSets: 3, defaultReps: '6-10', defaultRest: '2 דקות', cue: 'ספסל ב-30 מעלות, שכמות צמודות' },
+  { id: 'lib-db-jump-squat', name: "ג'אמפ סקוואט עם משקולות יד (Dumbbell Jump Squat)", englishName: 'Dumbbell Jump Squat', muscleGroup: 'legs_quad', muscleLabel: 'ארבע-ראשי וישבן', equipment: 'משקולות יד', defaultSets: 3, defaultReps: '5', defaultRest: '2 דקות', cue: 'מהירות מקסימלית, נחיתה רכה' },
+  { id: 'lib-heel-toe-pulls', name: 'משיכות עקבים/בהונות מהקיר בעמידת ידיים (Heel & Toe Pulls)', englishName: 'Heel & Toe Pulls', muscleGroup: 'skill_balance', muscleLabel: 'כתפיים ושיווי משקל', equipment: WALL, defaultSets: 6, defaultReps: '5-20 שניות', defaultRest: '1 דקה', metric: 'seconds', cue: 'גב לקיר, מנתקים את העקבים ומחזיקים באצבעות' },
+  { id: 'lib-kick-up', name: 'תרגול עלייה בבעיטה ליד הקיר (Kick-up Practice)', englishName: 'Kick-up Practice', muscleGroup: 'skill_balance', muscleLabel: 'כתפיים ושיווי משקל', equipment: WALL, defaultSets: 10, defaultReps: '1', defaultRest: 'לפי הצורך', cue: 'בעיטה רכה, עצירה לפני הקיר' },
+  { id: 'lib-frog-stretch', name: 'מתיחת צפרדע + נדנודי מקרבים (Frog Stretch)', englishName: 'Frog Stretch', muscleGroup: 'skill_balance', muscleLabel: 'מקרבים וגמישות', equipment: BW, defaultSets: 2, defaultReps: '10 נדנודים + 60 שניות', defaultRest: '1 דקה', cue: 'ברכיים רחבות, אגן נע לאחור בלי כאב' },
+  { id: 'lib-pancake', name: 'ישיבה בפישוק עם הטיה קדימה (Pancake)', englishName: 'Pancake', muscleGroup: 'skill_balance', muscleLabel: 'מקרבים והמסטרינג', equipment: BW, defaultSets: 3, defaultReps: '45 שניות', defaultRest: '1 דקה', metric: 'seconds', cue: 'גב ארוך, הטיה מהאגן ולא מהגב' },
   { id: 'lib-ttb', name: 'הרמת רגליים ישרות למוט (Toes To Bar)', englishName: 'Toes To Bar', muscleGroup: 'core_flexion', muscleLabel: 'ליבה ומכופפי ירך', equipment: BW, defaultSets: 3, defaultReps: '8-10', defaultRest: '1-2 דקות', cue: 'בלי תנופה, רגליים ישרות עד המוט' },
   { id: 'lib-oa-hang', name: 'תלייה אקטיבית בשכמות ביד אחת', englishName: 'One-Arm Active Hang', muscleGroup: 'pull_grip_hang', muscleLabel: 'גב רחב ואחיזה', equipment: BW, defaultSets: 3, defaultReps: '15-20 שניות לכל יד', defaultRest: '1-2 דקות', metric: 'seconds', cue: 'שכמה אסופה למטה, Core מוחזק' },
   { id: 'lib-hollow', name: 'החזקת הולו (Hollow Body Hold)', englishName: 'Hollow Body Hold', muscleGroup: 'core_flexion', muscleLabel: 'ליבה', equipment: BW, defaultSets: 3, defaultReps: '30 שניות', defaultRest: '1 דקה', metric: 'seconds', cue: 'גב תחתון צמוד לרצפה' },
@@ -343,7 +345,9 @@ const FIGURE_GROUP: Partial<Record<ExerciseFigureKind, MuscleGroup>> = {
   declinePush: 'push_horizontal',
   pushUp: 'push_horizontal',
   benchPress: 'push_horizontal',
+  inclinePress: 'push_horizontal',
   hspu: 'push_vertical',
+  hspuFull: 'push_vertical',
   pikePush: 'push_vertical',
   shoulderPress: 'push_vertical',
   lateralRaise: 'delts_lateral',
@@ -355,11 +359,14 @@ const FIGURE_GROUP: Partial<Record<ExerciseFigureKind, MuscleGroup>> = {
   pistol: 'legs_quad',
   gobletSquat: 'legs_quad',
   wallSit: 'legs_quad',
+  jumpSquat: 'legs_quad',
   squat: 'legs_quad',
   singleLegRdl: 'legs_hinge',
   gluteBridge: 'legs_hinge',
   nordic: 'legs_hinge',
+  bStanceRdl: 'legs_hinge',
   calfRaise: 'legs_calves',
+  singleLegCalfRaise: 'legs_calves',
   toesToBar: 'core_flexion',
   kneeRaise: 'core_flexion',
   core: 'core_flexion',
@@ -368,6 +375,12 @@ const FIGURE_GROUP: Partial<Record<ExerciseFigureKind, MuscleGroup>> = {
   sidePlank: 'core_rotation',
   russianTwist: 'core_rotation',
   handstand: 'skill_balance',
+  handstandLegLift: 'skill_balance',
+  heelPulls: 'skill_balance',
+  kickUp: 'skill_balance',
+  frogStretch: 'skill_balance',
+  pancake: 'skill_balance',
+  singleLegStand: 'skill_balance',
   lSit: 'skill_balance',
   crow: 'skill_balance',
   tuckPlanche: 'skill_balance',

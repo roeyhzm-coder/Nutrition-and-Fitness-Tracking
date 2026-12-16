@@ -12,9 +12,10 @@ import {
   type SkillSlotExercise,
   type SkillSlotRecipe,
 } from './skillTree'
-import { managedSlotReplaces } from './skillSlots'
+import { strengthKey } from './blockStrength'
+import { managedSlotReplaces, slotAppliesTo, slotKeyOf } from './skillSlots'
 import type { Exercise, WorkoutDay } from './types'
-import { uid, WEEKDAY_SHORT } from './types'
+import { uid } from './types'
 
 const PROGRAM_TARGET_ALIASES = {
   pull: 'משיכה|pull',
@@ -32,32 +33,28 @@ function isProgramTarget(slot: SkillSlotRecipe): slot is SkillSlotRecipe & {
   return slot.target in PROGRAM_TARGET_ALIASES
 }
 
-type Container = { dayIndex: number; sessionIndex: number | null; label: string; day: string; name: string }
+type Container = { dayIndex: number; sessionIndex: number | null; label: string; name: string }
 
 /** The exercise lists (session or standalone) that belong to the slot's workout. */
 function containersFor(slot: SkillSlotRecipe, days: WorkoutDay[]): Container[] {
   if (!isProgramTarget(slot)) return []
   const alias = PROGRAM_TARGET_ALIASES[slot.target]
+  const key = slotKeyOf(slot)
   const out: Container[] = []
   days.forEach((day, dayIndex) => {
     if (day.isRest) return
-    const short = WEEKDAY_SHORT[day.dayNumber - 1] ?? String(day.dayNumber)
-    const dayName = `יום ${short}`
     const sessions = day.sessions ?? []
-    const sessionIndex = sessions.findIndex((s) => matchesLink(s.name, alias))
+    const sessionIndex = sessions.findIndex(
+      (s) => matchesLink(s.name, alias) && slotAppliesTo(key, s.name, s.sourceTemplateId),
+    )
     if (sessionIndex >= 0) {
       const name = sessions[sessionIndex].name
-      out.push({ dayIndex, sessionIndex, label: `${dayName} · ${name}`, day: short, name })
+      out.push({ dayIndex, sessionIndex, label: name, name })
       return
     }
-    if (matchesLink(`${day.focus} ${day.title}`, alias)) {
-      if (sessions.length) {
-        const name = sessions[0].name
-        out.push({ dayIndex, sessionIndex: 0, label: `${dayName} · ${name}`, day: short, name })
-      } else {
-        const name = day.focus || day.title
-        out.push({ dayIndex, sessionIndex: null, label: `${dayName} · ${name}`, day: short, name })
-      }
+    if (!sessions.length && matchesLink(`${day.focus} ${day.title}`, alias)) {
+      const name = day.focus || day.title
+      out.push({ dayIndex, sessionIndex: null, label: name, name })
     }
   })
   return out
@@ -114,13 +111,14 @@ function swapList<T>(
 export type SlotPreview = {
   slot: SkillSlotRecipe
   targetLabel: string
-  /** Where it lands, e.g. "יום א׳ · משיכה 3". */
+  /** Where it lands, e.g. "משיכה B". */
   places: string[]
-  /** Same, grouped per workout: "יום א׳/ג׳ · משיכה 1". */
+  /** Same, one line: "דחיפה ורגליים A + דחיפה ורגליים B". */
   placeSummary: string
   outgoing: string[]
   incoming: SkillSlotExercise[]
-  mode: 'replace' | 'append'
+  /** 'prescription' = the same exercise stays and only its sets / reps / load change. */
+  mode: 'replace' | 'append' | 'prescription'
   /** The workout this slot targets is not in the active plan. */
   missingTarget: boolean
   /** Every incoming exercise is already in place — nothing would change. */
@@ -158,9 +156,7 @@ function toMorningExercise(input: SkillSlotExercise): MorningExercise {
 }
 
 function summarizeContainers(containers: Container[]): string {
-  const groups = new Map<string, string[]>()
-  for (const c of containers) groups.set(c.name, [...(groups.get(c.name) ?? []), c.day])
-  return [...groups.entries()].map(([name, days]) => `יום ${days.join('/')} · ${name}`).join(' | ')
+  return [...new Set(containers.map((c) => c.name))].join(' + ')
 }
 
 /**
@@ -169,6 +165,7 @@ function summarizeContainers(containers: Container[]): string {
  */
 export function outgoingLabel(preview: SlotPreview): string {
   if (preview.outgoing.length) return preview.outgoing.join(' + ')
+  if (preview.mode === 'prescription') return ''
   const aliases = preview.slot.replaces
     .split('|')
     .map((s) => s.trim())
@@ -215,9 +212,15 @@ export function planSlotSwap(
     const lookup = managed ? { ...slot, replaces: managed } : slot
     const outgoing = new Set<string>()
     let changes = 0
+    const incomingKeys = new Set(slot.exercises.map((e) => strengthKey(e.name)))
+    let sameExercise = false
     for (const c of containers) {
+      if (listOf(days[c.dayIndex], c.sessionIndex).some((e) => incomingKeys.has(strengthKey(e.name)))) {
+        sameExercise = true
+      }
       const result = swapList(listOf(days[c.dayIndex], c.sessionIndex), lookup, (e) => e.name, toExercise)
-      result.removed.forEach((n) => outgoing.add(n))
+      // An exercise never replaces itself, whatever spelling it has in the plan.
+      result.removed.filter((n) => !incomingKeys.has(strengthKey(n))).forEach((n) => outgoing.add(n))
       changes += result.added.length + result.removed.length
     }
     return {
@@ -227,7 +230,7 @@ export function planSlotSwap(
       placeSummary: summarizeContainers(containers) || targetLabel,
       outgoing: [...outgoing],
       incoming: slot.exercises,
-      mode: outgoing.size ? 'replace' : 'append',
+      mode: outgoing.size ? 'replace' : sameExercise ? 'prescription' : 'append',
       missingTarget: containers.length === 0,
       alreadyApplied: containers.length > 0 && changes === 0,
     }

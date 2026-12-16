@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { CalendarRange, ChevronLeft, Sparkles, Sunrise } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
-import { useLocalStorage } from '../../hooks/useLocalStorage'
+import { useTrainingSequence } from '../../hooks/useTrainingSequence'
 import { useTodayKey } from '../../hooks/useTodayKey'
 import {
   buildMorningWeeks,
@@ -15,11 +15,8 @@ import {
   type MorningRoutineId,
 } from '../../lib/morningRoutine'
 import {
-  parseWeekStartDay,
-  WEEK_START_STORAGE_KEY,
   type DaySlot,
   type WeekConsistency,
-  type WeekStartDay,
 } from '../../lib/weeklyConsistency'
 import { AllTimeWeeksTracker } from '../dashboard/AllTimeWeeksTracker'
 import { Button } from '../ui/button'
@@ -27,15 +24,9 @@ import { Card } from '../ui/Card'
 
 const MORNING_COUNT_OPTIONS = [0, 1, 2, 3, 4, 5, 6, 7] as const
 
-function useWeekStart(): WeekStartDay {
-  const [stored] = useLocalStorage<WeekStartDay>(WEEK_START_STORAGE_KEY, 0)
-  return parseWeekStartDay(stored)
-}
-
 /** Current (relative) week of the morning routine plus the full history. */
 export function useMorningWeeks() {
-  const { morningRoutine } = useAppData()
-  const weekStartsOn = useWeekStart()
+  const { morningRoutine, weekStartsOn } = useAppData()
   const today = useTodayKey()
   const all = buildMorningWeeks(morningRoutine, weekStartsOn, 'all')
   const current = all[0]
@@ -53,6 +44,7 @@ export function MorningHistoryTracker({
   weeks: WeekConsistency[]
 }) {
   const { morningRoutine, setMorningWeekCount, setMorningWeekNote } = useAppData()
+  const { today, plan } = useTrainingSequence()
   return (
     <AllTimeWeeksTracker
       open={open}
@@ -64,7 +56,7 @@ export function MorningHistoryTracker({
       countOptions={MORNING_COUNT_OPTIONS}
       showTarget
       onSetCount={(week, n) =>
-        setMorningWeekCount(week.start, n, suggestedMorningRoutine(morningRoutine))
+        setMorningWeekCount(week.start, n, suggestedMorningRoutine(morningRoutine, today, plan.type))
       }
       onSaveNote={(week, text) => setMorningWeekNote(week.noteKey, text)}
     />
@@ -185,7 +177,7 @@ export function MorningConsistencyCard() {
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-text">שבוע {current.weekNumber}</p>
-                <p className="text-xs text-muted">{morningStatusLabel(current.completed)}</p>
+                <p className="text-xs text-muted">{morningStatusLabel(current.completed, true)}</p>
               </div>
               <CountPill completed={current.completed} />
             </div>
@@ -256,7 +248,7 @@ export function MorningConsistencySummary() {
                   ? `היום: ${MORNING_ROUTINE_LABELS[todayDone.routine]} ✓`
                   : 'היום: טרם בוצעה'}
                 {' · '}
-                {morningStatusLabel(current.completed)}
+                {morningStatusLabel(current.completed, true)}
               </p>
             </div>
           </div>

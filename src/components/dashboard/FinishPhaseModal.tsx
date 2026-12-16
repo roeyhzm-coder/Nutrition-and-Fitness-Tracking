@@ -7,7 +7,7 @@ import {
 } from '../../lib/numericInput'
 import { summarizePhase } from '../../lib/phaseHistory'
 import type { MacroTargets, Phase } from '../../lib/types'
-import { calcProcessDay, PHASE_LABELS, PHASES } from '../../lib/types'
+import { PHASE_LABELS, PHASES } from '../../lib/types'
 import { Button } from '../ui/button'
 import { Modal } from '../ui/Modal'
 import { NumericInput } from '../ui/NumericInput'
@@ -32,7 +32,7 @@ const MACRO_FIELDS: ReadonlyArray<[keyof MacroTargets, string]> = [
   ['fats', 'שומן (ג׳)'],
 ]
 
-const DURATION_PRESETS = [60, 84, 120]
+const DURATION_PRESETS = [42, 56, 120, 210]
 
 const inputClass = 'mt-1 field'
 
@@ -53,6 +53,8 @@ export function FinishPhaseModal({ open, onClose }: FinishPhaseModalProps) {
     weightLogs,
     foodLogs,
     finishPhase,
+    latestBody,
+    updateCoach,
   } = useAppData()
 
   const summary = useMemo(
@@ -65,7 +67,8 @@ export function FinishPhaseModal({ open, onClose }: FinishPhaseModalProps) {
     return {
       phase: next,
       phaseName: '',
-      totalDays: String(goal.totalDays || 210),
+      // A cut is short (6–8 weeks); a bulk runs until the waist condition.
+      totalDays: next === 'cut' ? '49' : String(goal.totalDays || 210),
       targetWeightKg: '',
       targetBodyFatPct: '',
       calories: String(m.calories),
@@ -89,6 +92,7 @@ export function FinishPhaseModal({ open, onClose }: FinishPhaseModalProps) {
     setForm((p) => ({
       ...p,
       phase: next,
+      totalDays: next === 'cut' ? '49' : String(goal.totalDays || 210),
       calories: String(m.calories),
       protein: String(m.protein),
       carbs: String(m.carbs),
@@ -104,7 +108,7 @@ export function FinishPhaseModal({ open, onClose }: FinishPhaseModalProps) {
   return (
     <Modal
       open={open}
-      title="סיום שלב נוכחי והגדרת שלב חדש"
+      title="סיום המחזור והתחלת חדש"
       onClose={onClose}
       wide
     >
@@ -125,12 +129,26 @@ export function FinishPhaseModal({ open, onClose }: FinishPhaseModalProps) {
               fats: parseDecimal(form.fats) ?? 0,
             },
           })
+          // A new bulk is measured from today's waist: it ends 2.5–3 cm above it.
+          const waist = latestBody.waistCm
+          if (form.phase === 'bulk' && waist != null) {
+            updateCoach((prev) => ({
+              ...prev,
+              cycle: {
+                ...prev.cycle,
+                baseWaistCm: waist,
+                endWaistMinCm: waist + 2.5,
+                endWaistMaxCm: waist + 3,
+                updatedAt: new Date().toISOString(),
+              },
+            }))
+          }
           onClose()
         }}
       >
         <section className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
           <p className="mb-2 text-xs font-semibold text-muted">
-            סיכום השלב שמסתיים (יישמר להיסטוריה)
+            סיכום המחזור שמסתיים (יישמר להיסטוריה)
           </p>
           <p className="font-display text-lg font-bold text-text">
             {PHASE_LABELS[summary.phase]}
@@ -159,7 +177,7 @@ export function FinishPhaseModal({ open, onClose }: FinishPhaseModalProps) {
         </section>
 
         <section className="space-y-3">
-          <p className="text-xs font-semibold text-muted">השלב החדש</p>
+          <p className="text-xs font-semibold text-muted">המחזור החדש</p>
           <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-slate-50 p-1.5">
             {PHASES.map((p) => (
               <button
@@ -179,7 +197,7 @@ export function FinishPhaseModal({ open, onClose }: FinishPhaseModalProps) {
           </div>
 
           <label className="block text-xs text-muted">
-            שם השלב החדש
+            שם המחזור החדש
             <input
               value={form.phaseName}
               onChange={(e) =>
@@ -190,7 +208,7 @@ export function FinishPhaseModal({ open, onClose }: FinishPhaseModalProps) {
             />
           </label>
           <label className="block text-xs text-muted">
-            משך השלב (ימים)
+            משך משוער (ימים)
             <NumericInput
               decimals={0}
               value={form.totalDays}
@@ -258,14 +276,11 @@ export function FinishPhaseModal({ open, onClose }: FinishPhaseModalProps) {
         </section>
 
         <p className="text-[11px] text-muted">
-          אישור יאפס את מונה השלב ל-יום 1 מתוך {parseInteger(form.totalDays) || 210},
-          ישמור על רצף מטרת העל (יום{' '}
-          {calcProcessDay(goal.masterStartDate, goal.masterTotalDays)} מתוך{' '}
-          {goal.masterTotalDays}) ויעדכן את יעדי המאקרו.
+          המחזור החדש מתחיל היום. הגדרת היעד נשארת כמו שהיא, ויעדי המאקרו מתעדכנים.
         </p>
 
         <Button type="submit" className="w-full" variant="accent">
-          אישור ומעבר לשלב {PHASE_LABELS[form.phase]}
+          התחל מחזור {PHASE_LABELS[form.phase]}
         </Button>
       </form>
     </Modal>

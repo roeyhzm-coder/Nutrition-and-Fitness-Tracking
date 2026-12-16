@@ -1,17 +1,11 @@
 import { useMemo, useRef, useState } from 'react'
-import { buildAiExportPrompt, buildWeeklyCountRows, parseImportJson } from '../../lib/exportPrompt'
+import { buildAiExportPrompt, buildWeeklyCountRows, parseImportJson, parseImportSyncedState } from '../../lib/exportPrompt'
 import { buildExportJson, downloadTextFile } from '../../lib/dynamicExport'
 import { liveBlockReports } from '../../lib/blockReport'
 import { extractBodyMeasurementsHistory } from '../../lib/bodyMeasurements'
 import { localDateKey } from '../../lib/types'
-import {
-  parseWeekStartDay,
-  WEEK_START_STORAGE_KEY,
-  type WeekStartDay,
-} from '../../lib/weeklyConsistency'
 import { useAppData } from '../../context/AppDataContext'
 import { useWorkoutSession } from '../../context/WorkoutSessionContext'
-import { useLocalStorage } from '../../hooks/useLocalStorage'
 import { morningExportEntities } from '../../lib/morningExport'
 import { skillTreeExportEntities } from '../../lib/skillTreeExport'
 import { Button } from '../ui/button'
@@ -22,8 +16,6 @@ export function AiExportPanel() {
     setLogs,
     weightLogs,
     foodLogs,
-    habits,
-    habitChecks,
     macroTargets,
     goal,
     phase,
@@ -46,14 +38,13 @@ export function AiExportPanel() {
     morningRoutine,
     skillTree,
     bodyLogHistory,
+    bodyLog,
+    coach,
+    weekStartsOn,
+    importSyncedState,
   } = useAppData()
   const { workoutLogs } = useWorkoutSession()
   const [copied, setCopied] = useState(false)
-  const [storedWeekStart] = useLocalStorage<WeekStartDay>(
-    WEEK_START_STORAGE_KEY,
-    0,
-  )
-  const weekStartsOn = parseWeekStartDay(storedWeekStart)
 
   const prompt = useMemo(
     () =>
@@ -61,8 +52,6 @@ export function AiExportPanel() {
         setLogs,
         weightLogs,
         foodLogs,
-        habits,
-        habitChecks,
         macroTargets,
         goal,
         phase,
@@ -81,18 +70,17 @@ export function AiExportPanel() {
         weekStartsOn,
         savedMeals,
         recipes,
-        workoutPrograms,
+        workoutTemplates,
         bodyMeasurements,
         morningRoutine,
         skillTree,
         bodyLogHistory,
+        coach,
       }),
     [
       setLogs,
       weightLogs,
       foodLogs,
-      habits,
-      habitChecks,
       macroTargets,
       goal,
       phase,
@@ -111,11 +99,12 @@ export function AiExportPanel() {
       weekStartsOn,
       savedMeals,
       recipes,
-      workoutPrograms,
+      workoutTemplates,
       bodyMeasurements,
       morningRoutine,
       skillTree,
       bodyLogHistory,
+      coach,
     ],
   )
 
@@ -134,8 +123,6 @@ export function AiExportPanel() {
       setLogs,
       foodLogs,
       weightLogs,
-      habits,
-      habitChecks,
       lifestyleLogs,
       bodyMeasurements,
       profile: [profile],
@@ -144,12 +131,15 @@ export function AiExportPanel() {
       weeklyConsistency: buildWeeklyCountRows({
         setLogs,
         phaseStart: goal.startDate,
-        target: goal.weeklyWorkoutTarget || 5,
+        target: goal.weeklyWorkoutTarget || 4,
         dayMarks: consistencyDayMarks,
         weekNotes: consistencyWeekNotes,
         weekStartsOn,
       }),
       monthlyBodyLog: bodyLogHistory.map(({ source: _source, ...entry }) => entry),
+      // Full synced records: these two are read back by the import.
+      coach: [coach],
+      bodyLog: [bodyLog],
       blockReports: liveBlockReports(skillTree.blockReports),
       blockBaselines: Object.values(skillTree.blockBaselines).filter((b) => !b.deleted),
       ...morningExportEntities(morningRoutine, weekStartsOn),
@@ -178,8 +168,10 @@ export function AiExportPanel() {
             ? parsed.bodyMeasurements
             : extractBodyMeasurementsHistory(JSON.parse(raw))
         importMealsAndRecipes(parsed.savedMeals, parsed.recipes, history)
+        const synced = parseImportSyncedState(raw)
+        importSyncedState(synced)
         setImportNotice(
-          `יובאו מדידות היסטוריה (${history.length}) · ${parsed.savedMeals.length} ארוחות · ${parsed.recipes.length} מתכונים`,
+          `יובאו מדידות היסטוריה (${history.length}) · ${parsed.savedMeals.length} ארוחות · ${parsed.recipes.length} מתכונים${synced.coach ? ' · יעד, מחזור והרגלים' : ''}${synced.bodyLog ? ' · מדידות חודשיות' : ''}`,
         )
       } catch {
         setImportNotice('JSON לא תקין. בדוק את הקובץ ונסה שוב.')
@@ -202,8 +194,8 @@ export function AiExportPanel() {
   return (
     <Card title="ייצוא נתונים">
       <p className="mb-3 text-sm text-muted">
-        פרומפט ממוקד לניתוח AI: מדדי גוף, עקביות, התקדמות כוח, אימונים אחרונים
-        וממוצעים נעים — בלי תבניות, תוכניות גולמיות או מזהים פנימיים.
+        הפרומפט מתחיל בהגדרת היעד, ואחריה מדדים, מחזור, עקביות, תוכנית, כוח, מיומנויות, הרגלים
+        וסימני דילואד. קובץ ה-JSON הוא גיבוי של הנתונים.
       </p>
       <Button className="w-full" variant="accent" onClick={copy}>
         {copied ? 'הועתק ✓' : 'העתק פרומפט AI'}

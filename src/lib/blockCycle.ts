@@ -4,7 +4,7 @@
  * by a fresh test), next-block load calibration and the AI export section.
  *
  * Block settings live on the skill tree state (blockLabel / blockTitle /
- * blockStartDate / blockWeeks / deloadWeeks) — the single source of truth for
+ * blockStartDate / blockWeeks) — the single source of truth for
  * the Workouts block card, the dashboard pill and the Skill Tree header.
  */
 
@@ -12,6 +12,7 @@ import { collectProgramExerciseSlots, estimated1Rm, isHoldExercise, strengthKey 
 import type { BaselineSource, BenchmarkKind, BenchmarkLoad, BenchmarkRow, BlockBaseline, BlockReport } from './blockReport'
 import { baselineForBlock, liveBlockReports } from './blockReport'
 import type { SkillTreeState } from './skillTree'
+import { isMiniSession } from './trainingSequence'
 import { localDateKey, parseLocalDateKey } from './types'
 import type { Exercise, ExerciseDefaultSet, SetLog, WorkoutDay, WorkoutLog } from './types'
 
@@ -51,7 +52,6 @@ export type BlockTimeline = {
   daysLeft: number
   /** Time to run the benchmarks and build the next block. */
   due: boolean
-  isDeload: boolean
   isBenchmark: boolean
   progress: number
 }
@@ -74,7 +74,6 @@ export function blockTimeline(state: SkillTreeState, today = localDateKey()): Bl
     started: elapsed >= 0,
     daysLeft,
     due: daysLeft <= 0,
-    isDeload: elapsed >= 0 && state.deloadWeeks.includes(rawWeek),
     isBenchmark: elapsed >= 0 && rawWeek === state.benchmarkWeek,
     progress: Math.max(0, Math.min(1, (elapsed + 1) / Math.max(1, total))),
   }
@@ -119,10 +118,16 @@ export type BenchmarkCandidate = {
   kind: BenchmarkKind
   baseline: BenchmarkLoad | null
   peak: BenchmarkLoad | null
+  /** Best set of the latest session (the peak can be older). */
+  last: BenchmarkLoad | null
   sessions: number
+  /** Logged in this block, no longer in the plan. */
+  retired?: boolean
   /** Where the baseline came from: a start-of-block test, the previous block's peak, or the first logged session. */
   baselineSource?: BaselineSource | 'log'
 }
+
+const LOG_CONTRADICTS = 0.6
 
 /**
  * The official start-of-block baseline (test / handover) replaces the
@@ -141,10 +146,14 @@ export function withBlockBaseline(
     const row = byName.get(norm(c.exerciseName))
     if (!row) return fromLog(c)
     byName.delete(norm(c.exerciseName))
-    return { ...c, kind: c.sessions ? c.kind : row.kind, baseline: row.load, baselineSource: row.source }
+    const kind = c.sessions ? c.kind : row.kind
+    // A recorded opening far above the first logged session was never lifted in
+    // this block (12 kg on record, 5.5 kg in the log): the log wins.
+    if (c.baseline && score(c.baseline, kind) < score(row.load, kind) * LOG_CONTRADICTS) return fromLog(c)
+    return { ...c, kind, baseline: row.load, baselineSource: row.source }
   })
   for (const row of byName.values()) {
-    out.push({ exerciseName: row.exerciseName, kind: row.kind, baseline: row.load, peak: null, sessions: 0, baselineSource: row.source })
+    out.push({ exerciseName: row.exerciseName, kind: row.kind, baseline: row.load, peak: null, last: null, sessions: 0, baselineSource: row.source })
   }
   return out
 }
@@ -184,6 +193,8 @@ export function buildBenchmarkCandidates(input: {
   setLogs: SetLog[]
   since: string
   extraExercises?: Pick<Exercise, 'name' | 'metric'>[]
+  /** Also list exercises logged since the block start that left the plan. */
+  includeRetired?: boolean
 }): BenchmarkCandidate[] {
   const names: { name: string; seconds: boolean }[] = []
   const seen = new Set<string>()
@@ -211,6 +222,14 @@ export function buildBenchmarkCandidates(input: {
   }
   for (const slot of collectProgramExerciseSlots(input.days)) {
     add(slot.exerciseName, metricByName.get(norm(slot.exerciseName)) ?? false)
+  }
+
+  const planned = new Set(seen)
+  if (input.includeRetired) {
+    for (const log of input.workoutLogs) {
+      if (isMiniSession(log.workoutName) || logDate(log) < input.since) continue
+      for (const ex of log.exercises) add(ex.name, ex.metric === 'seconds')
+    }
   }
 
   const sessions = new Map<string, Map<string, BenchmarkLoad[]>>()
@@ -245,10 +264,40 @@ export function buildBenchmarkCandidates(input: {
       .map(([date, sets]) => ({ date, sets }))
     const loaded = ordered.some((s) => s.sets.some((x) => x.weightKg != null)) || plannedLoaded.has(norm(name))
     const kind: BenchmarkKind = seconds || (!loaded && isHoldExercise(name)) ? 'hold' : loaded ? 'loaded' : 'bodyweight'
+    // An opening far above both sessions after it was a prefilled weight, not a lift
+    // (12 kg logged once, then 5.5 kg for weeks). It counts as neither opening nor peak.
+    const at = (i: number) => {
+      const top = best(ordered[i]?.sets ?? [], kind)
+      return top ? score(top, kind) : 0
+    }
+    if (ordered.length >= 3 && Math.max(at(1), at(2)) < at(0) * LOG_CONTRADICTS) ordered.shift()
     const baseline = ordered[0] ? best(ordered[0].sets, kind) : null
     const peak = best(ordered.flatMap((s) => s.sets), kind)
-    return { exerciseName: name, kind, baseline, peak, sessions: ordered.length }
+    const last = best(ordered.at(-1)?.sets ?? [], kind)
+    return {
+      exerciseName: name,
+      kind,
+      baseline,
+      peak,
+      last,
+      sessions: ordered.length,
+      ...(planned.has(norm(name)) ? {} : { retired: true }),
+    }
   })
+}
+
+export const HEAVY_HANDLES_ADVICE =
+  'לחיצת חזה בשיפוע הגיעה ל-24 ק"ג × 10, המקסימום של הידיות הנוכחיות. מומלץ לרכוש ידיות כבדות יותר.'
+
+/** The incline press was done with the heaviest handles (24 kg) for 10 reps. */
+export function reachedHeaviestHandles(logs: WorkoutLog[]): boolean {
+  return logs.some((log) =>
+    log.exercises.some(
+      (ex) =>
+        /בשיפוע חיובי|incline.*press/i.test(ex.name) &&
+        ex.sets.some((s) => s.done !== false && (s.weightKg ?? 0) >= 24 && (s.reps ?? 0) >= 10),
+    ),
+  )
 }
 
 export type BenchmarkDelta = {
@@ -486,6 +535,14 @@ const TABLE_HEAD = [
   '| --- | --- | --- | --- | --- |',
 ]
 
+function liveRow(c: BenchmarkCandidate): string {
+  const d = benchmarkDelta(c.kind, c.baseline, c.peak)
+  const src = c.baseline && c.baselineSource ? ` (${BASELINE_SOURCE_LABELS[c.baselineSource]})` : ''
+  const max = c.kind === 'loaded' && c.peak?.weightKg ? `${fmtKg(Math.round(estimated1Rm(c.peak.weightKg, c.peak.reps) * 10) / 10)} ק"ג` : '—'
+  const target = c.retired ? '—' : (calibrate(c.kind, c.peak, d, c.exerciseName)?.target ?? '—')
+  return `| ${c.exerciseName}${c.retired ? ' (יצא מהתוכנית)' : ''} | ${formatLoad(c.baseline, c.kind)}${src} | ${formatLoad(c.last, c.kind)} | ${formatLoad(c.peak, c.kind)} | ${d.trend === 'none' ? 'אין נתונים' : d.parts.join(' / ')} | ${max} | ${target} |`
+}
+
 /** `=== סיכום מבדקי חוזק וסיום בלוק ===`: live block status + archived reports. */
 export function formatBlockBenchmarkSection(input: {
   tree: SkillTreeState
@@ -497,18 +554,20 @@ export function formatBlockBenchmarkSection(input: {
   const candidates = withBlockBaseline(input.candidates, baseline)
   const logged = candidates.filter((c) => c.peak || c.baselineSource === 'test' || c.baselineSource === 'handover')
   const lines: string[] = [
-    '=== מבדקי חוזק — פתיחה / סיום בלוק ===',
+    '=== התקדמות כוח ומבדקי בלוק ===',
     `- בלוק נוכחי: ${t.name} | ${t.startDate} עד ${t.endDate} | שבוע ${t.week} מתוך ${t.weeks} | ${countdownLabel(t)}`,
     baseline
       ? `- בסיס פתיחה רשמי: נרשם ${baseline.recordedAt.slice(0, 10)} (${baseline.rows.length} תרגילים · ${[...new Set(baseline.rows.map((r) => BASELINE_SOURCE_LABELS[r.source]))].join(' + ')})`
       : '- בסיס פתיחה רשמי: טרם בוצע מבדק פתיחה — הבסיס הוא הסט הטוב ביותר באימון הראשון בבלוק.',
   ]
   if (logged.length) {
-    lines.push('', '### בסיס פתיחת בלוק מול שיא עד היום', ...TABLE_HEAD)
-    for (const c of logged) {
-      const cal = calibrate(c.kind, c.peak, benchmarkDelta(c.kind, c.baseline, c.peak), c.exerciseName)
-      lines.push(rowLine({ ...c, tested: false, nextTarget: cal?.target ?? '' }))
-    }
+    lines.push(
+      '',
+      '### התקדמות בבלוק: פתיחה, אימון אחרון ושיא',
+      '| תרגיל | פתיחת בלוק | אימון אחרון | שיא בבלוק | שינוי (פתיחה ← שיא) | 1RM משוער | יעד פתיחה לבלוק הבא |',
+      '| --- | --- | --- | --- | --- | --- | --- |',
+      ...logged.map(liveRow),
+    )
   } else {
     lines.push('- אין עדיין סטים מתועדים בבלוק הנוכחי.')
   }

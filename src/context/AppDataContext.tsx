@@ -127,13 +127,11 @@ import {
 import { isSupabaseConfigured } from '../lib/supabase'
 import type {
   ActivityLog,
-  CustomHabit,
   Exercise,
   FocusTrack,
   FoodCategory,
   FoodLogEntry,
   GoalSettings,
-  HabitChecks,
   LifestyleEntry,
   LifestyleLogs,
   MacroTargets,
@@ -158,17 +156,20 @@ import {
   normalizeProfile,
   normalizeWorkoutDay,
   normalizeWorkoutProgram,
-  todayKey,
+  localDateKey,
   toLoggedAt,
   uid,
 } from '../lib/types'
 import {
   marksForWeekCount,
+  parseWeekStartDay,
+  WEEK_START_STORAGE_KEY,
   mergeWeekNotes,
   WEEK_NOTE_MAX_LENGTH,
   type ConsistencyDayAssignment,
   type ConsistencyDayMarks,
   type ConsistencyWeekNotes,
+  type WeekStartDay,
 } from '../lib/weeklyConsistency'
 import {
   completionsForWeekCount,
@@ -214,13 +215,14 @@ import {
   type LatestBodyStats,
 } from '../lib/bodyLog'
 import {
-  ANTAGONIST_STORAGE_KEY,
-  mergeAntagonistState,
-  normalizeAntagonistState,
-  withAntagonistPref,
-  type AntagonistPref,
-  type AntagonistState,
-} from '../lib/antagonistPosing'
+  COACH_STORAGE_KEY,
+  createDefaultCoach,
+  importLocalOnlyData,
+  mergeCoach,
+  normalizeCoach,
+  type CoachState,
+} from '../lib/coach'
+import { resolveExerciseAlias, setApprovedMerges } from '../lib/exerciseAliases'
 
 type RecipesSyncStatus = 'idle' | 'loading' | 'synced' | 'error'
 
@@ -278,13 +280,15 @@ type AppDataContextValue = {
   /** Latest body fat / waist from the monthly log (single source for all cards + export). */
   latestBody: LatestBodyStats
   updateBodyLog: (fn: (prev: BodyLogState) => BodyLogState) => void
-  /** Per-exercise antagonist posing prefs, keyed by canonical exercise name. */
-  antagonistPosing: AntagonistState
-  /** Save the toggle / custom cue for an exercise name (local + cloud, instant). */
-  setAntagonistPref: (
-    exerciseName: string,
-    patch: Partial<Pick<AntagonistPref, 'show_antagonist_posing' | 'antagonist_cue'>>,
-  ) => void
+  /** Goal definition, cycle, habits, sequence choices, workout extras, photos. */
+  coach: CoachState
+  /** Apply a pure edit to the coaching state (synced, per-entry last-write-wins). */
+  updateCoach: (fn: (prev: CoachState) => CoachState) => void
+  /** First day of the week (0 = Sunday), synced across devices. */
+  weekStartsOn: WeekStartDay
+  setWeekStartsOn: (day: WeekStartDay) => void
+  /** Show a sync failure of data that lives outside the app-state blob. */
+  reportSyncError: (message: string) => void
   weightLogs: WeightEntry[]
   bodyMeasurements: BodyMeasurement[]
   recordBodyMeasurement: (input: {
@@ -295,8 +299,6 @@ type AppDataContextValue = {
   }) => void
   importBodyMeasurementsHistory: (rows: BodyMeasurement[]) => number
   foodLogs: FoodLogEntry[]
-  habitChecks: HabitChecks
-  habits: CustomHabit[]
   routines: Routine[]
   addRoutine: (
     input: Omit<Routine, 'id' | 'createdAt' | 'completedDates'>,
@@ -435,6 +437,8 @@ type AppDataContextValue = {
     recipes: Recipe[],
     bodyMeasurements?: BodyMeasurement[],
   ) => void
+  /** Merge goal, cycle, habits, workout extras and the body log from a JSON backup (newest entry wins). */
+  importSyncedState: (input: { coach: CoachState | null; bodyLog: BodyLogState | null }) => void
   recipesSyncStatus: RecipesSyncStatus
   recipesSyncError: string | null
   ingestRemoteRecipes: (remote: Recipe[]) => void
@@ -443,7 +447,9 @@ type AppDataContextValue = {
   lastSyncNotice: { type: 'ok' | 'error'; message: string } | null
   clearSyncNotice: () => void
   syncNow: () => Promise<{ ok: boolean; uploaded: number; error?: string }>
-  addSetLog: (entry: Omit<SetLog, 'id' | 'loggedAt'>) => void
+  addSetLog: (entry: Omit<SetLog, 'id' | 'loggedAt'> & { loggedAt?: string }) => void
+  /** One set logged outside a full workout (synced on its own). */
+  addQuickSet: (entry: Omit<SetLog, 'id' | 'loggedAt'>) => void
   addWeight: (input: {
     weightKg: number
     bodyFatPct?: number | null
@@ -463,10 +469,6 @@ type AppDataContextValue = {
   ) => void
   deleteFood: (id: string) => void
   logSavedMeal: (mealId: string) => boolean
-  addHabit: (label: string) => void
-  updateHabit: (id: string, label: string) => void
-  deleteHabit: (id: string) => void
-  toggleHabit: (itemId: string) => void
   profile: UserProfile
   setProfile: (profile: UserProfile) => void
   activityLogs: ActivityLog[]
@@ -620,7 +622,22 @@ function migrateWeightSeed() {
   }
 }
 
+const LOCAL_ONLY_IMPORT_KEY = 'tn.localOnlyImport.v1'
+
+/** Week start and custom habits used to be saved on one device only: move them into the synced state. */
+function migrateLocalOnlyData() {
+  if (localStorage.getItem(LOCAL_ONLY_IMPORT_KEY) != null) return
+  const before = normalizeCoach(readStored<unknown>(COACH_STORAGE_KEY, {}))
+  const next = importLocalOnlyData(before, {
+    weekStart: readStored<unknown>(WEEK_START_STORAGE_KEY, 0),
+    habits: readStored<unknown>('tn.habits', []),
+  })
+  if (next !== before) localStorage.setItem(COACH_STORAGE_KEY, JSON.stringify(next))
+  localStorage.setItem(LOCAL_ONLY_IMPORT_KEY, '1')
+}
+
 export function AppDataProvider({ children }: { children: ReactNode }) {
+  useState(migrateLocalOnlyData)
   useState(migrateStoredPlan)
   useState(migratePlanTargets)
   useState(migrateWeightSeed)
@@ -658,7 +675,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     },
     [setMacroPresetsRaw],
   )
-  const [phaseHistory, setPhaseHistory] = useLocalStorage<PhaseHistoryEntry[]>(
+  const [phaseHistoryRaw, setPhaseHistory] = useLocalStorage<PhaseHistoryEntry[]>(
     'tn.phaseHistory.v1',
     [],
   )
@@ -711,7 +728,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     [workoutProgramsRaw],
   )
 
-  const [setLogs, setSetLogs] = useLocalStorage<SetLog[]>('tn.setLogs', [])
+  /** Device cache of the sets inside the workout logs (those are the synced source). */
+  const [setLogsRaw, setSetLogs] = useLocalStorage<SetLog[]>('tn.setLogs', [])
   const [consistencyDayMarks, setConsistencyDayMarks] =
     useLocalStorage<ConsistencyDayMarks>('tn.consistencyDayMarks.v1', {})
   const [consistencyWeekNotes, setConsistencyWeekNotes] =
@@ -769,24 +787,44 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     const folded = foldBodyMeasurements(bodyLog, bodyLogHistory, bodyMeasurements)
     if (folded) setBodyLogRaw(folded)
   }, [bodyLog, bodyLogHistory, bodyMeasurements, setBodyLogRaw])
-  const [antagonistRaw, setAntagonistRaw] = useLocalStorage<AntagonistState>(
-    ANTAGONIST_STORAGE_KEY,
-    {},
-  )
-  const antagonistPosing = useMemo(
-    () => normalizeAntagonistState(antagonistRaw),
-    [antagonistRaw],
-  )
-  const setAntagonistPref = useCallback(
-    (
-      exerciseName: string,
-      patch: Partial<Pick<AntagonistPref, 'show_antagonist_posing' | 'antagonist_cue'>>,
-    ) => {
-      setAntagonistRaw((raw) =>
-        withAntagonistPref(normalizeAntagonistState(raw), exerciseName, patch),
-      )
+  const [coachDefault] = useState(createDefaultCoach)
+  const [coachRaw, setCoachRaw] = useLocalStorage<CoachState>(COACH_STORAGE_KEY, coachDefault)
+  const coach = useMemo(() => {
+    const state = normalizeCoach(coachRaw)
+    // Approved name merges must be known before any child matches exercises by name.
+    setApprovedMerges(Object.values(state.merges).filter((m) => m.status === 'merged'))
+    return state
+  }, [coachRaw])
+  const updateCoach = useCallback(
+    (fn: (prev: CoachState) => CoachState) => {
+      setCoachRaw((raw) => fn(normalizeCoach(raw)))
     },
-    [setAntagonistRaw],
+    [setCoachRaw],
+  )
+  // Finished cycles also ride in the synced state, so they reach every device
+  // even when the separate phases_history table is missing.
+  const phaseHistory = useMemo(() => {
+    const byId = new Map(phaseHistoryRaw.map((e) => [e.id, e]))
+    for (const [id, { entry }] of Object.entries(coach.phases)) {
+      if (entry) byId.set(id, entry)
+      else byId.delete(id)
+    }
+    return sortHistory([...byId.values()])
+  }, [phaseHistoryRaw, coach.phases])
+  useEffect(() => {
+    const missing = phaseHistoryRaw.filter((e) => !coach.phases[e.id])
+    if (!missing.length) return
+    const updatedAt = new Date().toISOString()
+    updateCoach((prev) => ({
+      ...prev,
+      phases: { ...Object.fromEntries(missing.map((entry) => [entry.id, { entry, updatedAt }])), ...prev.phases },
+    }))
+  }, [phaseHistoryRaw, coach.phases, updateCoach])
+  const weekStartsOn = parseWeekStartDay(coach.weekStart.day)
+  const setWeekStartsOn = useCallback(
+    (day: WeekStartDay) =>
+      updateCoach((prev) => ({ ...prev, weekStart: { day, updatedAt: new Date().toISOString() } })),
+    [updateCoach],
   )
   const [customExercisesRaw, setCustomExercisesRaw] = useLocalStorage<CustomExerciseState>(
     EXERCISE_LIBRARY_STORAGE_KEY,
@@ -814,15 +852,20 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     },
     [setCustomExercisesRaw],
   )
+  const setLogs = useMemo(
+    () =>
+      [...setLogsRaw, ...Object.values(coach.quickSets).map((q) => q.set)].map((log) => {
+        const exerciseName = resolveExerciseAlias(log.exerciseName)
+        return exerciseName === log.exerciseName ? log : { ...log, exerciseName }
+      }),
+    // Re-read when the user approves or undoes a name merge.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [setLogsRaw, coach.merges, coach.quickSets],
+  )
   const [foodLogs, setFoodLogs] = useLocalStorage<FoodLogEntry[]>(
     'tn.foodLogs',
     [],
   )
-  const [habitChecks, setHabitChecks] = useLocalStorage<HabitChecks>(
-    'tn.habitChecks',
-    {},
-  )
-  const [habits, setHabits] = useLocalStorage<CustomHabit[]>('tn.habits', [])
   const [routines, setRoutines] = useLocalStorage<Routine[]>('tn.routines.v1', [])
   const [focusTracks, setFocusTracks] = useLocalStorage<FocusTrack[]>(
     'tn.focusTracks.v1',
@@ -1080,7 +1123,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       const existing = current
         ? dayAllExercises(current).find((e) => e.id === exerciseId)
         : undefined
-      if (existing && hasDefaultsFields(rawPatch)) {
+      if (existing?.fixedPrescription) {
+        // Keeps its own numbers: only this copy changes.
+        patch = { ...rawPatch, defaultsUpdatedAt: new Date().toISOString() }
+      } else if (existing && hasDefaultsFields(rawPatch)) {
         const merged = { ...existing, ...rawPatch }
         const updatedAt = rawPatch.defaultsUpdatedAt ?? new Date().toISOString()
         const values = { ...defaultsFromExercise(merged), metric: resolveExerciseMetric(merged) }
@@ -1855,7 +1901,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     morningRoutine,
     skillTree,
     bodyLog,
-    antagonistPosing,
+    coach,
     customExercises,
     foodCategories,
     savedMeals,
@@ -2146,11 +2192,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         const remoteLog = remote.bodyLog
         setBodyLogRaw((local) => mergeBodyLog(normalizeBodyLog(local), remoteLog))
       }
-      if (remote.antagonistPosing) {
-        const remotePrefs = remote.antagonistPosing
-        setAntagonistRaw((local) =>
-          mergeAntagonistState(normalizeAntagonistState(local), remotePrefs),
-        )
+      if (remote.coach) {
+        const remoteCoach = remote.coach
+        setCoachRaw((local) => mergeCoach(normalizeCoach(local), remoteCoach))
       }
       if (remote.customExercises) {
         const remoteLibrary = remote.customExercises
@@ -2278,7 +2322,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       setMorningRoutineRaw,
       setSkillTreeRaw,
       setBodyLogRaw,
-      setAntagonistRaw,
+      setCoachRaw,
       setCustomExercisesRaw,
       setFoodCategories,
       setSavedMeals,
@@ -2294,7 +2338,22 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     ],
   )
 
+  const addQuickSet = useCallback(
+    (entry: Omit<SetLog, 'id' | 'loggedAt'>) => {
+      const at = new Date().toISOString()
+      const id = uid()
+      updateCoach((prev) => ({
+        ...prev,
+        quickSets: { ...prev.quickSets, [id]: { set: { ...entry, id, loggedAt: at }, updatedAt: at } },
+      }))
+    },
+    [updateCoach],
+  )
   const clearSyncNotice = useCallback(() => setLastSyncNotice(null), [])
+  const reportSyncError = useCallback((message: string) => {
+    setStateSyncStatus('error')
+    setLastSyncNotice({ type: 'error', message })
+  }, [])
 
   const syncNow = useCallback(async () => {
     const local = snapshotRef.current
@@ -2465,7 +2524,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     morningRoutine,
     skillTree,
     bodyLog,
-    antagonistPosing,
+    coach,
     customExercises,
     foodCategories,
     savedMeals,
@@ -2482,10 +2541,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   ])
 
   const addSetLog = useCallback(
-    (entry: Omit<SetLog, 'id' | 'loggedAt'>) => {
+    (entry: Omit<SetLog, 'id' | 'loggedAt'> & { loggedAt?: string }) => {
       setSetLogs((prev) => [
         ...prev,
-        { ...entry, id: uid(), loggedAt: new Date().toISOString() },
+        { ...entry, id: uid(), loggedAt: entry.loggedAt ?? new Date().toISOString() },
       ])
     },
     [setSetLogs],
@@ -2753,6 +2812,15 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     ],
   )
 
+  const importSyncedState = useCallback(
+    (input: { coach: CoachState | null; bodyLog: BodyLogState | null }) => {
+      const { coach: nextCoach, bodyLog: nextLog } = input
+      if (nextCoach) updateCoach((prev) => mergeCoach(prev, nextCoach))
+      if (nextLog) setBodyLogRaw((prev) => mergeBodyLog(normalizeBodyLog(prev), nextLog))
+    },
+    [updateCoach, setBodyLogRaw],
+  )
+
   const logSavedMeal = useCallback(
     (mealId: string) => {
       const meal = savedMeals.find((m) => m.id === mealId)
@@ -2769,51 +2837,6 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       return true
     },
     [savedMeals, addFood],
-  )
-
-  const addHabit = useCallback(
-    (label: string) => {
-      const trimmed = label.trim()
-      if (!trimmed) return
-      setHabits((prev) => [...prev, { id: uid(), label: trimmed }])
-    },
-    [setHabits],
-  )
-
-  const updateHabit = useCallback(
-    (id: string, label: string) => {
-      setHabits((prev) =>
-        prev.map((h) => (h.id === id ? { ...h, label: label.trim() } : h)),
-      )
-    },
-    [setHabits],
-  )
-
-  const deleteHabit = useCallback(
-    (id: string) => {
-      setHabits((prev) => prev.filter((h) => h.id !== id))
-      setHabitChecks((prev) => {
-        const next: HabitChecks = {}
-        for (const [day, ids] of Object.entries(prev)) {
-          next[day] = ids.filter((x) => x !== id)
-        }
-        return next
-      })
-    },
-    [setHabits, setHabitChecks],
-  )
-
-  const toggleHabit = useCallback(
-    (itemId: string) => {
-      const day = todayKey()
-      setHabitChecks((prev) => {
-        const current = new Set(prev[day] ?? [])
-        if (current.has(itemId)) current.delete(itemId)
-        else current.add(itemId)
-        return { ...prev, [day]: [...current] }
-      })
-    },
-    [setHabitChecks],
   )
 
   const addRoutine = useCallback(
@@ -3022,7 +3045,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         goal.startWeightKg
       setGoal({
         ...goal,
-        startDate: todayKey(),
+        startDate: localDateKey(),
         totalDays: Math.max(1, Math.round(next.totalDays) || 1),
         targetWeightKg: next.targetWeightKg,
         targetBodyFatPct: next.targetBodyFatPct,
@@ -3048,9 +3071,13 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const deletePhaseHistory = useCallback(
     (id: string) => {
       setPhaseHistory((prev) => prev.filter((e) => e.id !== id))
+      updateCoach((prev) => ({
+        ...prev,
+        phases: { ...prev.phases, [id]: { entry: null, updatedAt: new Date().toISOString() } },
+      }))
       void deleteRemotePhaseHistory(id)
     },
-    [setPhaseHistory],
+    [setPhaseHistory, updateCoach],
   )
 
   const addActivityLog = useCallback(
@@ -3120,15 +3147,17 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       bodyLogHistory,
       latestBody,
       updateBodyLog,
-      antagonistPosing,
-      setAntagonistPref,
+      coach,
+      updateCoach,
+      addQuickSet,
+      weekStartsOn,
+      setWeekStartsOn,
+      reportSyncError,
       weightLogs,
       bodyMeasurements,
       recordBodyMeasurement,
       importBodyMeasurementsHistory,
       foodLogs,
-      habitChecks,
-      habits,
       routines,
       addRoutine,
       updateRoutine,
@@ -3181,6 +3210,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       setRecipes,
       addRecipe,
       importMealsAndRecipes,
+      importSyncedState,
       recipesSyncStatus,
       recipesSyncError,
       ingestRemoteRecipes,
@@ -3199,10 +3229,6 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       updateFood,
       deleteFood,
       logSavedMeal,
-      addHabit,
-      updateHabit,
-      deleteHabit,
-      toggleHabit,
       profile,
       setProfile,
       activityLogs,
@@ -3245,15 +3271,17 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       bodyLogHistory,
       latestBody,
       updateBodyLog,
-      antagonistPosing,
-      setAntagonistPref,
+      coach,
+      updateCoach,
+      addQuickSet,
+      weekStartsOn,
+      setWeekStartsOn,
+      reportSyncError,
       weightLogs,
       bodyMeasurements,
       recordBodyMeasurement,
       importBodyMeasurementsHistory,
       foodLogs,
-      habitChecks,
-      habits,
       routines,
       addRoutine,
       updateRoutine,
@@ -3306,6 +3334,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       setRecipes,
       addRecipe,
       importMealsAndRecipes,
+      importSyncedState,
       recipesSyncStatus,
       recipesSyncError,
       ingestRemoteRecipes,
@@ -3324,10 +3353,6 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       updateFood,
       deleteFood,
       logSavedMeal,
-      addHabit,
-      updateHabit,
-      deleteHabit,
-      toggleHabit,
       profile,
       setProfile,
       activityLogs,

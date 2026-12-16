@@ -12,7 +12,10 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { useWorkoutSession } from '../../context/WorkoutSessionContext'
+import { useWorkoutSession, type WorkoutExtras } from '../../context/WorkoutSessionContext'
+import { LOW_ENERGY_RULE, MINIMAL_EXERCISE_COUNT } from '../../lib/sequenceRules'
+import { isMiniSession } from '../../lib/trainingSequence'
+import { plausibleElapsedMin } from '../../lib/workoutDuration'
 import { useAppData } from '../../context/AppDataContext'
 import { useSkillStageActions } from '../skills/useSkillTree'
 import { SortableList } from '../dnd/SortableList'
@@ -52,7 +55,6 @@ import { NumericInput } from '../ui/NumericInput'
 import { DragGripHandle } from './DragGripHandle'
 import { ExerciseNotesAccordion } from './ExerciseNotesAccordion'
 import { MetricToggle } from './MetricToggle'
-import { AntagonistStrip, AntagonistToggle } from './AntagonistPosing'
 import { ExerciseSwapSheet, SwapButton, useFlashToast, type SwapScope } from './ExerciseLibrarySheets'
 import { type LibraryExercise } from '../../data/exerciseLibrary'
 import { useExerciseSwap } from './useExerciseSwap'
@@ -361,7 +363,6 @@ function ExerciseBlock({
         </button>
         <div className="flex items-center gap-1.5">
           {onSwap ? <SwapButton onClick={onSwap} /> : null}
-          <AntagonistToggle name={exercise.name} />
         </div>
       </div>
       {/* Row 3 — prescription chips across the full card width. */}
@@ -389,9 +390,8 @@ function ExerciseBlock({
           </span>
         ) : null}
       </div>
-      {/* Row 4 — posing strip, defaults summary and notes, full width. */}
-      <AntagonistStrip name={exercise.name} className="mt-2" />
-      <p className="mt-1.5 text-[11px] leading-snug text-muted">
+      {/* Row 4 — defaults summary and notes, full width. */}
+      <p className="mt-2 text-[11px] leading-snug text-muted">
         ברירת מחדל: {formatDefaultSummary(exercise, defaults)}
       </p>
       <ExerciseNotesAccordion
@@ -532,8 +532,8 @@ export function ActiveWorkoutTracker() {
     }
   }, [])
 
-  function handleFinish() {
-    const log = finishWorkout()
+  function handleFinish(extras: WorkoutExtras) {
+    const log = finishWorkout(extras)
     if (!log) return
     setToast('🎉 האימון נשמר בהצלחה!')
     if (toastTimer.current != null) window.clearTimeout(toastTimer.current)
@@ -582,12 +582,12 @@ function MinimizedBar({ onOpen }: { onOpen: () => void }) {
 
 type TrackerPanelProps = {
   onMinimize: () => void
-  onFinish: () => unknown
+  onFinish: (extras: WorkoutExtras) => unknown
   onCancel: () => void
 }
 
 function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
-  const { activeWorkout, moveActiveExercise, replaceActiveExercise } = useWorkoutSession()
+  const { activeWorkout, moveActiveExercise, replaceActiveExercise, setMinimalVersion } = useWorkoutSession()
   const { skillTree, saveWorkoutExerciseOrder, activeProgram, swapPlanExercise, persistExerciseDefaults } =
     useAppData()
   const swapMemory = useExerciseSwap()
@@ -597,7 +597,18 @@ function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
   const { advanceStage } = useSkillStageActions()
   const workout = activeWorkout!
   const elapsed = useElapsed(workout.startedAt)
-  const allSets = workout.exercises.flatMap((e) => e.sets)
+  const minimal = workout.minimal === true
+  // Minimum version: the first exercises, plus anything that already has a done set.
+  const visible = workout.exercises.flatMap((e, i) =>
+    !minimal || i < MINIMAL_EXERCISE_COUNT || e.sets.some((s) => s.done) ? [i] : [],
+  )
+  const visibleKey = visible.join(',')
+  const allSets = visible.flatMap((i) => workout.exercises[i]!.sets)
+  const [jointPain, setJointPain] = useState<boolean | null>(null)
+  const [jointArea, setJointArea] = useState('')
+  const [manualDuration, setManualDuration] = useState('')
+  // The timer is useless when a workout is typed in afterwards: ask for the real length.
+  const askDuration = plausibleElapsedMin(workout.startedAt, new Date().toISOString()) == null
   const doneSets = allSets.filter((s) => s.done).length
   const skillItems = focusSkillItems(skillTree)
   const [skillToast, setSkillToast] = useState<string | null>(null)
@@ -633,13 +644,19 @@ function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
     [exerciseIdsKey],
   )
 
+  const visibleIds = useMemo(
+    () => (visibleKey ? visibleKey.split(',').map((i) => sortableIds[Number(i)]!) : []),
+    [visibleKey, sortableIds],
+  )
+
   const onDropReorder = useCallback(
     (from: number, to: number) => {
       if (from === to) return
-      moveActiveExercise(from, to)
+      const order = visibleKey.split(',').map(Number)
+      moveActiveExercise(order[from] ?? from, order[to] ?? to)
       showOrderAskToast()
     },
-    [moveActiveExercise, showOrderAskToast],
+    [moveActiveExercise, showOrderAskToast, visibleKey],
   )
 
   useEffect(
@@ -777,16 +794,39 @@ function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
               style={{ width: `${allSets.length ? (doneSets / allSets.length) * 100 : 0}%` }}
             />
           </div>
-          <p className="mt-1 text-[11px] text-muted">
-            {doneSets} / {allSets.length} סטים בוצעו
-          </p>
+          <div className="mt-1 flex items-center justify-between gap-2">
+            <p className="text-[11px] text-muted">
+              {doneSets} / {allSets.length} סטים בוצעו
+            </p>
+            {workout.exercises.length > MINIMAL_EXERCISE_COUNT && !isMiniSession(workout.workoutName) ? (
+              <button
+                type="button"
+                aria-pressed={minimal}
+                onClick={() => setMinimalVersion(!minimal)}
+                className={[
+                  'min-h-8 rounded-full px-3 text-[11px] font-bold transition',
+                  minimal ? 'bg-amber-500 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200',
+                ].join(' ')}
+              >
+                {minimal ? 'חזרה לאימון מלא' : 'גרסת מינימום'}
+              </button>
+            ) : null}
+          </div>
         </header>
       </div>
 
       <main className="no-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
-        <SortableList ids={sortableIds} onMove={onDropReorder}>
+        <SortableList ids={visibleIds} onMove={onDropReorder}>
           <ul className="mx-auto max-w-3xl space-y-4 px-4 pt-5 pb-40">
-            {workout.exercises.map((ex, i) => (
+            {minimal ? (
+              <li className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-900">
+                <p className="font-bold">
+                  גרסת מינימום: {MINIMAL_EXERCISE_COUNT} התרגילים הראשונים, כ-25 דק׳. נספר כאימון שבוצע.
+                </p>
+                <p className="mt-1">{LOW_ENERGY_RULE}</p>
+              </li>
+            ) : null}
+            {visible.map((i) => [workout.exercises[i]!, i] as const).map(([ex, i]) => (
               <ExerciseBlock
                 key={sortableIds[i]}
                 exercise={ex}
@@ -876,11 +916,57 @@ function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
           the Android navigation bar, which edge-to-edge PWAs draw over. */}
       <footer className="shrink-0 border-t border-slate-200 bg-white px-4 pt-2.5 pb-[max(2.5rem,calc(env(safe-area-inset-bottom,0px)+1.5rem))] shadow-[0_-8px_24px_-12px_rgba(15,23,42,0.18)]">
         <div className="mx-auto max-w-3xl space-y-2">
+          {doneSets > 0 ? (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="text-muted">כאב מפרק?</span>
+              {([false, true] as const).map((value) => (
+                <button
+                  key={String(value)}
+                  type="button"
+                  aria-pressed={jointPain === value}
+                  onClick={() => setJointPain((prev) => (prev === value ? null : value))}
+                  className={[
+                    'min-h-9 rounded-full px-3.5 font-bold transition',
+                    jointPain !== value
+                      ? 'bg-slate-100 text-slate-700'
+                      : value
+                        ? 'bg-rose-600 text-white'
+                        : 'bg-emerald-600 text-white',
+                  ].join(' ')}
+                >
+                  {value ? 'כן' : 'לא'}
+                </button>
+              ))}
+              {jointPain ? (
+                <input
+                  value={jointArea}
+                  onChange={(e) => setJointArea(e.target.value)}
+                  placeholder="איפה? (מרפק, כתף, שורש כף יד)"
+                  aria-label="איפה כואב"
+                  className="field min-w-0 flex-1"
+                />
+              ) : null}
+              {askDuration ? (
+                <label className="ms-auto flex items-center gap-1.5 text-muted">
+                  משך (דק׳)
+                  <NumericInput
+                    decimals={0}
+                    value={manualDuration}
+                    onChange={setManualDuration}
+                    placeholder="60"
+                    className="field w-16 text-center"
+                  />
+                </label>
+              ) : null}
+            </div>
+          ) : null}
           <Button
             variant="accent"
             className="w-full py-3"
             disabled={doneSets === 0}
-            onClick={onFinish}
+            onClick={() =>
+              onFinish({ jointPain, jointArea, durationMin: askDuration ? parseInteger(manualDuration) : null })
+            }
           >
             סיים אימון ושמור ({doneSets} סטים)
           </Button>

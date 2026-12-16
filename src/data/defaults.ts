@@ -113,11 +113,12 @@ export const DEFAULT_GOAL: GoalSettings = {
   totalDays: DEFAULT_PHASE_DAYS,
   targetWeightKg: DEFAULT_PHASE_TARGET_KG,
   targetBodyFatPct: 15,
-  weeklyWorkoutTarget: 5,
+  weeklyWorkoutTarget: 4,
   masterStartDate: DEFAULT_GOAL_START_DATE,
   masterTotalDays: DEFAULT_MASTER_DAYS,
   masterTargetWeightKg: 80,
-  masterTargetBodyFatPct: 9,
+  masterTargetBodyFatPct: 10,
+  planRev: 2,
   masterName: DEFAULT_MASTER_NAME,
   phaseName: DEFAULT_PHASE_NAME,
   phaseNumber: 1,
@@ -132,6 +133,7 @@ export const DEFAULT_PROFILE: UserProfile = {
   startWeightKg: DEFAULT_PHASE_START_KG,
   waistCircumferenceCm: null,
   neckCircumferenceCm: null,
+  wristCm: null,
   estimatedBodyFatPct: 14,
   activityLevel: 'sedentary',
   avgSleepHours: 8,
@@ -146,6 +148,7 @@ export const DEFAULT_PROFILE: UserProfile = {
   bodyCheckIntervalDays: 30,
   bodyCheckAnchorAt: null,
   bodyCheckUpdatedAt: null,
+  planRev: 0,
 }
 
 export const SEED_WEIGHT_ENTRY: WeightEntry = {

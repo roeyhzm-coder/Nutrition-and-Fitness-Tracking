@@ -1,46 +1,64 @@
 /**
- * Phase-aware bodyweight trajectory: 7-day averages, weekly pace, plan deviation.
+ * Bodyweight trend: 7-day averages, the weekly pace against the cycle's range
+ * and the one action that follows from it. A single unusual week never triggers
+ * an alarm; only two weeks in a row do.
  */
 
 import type { Phase, WeightEntry } from './types'
 import { localDateKey, parseLocalDateKey } from './types'
 import { weightEntryDateKey } from './weightLog'
 
-export type WeightPhaseContext = {
-  startWeight: number
-  targetWeight: number
-  startDate: string
-  durationDays: number
+export type WeightTrendContext = {
   phaseType: Phase
+  /** Range of the active bulk cycle, kg per week. */
+  rateMinKg: number
+  rateMaxKg: number
 }
 
-export type TrajectoryStatus = 'on_track' | 'watch' | 'off_track' | 'insufficient_data'
+export type TrendStatus = 'on_track' | 'watch' | 'high' | 'low' | 'insufficient_data'
 
-export type WeightTrajectory = {
+export type WeightTrend = {
   avg7d: number | null
   count7d: number
-  hasEnoughData: boolean
-  prevAvg7d: number | null
   weeklyRate: number | null
   prevWeeklyRate: number | null
-  expectedWeightToday: number | null
-  deviationFromPlan: number | null
-  status: TrajectoryStatus
+  rateMin: number
+  rateMax: number
+  status: TrendStatus
   statusLabel: string
+  action: string
   targetRateLabel: string
 }
 
-const STATUS_LABEL: Record<TrajectoryStatus, string> = {
-  on_track: 'במסלול ✓',
-  watch: 'גבולי',
-  off_track: 'חריגה',
-  insufficient_data: 'נדרשות 4+ שקילות השבוע',
+export const WEIGHT_DECISION_RULE =
+  'קצב גבוה שבועיים ← להוריד מנת פחמימה קבועה אחת ביום. קצב נמוך שבועיים ← להוסיף מנה קבועה אחת.'
+
+const STATUS_LABEL: Record<TrendStatus, string> = {
+  on_track: 'בטווח',
+  watch: 'שבוע אחד מחוץ לטווח',
+  high: 'חריגה: קצב גבוה שבועיים',
+  low: 'קצב נמוך שבועיים',
+  insufficient_data: 'אין מספיק שקילות',
 }
 
-const TARGET_RATE: Record<Phase, string> = {
-  bulk: '+0.15–0.40/שבוע',
-  cut: '−0.65–−0.25/שבוע',
-  maintain: '±0.20/שבוע',
+const ACTION: Record<TrendStatus, string> = {
+  on_track: 'ממשיכים בלי שינוי.',
+  watch: 'לא משנים כלום. בודקים שוב בשבוע הבא.',
+  high: 'להוריד מנת פחמימה קבועה אחת ביום.',
+  low: 'להוסיף מנה קבועה אחת ביום.',
+  insufficient_data: 'צריך לפחות 4 שקילות בשבוע, שבועיים ברצף.',
+}
+
+/** A week needs this many weigh-ins for its average to count. */
+const MIN_WEIGH_INS = 4
+const MIN_PREVIOUS_WEIGH_INS = 3
+/** Rounding slack, so 0.2504 kg is not "above 0.25". */
+const EPS = 0.005
+
+function rangeFor(ctx: WeightTrendContext): { min: number; max: number } {
+  if (ctx.phaseType === 'cut') return { min: -0.65, max: -0.25 }
+  if (ctx.phaseType === 'maintain') return { min: -0.2, max: 0.2 }
+  return { min: ctx.rateMinKg, max: ctx.rateMaxKg }
 }
 
 function dayKeyOffset(from: string, daysBack: number): string {
@@ -52,132 +70,67 @@ function dayKeyOffset(from: string, daysBack: number): string {
 /** Latest weigh-in per calendar day (prefer last entry of the day). */
 function latestPerDay(logs: WeightEntry[]): Map<string, number> {
   const map = new Map<string, number>()
-  const ordered = [...logs]
+  const ordered = logs
     .filter((e) => e.weightKg > 0 && Number.isFinite(e.weightKg))
     .sort((a, b) => a.loggedAt.localeCompare(b.loggedAt))
-  for (const e of ordered) {
-    map.set(weightEntryDateKey(e), e.weightKg)
-  }
+  for (const e of ordered) map.set(weightEntryDateKey(e), e.weightKg)
   return map
 }
 
-function averageInWindow(
-  byDay: Map<string, number>,
-  today: string,
-  fromDaysAgo: number,
-  toDaysAgo: number,
-): { avg: number | null; count: number } {
+/** Average of the 7 days that end `weeksBack` weeks before today. */
+function weekAverage(byDay: Map<string, number>, today: string, weeksBack: number) {
   const values: number[] = []
-  for (let ago = toDaysAgo; ago <= fromDaysAgo; ago++) {
-    const key = dayKeyOffset(today, ago)
-    const w = byDay.get(key)
+  for (let ago = weeksBack * 7; ago < weeksBack * 7 + 7; ago++) {
+    const w = byDay.get(dayKeyOffset(today, ago))
     if (w != null) values.push(w)
   }
-  if (!values.length) return { avg: null, count: 0 }
   return {
-    avg: values.reduce((a, b) => a + b, 0) / values.length,
+    avg: values.length ? values.reduce((a, b) => a + b, 0) / values.length : null,
     count: values.length,
   }
 }
 
-export function expectedWeightOnDate(ctx: WeightPhaseContext, onDate = localDateKey()): number {
-  const start = parseLocalDateKey(ctx.startDate)
-  const on = parseLocalDateKey(onDate)
-  const elapsed = Math.max(
-    0,
-    Math.round((on.getTime() - start.getTime()) / 86400000),
-  )
-  const t = Math.min(1, elapsed / Math.max(1, ctx.durationDays))
-  return ctx.startWeight + (ctx.targetWeight - ctx.startWeight) * t
+function signed(value: number): string {
+  return `${value > 0 ? '+' : ''}${value.toFixed(2)}`
 }
 
-function classifyStatus(
-  phase: Phase,
-  weeklyRate: number | null,
-  prevWeeklyRate: number | null,
-  deviation: number | null,
-  hasEnoughData: boolean,
-): TrajectoryStatus {
-  if (!hasEnoughData || weeklyRate == null) return 'insufficient_data'
-  const absDev = deviation == null ? 0 : Math.abs(deviation)
-  const prev = prevWeeklyRate
-
-  if (phase === 'bulk') {
-    if (
-      (weeklyRate < 0 && prev != null && prev < 0) ||
-      (weeklyRate > 0.55 && prev != null && prev > 0.55) ||
-      weeklyRate > 0.75 ||
-      absDev > 1.8
-    ) {
-      return 'off_track'
-    }
-    if (weeklyRate >= 0.15 && weeklyRate <= 0.4 && absDev <= 1.5) return 'on_track'
-    return 'watch'
-  }
-
-  if (phase === 'cut') {
-    if (
-      (weeklyRate > 0 && prev != null && prev > 0) ||
-      weeklyRate < -0.9 ||
-      absDev > 1.8
-    ) {
-      return 'off_track'
-    }
-    if (weeklyRate >= -0.65 && weeklyRate <= -0.25 && absDev <= 1.5) return 'on_track'
-    return 'watch'
-  }
-
-  // maintain
-  if (Math.abs(weeklyRate) > 0.5 || absDev > 1.5) return 'off_track'
-  if (Math.abs(weeklyRate) <= 0.2 && absDev <= 1.2) return 'on_track'
-  return 'watch'
-}
-
-export function computeWeightTrajectory(
+export function computeWeightTrend(
   logs: WeightEntry[],
-  ctx: WeightPhaseContext,
+  ctx: WeightTrendContext,
   today = localDateKey(),
-): WeightTrajectory {
+): WeightTrend {
   const byDay = latestPerDay(logs)
-  // Last 7 calendar days inclusive of today → days ago 0..6
-  const curr = averageInWindow(byDay, today, 6, 0)
-  // Previous week: days ago 7..13
-  const prev = averageInWindow(byDay, today, 13, 7)
-  // Week before that: 14..20
-  const older = averageInWindow(byDay, today, 20, 14)
+  const [curr, prev, older] = [0, 1, 2].map((w) => weekAverage(byDay, today, w)) as [
+    ReturnType<typeof weekAverage>,
+    ReturnType<typeof weekAverage>,
+    ReturnType<typeof weekAverage>,
+  ]
+  const weeklyRate = curr.avg != null && prev.avg != null ? curr.avg - prev.avg : null
+  const prevWeeklyRate = prev.avg != null && older.avg != null ? prev.avg - older.avg : null
+  const { min, max } = rangeFor(ctx)
 
-  const weeklyRate =
-    curr.avg != null && prev.avg != null ? curr.avg - prev.avg : null
-  const prevWeeklyRate =
-    prev.avg != null && older.avg != null ? prev.avg - older.avg : null
-
-  const expected =
-    Number.isFinite(ctx.startWeight) && Number.isFinite(ctx.targetWeight)
-      ? expectedWeightOnDate(ctx, today)
-      : null
-  const deviation =
-    curr.avg != null && expected != null ? curr.avg - expected : null
-  const hasEnoughData = curr.count >= 4
-  const status = classifyStatus(
-    ctx.phaseType,
-    weeklyRate,
-    prevWeeklyRate,
-    deviation,
-    hasEnoughData,
-  )
+  let status: TrendStatus = 'insufficient_data'
+  if (weeklyRate != null && curr.count >= MIN_WEIGH_INS && prev.count >= MIN_PREVIOUS_WEIGH_INS) {
+    const high = (r: number) => r > max + EPS
+    const low = (r: number) => r < min - EPS
+    const prevUsable = prevWeeklyRate != null && older.count >= MIN_PREVIOUS_WEIGH_INS
+    if (!high(weeklyRate) && !low(weeklyRate)) status = 'on_track'
+    else if (prevUsable && high(weeklyRate) && high(prevWeeklyRate)) status = 'high'
+    else if (prevUsable && low(weeklyRate) && low(prevWeeklyRate)) status = 'low'
+    else status = 'watch'
+  }
 
   return {
     avg7d: curr.avg,
     count7d: curr.count,
-    hasEnoughData,
-    prevAvg7d: prev.avg,
     weeklyRate,
     prevWeeklyRate,
-    expectedWeightToday: expected,
-    deviationFromPlan: deviation,
+    rateMin: min,
+    rateMax: max,
     status,
     statusLabel: STATUS_LABEL[status],
-    targetRateLabel: TARGET_RATE[ctx.phaseType],
+    action: ACTION[status],
+    targetRateLabel: `${signed(min)} עד ${signed(max)} ק"ג בשבוע`,
   }
 }
 

@@ -25,6 +25,8 @@ export type WeekConsistency = {
   end: Date
   completed: number
   target: number
+  /** The week that contains today: neutral until it ends, never "missed". */
+  inProgress: boolean
   dates: string[]
   daySlots: DaySlot[]
   /** Storage key for this week's note (an existing note's key, else the week-start date). */
@@ -69,10 +71,12 @@ export const MORNING_PAYLOAD_KEY = '__morningRoutine'
 export const SKILL_TREE_PAYLOAD_KEY = '__skillTree'
 /** Reserved key for the monthly body-fat & circumference log (see lib/bodyLog). */
 export const BODY_LOG_PAYLOAD_KEY = '__bodyLog'
-/** Reserved key for per-exercise antagonist posing prefs (see lib/antagonistPosing). */
-export const ANTAGONIST_PAYLOAD_KEY = '__antagonistPosing'
+/** Retired feature: the key is still stripped, so old rows never look like a training day. */
+const ANTAGONIST_PAYLOAD_KEY = '__antagonistPosing'
 /** Reserved key for the user's custom Exercise Library entries (see lib/exerciseLibraryStore). */
 export const EXERCISE_LIBRARY_PAYLOAD_KEY = '__exerciseLibrary'
+/** Reserved key for goal, cycle, habits, sequence choices and photos (see lib/coach). */
+export const COACH_PAYLOAD_KEY = '__coach'
 
 /**
  * Split a raw `consistency_day_marks` payload into day marks, week notes and the
@@ -84,8 +88,8 @@ export function splitConsistencyPayload(raw: unknown): {
   morning: unknown
   skillTree: unknown
   bodyLog: unknown
-  antagonist: unknown
   exerciseLibrary: unknown
+  coach: unknown
 } {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return {
@@ -94,8 +98,8 @@ export function splitConsistencyPayload(raw: unknown): {
       morning: undefined,
       skillTree: undefined,
       bodyLog: undefined,
-      antagonist: undefined,
       exerciseLibrary: undefined,
+      coach: undefined,
     }
   }
   const {
@@ -103,8 +107,9 @@ export function splitConsistencyPayload(raw: unknown): {
     [MORNING_PAYLOAD_KEY]: morning,
     [SKILL_TREE_PAYLOAD_KEY]: skillTree,
     [BODY_LOG_PAYLOAD_KEY]: bodyLog,
-    [ANTAGONIST_PAYLOAD_KEY]: antagonist,
+    [ANTAGONIST_PAYLOAD_KEY]: _retired,
     [EXERCISE_LIBRARY_PAYLOAD_KEY]: exerciseLibrary,
+    [COACH_PAYLOAD_KEY]: coach,
     ...marks
   } = raw as Record<string, unknown>
   return {
@@ -113,8 +118,8 @@ export function splitConsistencyPayload(raw: unknown): {
     morning,
     skillTree,
     bodyLog,
-    antagonist,
     exerciseLibrary,
+    coach,
   }
 }
 
@@ -196,14 +201,11 @@ function toKey(d: Date) {
   return `${y}-${m}-${day}`
 }
 
-/** Relative week index (1-based) from phase start date */
-export function relativeWeekNumber(phaseStartDate: string, date = new Date()) {
-  const start = parseDateOnly(phaseStartDate)
-  const d = new Date(date)
-  d.setHours(0, 0, 0, 0)
-  const diff = Math.floor((d.getTime() - start.getTime()) / 86400000)
-  if (diff < 0) return 1
-  return Math.floor(diff / 7) + 1
+/** Current week of the cycle (1-based), numbered exactly like the weekly tracker. */
+export function currentWeekNumber(phaseStartDate: string, weekStartsOn: WeekStartDay, date = new Date()) {
+  const first = startOfCalendarWeek(parseDateOnly(phaseStartDate), weekStartsOn)
+  const current = startOfCalendarWeek(date, weekStartsOn)
+  return Math.max(0, Math.round((current.getTime() - first.getTime()) / 86400000 / 7)) + 1
 }
 
 export function weekDates(start: Date): string[] {
@@ -250,7 +252,7 @@ export function buildRelativeWeeklyConsistency(
     weekNotes?: ConsistencyWeekNotes
   },
 ): WeekConsistency[] {
-  const target = options?.target ?? 5
+  const target = options?.target ?? 4
   const marks = options?.dayMarks ?? {}
   const notes = options?.weekNotes ?? {}
   const weekStartsOn = parseWeekStartDay(options?.weekStartsOn ?? 0)
@@ -323,6 +325,7 @@ export function buildRelativeWeeklyConsistency(
       end,
       completed: dates.length,
       target,
+      inProgress: i === 0,
       dates,
       daySlots: slots,
       noteKey,
@@ -354,8 +357,12 @@ export function marksForWeekCount(
   return next
 }
 
-export function weekTone(completed: number, target = 5) {
+export type WeekTone = 'blue' | 'green' | 'amber' | 'neutral'
+
+/** A running week below its target is neutral ("בתהליך"), never a miss. */
+export function weekTone(completed: number, target = 4, inProgress = false): WeekTone {
   if (completed >= target) return 'blue' as const
+  if (inProgress) return 'neutral' as const
   if (completed === target - 1) return 'green' as const
   return 'amber' as const
 }

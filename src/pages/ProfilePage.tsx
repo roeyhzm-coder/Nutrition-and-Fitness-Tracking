@@ -3,6 +3,9 @@ import { useLocation } from 'react-router-dom'
 import { PageHeader } from '../components/layout/PageHeader'
 import { ProfileCard } from '../components/export/ProfileCard'
 import { BodyFatTrackerCard } from '../components/profile/BodyFatTrackerCard'
+import { GoalDefinitionCard } from '../components/profile/GoalDefinitionCard'
+import { NameMergeCard } from '../components/profile/NameMergeCard'
+import { ProgressPhotosCard } from '../components/profile/ProgressPhotosCard'
 import { GoalsEditorCard } from '../components/profile/GoalsEditorCard'
 import { LifestyleCard } from '../components/dashboard/LifestyleCard'
 import { AiExportPanel } from '../components/export/AiExportPanel'
@@ -24,17 +27,26 @@ export function ProfilePage() {
         subtitle="נתונים אישיים, יעדים, אורח חיים וייצוא"
       />
       <div className="space-y-5 px-4 py-5">
+        <section id="goal-definition">
+          <GoalDefinitionCard />
+        </section>
         <section id="metrics">
           <ProfileCard />
         </section>
         <section id="body-fat">
           <BodyFatTrackerCard />
         </section>
+        <section id="photos">
+          <ProgressPhotosCard />
+        </section>
         <section id="goals">
           <GoalsEditorCard />
         </section>
         <section id="lifestyle">
           <LifestyleCard />
+        </section>
+        <section id="exercise-names">
+          <NameMergeCard />
         </section>
         <section id="export">
           <AiExportPanel />

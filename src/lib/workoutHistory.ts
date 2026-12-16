@@ -51,6 +51,7 @@ function normalizeExercise(
     ),
     metric: ex.metric === 'reps' || ex.metric === 'seconds' ? ex.metric : undefined,
     rest: typeof ex.rest === 'string' ? ex.rest : undefined,
+    ...(ex.fixedPrescription === true ? { fixedPrescription: true } : {}),
     imageUrl: typeof ex.imageUrl === 'string' ? ex.imageUrl : undefined,
     sets,
   }
@@ -90,13 +91,14 @@ export function sortWorkoutLogs(logs: WorkoutLog[]) {
   return [...logs].sort((a, b) => a.completedAt.localeCompare(b.completedAt))
 }
 
-/** Union by id: keep every local-only log, prefer remote for shared ids. */
+/** Union by id: keep every local-only log, prefer remote for shared ids, drop deleted ones. */
 export function mergeWorkoutLogs(
   local: WorkoutLog[],
   remote: WorkoutLog[],
+  deleted: ReadonlySet<string> = new Set(),
 ): { merged: WorkoutLog[]; localOnly: WorkoutLog[] } {
-  const remoteNorm = remote.map(normalizeWorkoutLog)
-  const localNorm = local.map(normalizeWorkoutLog)
+  const remoteNorm = remote.filter((e) => !deleted.has(e.id)).map(normalizeWorkoutLog)
+  const localNorm = local.filter((e) => !deleted.has(e.id)).map(normalizeWorkoutLog)
   const remoteIds = new Set(remoteNorm.map((e) => e.id))
   const localOnly = localNorm.filter((e) => !remoteIds.has(e.id))
   return {

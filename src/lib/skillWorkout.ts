@@ -20,7 +20,7 @@ import {
 import { createOfficialPrograms, DEFAULT_ACTIVE_PROGRAM_ID } from '../data/workouts'
 import { normalizeMorningState, type MorningRoutineState } from './morningRoutine'
 import type { Exercise, WorkoutDay } from './types'
-import { dayAllExercises, WEEKDAY_SHORT } from './types'
+import { dayAllExercises } from './types'
 
 export type WorkoutSkillKind = 'pull' | 'push' | 'both'
 
@@ -140,8 +140,9 @@ export function focusSkillItems(
       exercise: stageExercise(node, m, branch.title),
     })
   }
-  // Pull before push on combined days (matches the session order).
-  return out.sort((a, b) => (a.category === b.category ? 0 : a.category === 'pull' ? -1 : 1))
+  // Pull, push, mobility (matches the session order).
+  const rank = { pull: 0, push: 1, mobility: 2 } as const
+  return out.sort((a, b) => rank[a.category] - rank[b.category])
 }
 
 /**
@@ -161,7 +162,7 @@ export function dayLineupWithSkills(day: WorkoutDay, _tree?: SkillTreeState): Ex
   return injectSkillExercises(dayAllExercises(day))
 }
 
-/** Where a focus stage is tracked from: a plan exercise ("יום א׳/ג׳ · משיכה 3"), Morning B, or nowhere yet. */
+/** Where a focus stage is tracked from: a plan exercise ("משיכה B"), Morning B, or nowhere yet. */
 export function skillItemSource(
   item: SkillFocusItem,
   days: WorkoutDay[],
@@ -176,23 +177,19 @@ export function skillItemSource(
       ? { label: hits.map((id) => `שגרת בוקר ${id}`).join(' + '), linked: true }
       : { label: 'שגרת בוקר (עדכון ידני)', linked: false }
   }
-  const byWorkout = new Map<string, number[]>()
+  const workouts = new Set<string>()
   for (const day of days) {
     if (day.isRest) continue
     for (const s of day.sessions ?? []) {
       if (!s.exercises.some((e) => matchesLink(e.name, item.link))) continue
-      byWorkout.set(s.name, [...(byWorkout.get(s.name) ?? []), day.dayNumber])
+      workouts.add(s.name)
     }
     if ((day.exercises ?? []).some((e) => matchesLink(e.name, item.link))) {
-      const name = day.focus || day.title
-      byWorkout.set(name, [...(byWorkout.get(name) ?? []), day.dayNumber])
+      workouts.add(day.focus || day.title)
     }
   }
-  if (!byWorkout.size) return { label: 'לא בתוכנית הפעילה — נדרשת החלפת סלוט מאושרת', linked: false }
-  const label = [...byWorkout.entries()]
-    .map(([name, nums]) => `${nums.length > 1 ? 'ימים' : 'יום'} ${nums.map((n) => WEEKDAY_SHORT[n - 1] ?? n).join('/')} · ${name}`)
-    .join(' | ')
-  return { label, linked: true }
+  if (!workouts.size) return { label: 'לא בתוכנית הפעילה — נדרשת החלפת סלוט מאושרת', linked: false }
+  return { label: [...workouts].join(' + '), linked: true }
 }
 
 /** Skill stage an exercise in the active workout belongs to (injected or matched by name). */

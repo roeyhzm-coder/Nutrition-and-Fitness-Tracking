@@ -66,10 +66,34 @@ export type ExerciseFigureKind =
   | 'core'
   | 'cardio'
   | 'physique'
+  | 'singleLegStand'
+  | 'singleLegCalfRaise'
+  | 'bStanceRdl'
+  | 'inclinePress'
+  | 'jumpSquat'
+  | 'heelPulls'
+  | 'kickUp'
+  | 'handstandLegLift'
+  | 'frogStretch'
+  | 'pancake'
+  | 'hspuFull'
   | 'generic'
 
 /** Ordered: the first matching rule wins, so specific patterns come first. */
 const RULES: readonly [ExerciseFigureKind, RegExp][] = [
+  // Block 3 weeks 6-12 and the rest-day mini-sessions, ahead of every broad rule
+  // that shares a word with them (wall, kick, handstand, RDL, overhead).
+  ['heelPulls', /משיכות עקבים|heel\s*(&|and)?\s*(toe)?\s*pulls?/i],
+  ['kickUp', /עלייה בבעיטה|kick[-\s]*up/i],
+  ['frogStretch', /צפרדע|\bfrog\b/i],
+  ['pancake', /pancake|פנקייק/i],
+  ['handstandLegLift', /עמידת ידיים.*הרחקת רגל|handstand.*leg\s*lift/i],
+  ['hspuFull', /hspu טווח מלא|full\s*(chest[-\s]*to[-\s]*wall\s*)?hspu/i],
+  ['singleLegStand', /עמידה על רגל אחת|single[-\s]*leg\s*(stand|balance)/i],
+  ['singleLegCalfRaise', /הרמ(ת|ות) עקב(ים)? על רגל אחת|single[-\s]*leg\s*calf/i],
+  ['bStanceRdl', /עמידת b|b[-\s]*stance/i],
+  ['jumpSquat', /ג['׳]אמפ|jump\s*squat/i],
+  ['inclinePress', /לחיצת חזה בשיפוע חיובי|incline\s*(dumbbell\s*|db\s*)?(bench\s*)?press/i],
   ['frontLeverRow', /פרונט|front\s*lever/i],
   // Specific home-library patterns ahead of the broad rules that would catch
   // them ("תלייה" → one-arm hang, "ירך" → squat, "קיק" → cardio, "פלאנש" → pseudo).
@@ -233,6 +257,141 @@ function PullTop({ grip, elbow }: { grip: number; elbow: number }) {
 const kneesBentLegs = <path d="M32 37 L25 47 L27 56 M32 37 L39 47 L37 56" {...FIGURE} />
 
 const FIGURES: Record<ExerciseFigureKind, ReactNode> = {
+  // Full-range chest-to-wall HSPU: bottom position, elbows bent, head at the floor.
+  hspuFull: (
+    <>
+      <Floor />
+      <line x1={56} y1={3} x2={56} y2={58} {...PROP} />
+      <Head cx={35} cy={52} />
+      <path d="M44 57 L52 49 L41 44 L30 48 L27 57" {...FIGURE} />
+      <path d="M41 44 L46 28 L52 10 L55 9" {...FIGURE} />
+      <Arrow x1={14} y1={30} x2={14} y2={52} />
+      <Arrow x1={22} y1={40} x2={22} y2={18} />
+    </>
+  ),
+  // Back to the wall: one heel touching, the other pulled off into balance.
+  heelPulls: (
+    <>
+      <Floor />
+      <line x1={56} y1={3} x2={56} y2={58} {...PROP} />
+      <path d="M36 57 L37 42" {...FIGURE} />
+      <Head cx={42} cy={49} />
+      <path d="M37 42 L39 25" {...FIGURE} />
+      <path d="M39 25 L46 14 L54 7" {...FIGURE} />
+      <path d="M39 25 L38 5" {...FIGURE} />
+      <Arrow x1={34} y1={11} x2={18} y2={11} />
+    </>
+  ),
+  // Kick-up: hands down, one leg swinging up, the other pushing off the floor.
+  kickUp: (
+    <>
+      <Floor />
+      <line x1={59} y1={3} x2={59} y2={58} {...PROP} />
+      <path d="M44 57 L41 42" {...FIGURE} />
+      <Head cx={49} cy={46} />
+      <path d="M41 42 L32 27" {...FIGURE} />
+      <path d="M32 27 L24 6" {...FIGURE} />
+      <path d="M32 27 L19 39 L12 56" {...FIGURE} />
+      <CurvedArrow x1={32} y1={6} cx={42} cy={4} x2={51} y2={13} />
+    </>
+  ),
+  // Chest-to-wall handstand, one leg lifted off the wall to the side.
+  handstandLegLift: (
+    <>
+      <Floor />
+      <line x1={56} y1={3} x2={56} y2={58} {...PROP} />
+      <path d="M38 57 L40 42" {...FIGURE} />
+      <Head cx={34} cy={50} />
+      <path d="M40 42 L44 27" {...FIGURE} />
+      <path d="M44 27 L52 6 L55 5" {...FIGURE} />
+      <path d="M44 27 L26 12" {...FIGURE} />
+      <CurvedArrow x1={42} y1={5} cx={32} cy={2} x2={20} y2={8} />
+    </>
+  ),
+  // Frog stretch from above-behind: forearms down, knees wide, hips rocking back.
+  frogStretch: (
+    <>
+      <Floor />
+      <Head cx={32} cy={22} />
+      <path d="M32 28 L32 42" {...FIGURE} />
+      <path d="M32 29 L22 36 L22 46 M32 29 L42 36 L42 46" {...FIGURE} />
+      <path d="M32 42 L13 46 L13 57 M32 42 L51 46 L51 57" {...FIGURE} />
+      <Arrow x1={26} y1={10} x2={12} y2={10} />
+      <Arrow x1={38} y1={10} x2={52} y2={10} />
+    </>
+  ),
+  // Pancake: wide straddle seat, chest folding forward to the floor.
+  pancake: (
+    <>
+      <Floor />
+      <path d="M32 50 L5 56 M32 50 L59 56" {...FIGURE} />
+      <path d="M32 50 L32 34" {...FIGURE} />
+      <Head cx={32} cy={27} />
+      <path d="M32 36 L23 45 L21 55 M32 36 L41 45 L43 55" {...FIGURE} />
+      <CurvedArrow x1={46} y1={14} cx={56} cy={20} x2={54} y2={36} />
+    </>
+  ),
+  // B-stance RDL: hinge on the front leg, back toes as a kickstand, two dumbbells.
+  bStanceRdl: (
+    <>
+      <Floor />
+      <Head cx={10} cy={26} />
+      <path d="M15 29 L36 32" {...FIGURE} />
+      <path d="M36 32 L32 44 L33 57" {...FIGURE} />
+      <path d="M36 32 L43 45 L49 55" {...FIGURE} />
+      <path d="M18 30 L19 43" {...FIGURE} />
+      <path d="M11 45 L18 45 M21 45 L28 45" {...WEIGHT} />
+      <Arrow x1={42} y1={28} x2={56} y2={28} />
+    </>
+  ),
+  // Incline press: torso on a 30-degree bench, dumbbells pressed straight up.
+  inclinePress: (
+    <>
+      <Floor />
+      <path d="M10 36 L34 48 L46 48 M18 40 L18 58 M42 48 L42 58" {...PROP} />
+      <Head cx={13} cy={29} />
+      <path d="M18 34 L36 43" {...FIGURE} />
+      <path d="M36 43 L48 39 L51 57" {...FIGURE} />
+      <path d="M22 35 L24 15" {...FIGURE} />
+      <path d="M19 13 L29 13" {...WEIGHT} />
+      <Arrow x1={40} y1={30} x2={40} y2={14} />
+    </>
+  ),
+  // Jump squat: airborne, dumbbells at the sides.
+  jumpSquat: (
+    <>
+      <Floor />
+      <Head cx={30} cy={8} />
+      <path d="M30 14 L30 31" {...FIGURE} />
+      <path d="M30 16 L22 30 M30 16 L38 30" {...FIGURE} />
+      <path d="M17 32 L26 32 M34 32 L43 32" {...WEIGHT} />
+      <path d="M30 31 L25 40 L27 49 M30 31 L35 40 L33 49" {...FIGURE} />
+      <Arrow x1={53} y1={50} x2={53} y2={24} />
+    </>
+  ),
+  // Bodyweight single-leg calf raise: heel high, free foot tucked behind.
+  singleLegCalfRaise: (
+    <>
+      <Floor />
+      <Head cx={30} cy={8} />
+      <path d="M30 14 L30 33" {...FIGURE} />
+      <path d="M30 17 L36 26 L43 24" {...FIGURE} />
+      <path d="M30 33 L30 50 L36 57" {...FIGURE} />
+      <path d="M30 33 L26 43 L17 42" {...FIGURE} />
+      <Arrow x1={50} y1={54} x2={50} y2={36} />
+    </>
+  ),
+  // Standing on one leg, free knee up, arms out for balance.
+  singleLegStand: (
+    <>
+      <Floor />
+      <Head cx={32} cy={10} />
+      <path d="M32 16 L32 36" {...FIGURE} />
+      <path d="M12 22 L32 19 L52 22" {...FIGURE} />
+      <path d="M32 36 L32 57" {...FIGURE} />
+      <path d="M32 36 L44 37 L41 48" {...FIGURE} />
+    </>
+  ),
   // Two-arm dead hang: straight arms, head below the bar, body long.
   deadHang: (
     <>

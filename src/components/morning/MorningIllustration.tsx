@@ -118,6 +118,19 @@ const FIGURES: Record<MorningIllustrationKind, ReactNode> = {
       <path d="M59 31 L59 21 M56 24 L59 21 L62 24" {...CUE} />
     </>
   ),
+  // Wall handstand, one leg moving away from the wall and back.
+  handstandLift: (
+    <>
+      <Floor y={58} />
+      <line x1={50} y1={3} x2={50} y2={58} stroke="#78716c" strokeWidth={3.2} strokeLinecap="round" />
+      <Head cx={36.5} cy={47.5} r={4} />
+      <path d="M41 57 L43.5 41 M46 57 L45 41" {...FIGURE} />
+      <path d="M44.5 41 L45 24" {...FIGURE} />
+      <path d="M45 24 L47.6 6 M45 24 L25 11" {...FIGURE} />
+      <path d="M22 20 A20 20 0 0 1 30 5" {...CUE} />
+      <path d="M25.4 5.4 L30 5 L29.4 9.6" {...CUE} />
+    </>
+  ),
   // Handstand with chest facing a wall.
   handstand: (
     <>

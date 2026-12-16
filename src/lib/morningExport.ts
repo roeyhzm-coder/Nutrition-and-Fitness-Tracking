@@ -8,7 +8,6 @@ import {
   MORNING_AI_INTERVAL_DAYS,
   MORNING_ROUTINE_IDS,
   MORNING_ROUTINE_LABELS,
-  MORNING_ROUTINE_SUBTITLES,
   MORNING_WEEKLY_TARGET,
   type MorningRoutineState,
 } from './morningRoutine'
@@ -86,7 +85,7 @@ export function formatMorningRoutineSection(
       return parts.join(' · ')
     })
     return [
-      `### ${MORNING_ROUTINE_LABELS[id]} — ${routine.title} (${MORNING_ROUTINE_SUBTITLES[id]})${routine.meta ? ` · ${routine.meta}` : ''}`,
+      `### ${MORNING_ROUTINE_LABELS[id]} — ${routine.title}${routine.meta ? ` · ${routine.meta}` : ''}`,
       ...exercises,
       routine.footerNote ? `הערה: ${routine.footerNote}` : '',
     ]
@@ -101,11 +100,12 @@ export function formatMorningRoutineSection(
       acc.a += split.a
       acc.b += split.b
       acc.unknown += split.unknown
+      if (!week.inProgress || week.completed >= MORNING_WEEKLY_TARGET) acc.weeks++
       if (week.completed >= MORNING_WEEKLY_TARGET) acc.met++
       if (week.completed >= 7) acc.bonus++
       return acc
     },
-    { days: 0, a: 0, b: 0, unknown: 0, met: 0, bonus: 0 },
+    { days: 0, a: 0, b: 0, unknown: 0, weeks: 0, met: 0, bonus: 0 },
   )
 
   const weekLines = weeks.map((week) => {
@@ -115,7 +115,9 @@ export function formatMorningRoutineSection(
         ? 'בונוס 7/7'
         : week.completed >= MORNING_WEEKLY_TARGET
           ? 'עמד ביעד'
-          : `חסרו ${MORNING_WEEKLY_TARGET - week.completed}`
+          : week.inProgress
+            ? 'בתהליך'
+            : `חסרו ${MORNING_WEEKLY_TARGET - week.completed}`
     const splitText = [
       `A ${split.a}`,
       `B ${split.b}`,
@@ -146,7 +148,7 @@ export function formatMorningRoutineSection(
     `## שגרת בוקר (Morning Micro-Routine)
 - יום 1: ${effectiveMorningStart(state)} · יעד: ${MORNING_WEEKLY_TARGET}/7 בקרים בשבוע (7/7 = בונוס)
 - סה״כ: ${totals.days} בקרים · שגרה A: ${totals.a} · שגרה B: ${totals.b}${totals.unknown ? ` · לא צוין: ${totals.unknown}` : ''}
-- שבועות שעמדו ביעד: ${totals.met}/${weeks.length} · שבועות בונוס 7/7: ${totals.bonus}
+- שבועות שעמדו ביעד: ${totals.met}/${totals.weeks} · שבועות בונוס 7/7: ${totals.bonus}
 - זיווג 1:1 עם ${EVENING_GENERIC_TITLE}: ${eveningPairing}`,
     ...definitions,
     `### ${EVENING_GENERIC_TITLE} (תזכיר יומי)\n${eveningLines.join('\n')}`,
@@ -194,6 +196,7 @@ export function morningExportEntities(
         end: localDateKey(week.end),
         completed: week.completed,
         target: MORNING_WEEKLY_TARGET,
+        inProgress: week.inProgress,
         routineA: split.a,
         routineB: split.b,
         note: week.note ?? null,

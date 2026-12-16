@@ -21,9 +21,11 @@ export const DEFAULT_PHASE_DAYS = 210
 export const DEFAULT_MASTER_DAYS = 480
 export const DEFAULT_PHASE_TARGET_KG = 77
 export const DEFAULT_PHASE_START_KG = 71
-export const DEFAULT_PHASE_NAME = 'מסה נקייה ומואצת'
+export const DEFAULT_PHASE_NAME = 'מחזור 1 — מסה נקייה איטית'
 export const DEFAULT_MASTER_NAME = 'גוף אל יווני'
 export const DEFAULT_TOTAL_PHASES = 3
+/** Weekly base target; the bonus workout on top lives in the training cycle. */
+export const DEFAULT_WEEKLY_WORKOUTS = 4
 
 export type GoalSettings = {
   /** Short-term phase tracker */
@@ -44,6 +46,8 @@ export type GoalSettings = {
   totalPhases: number
   /** Weight at the start of the current phase */
   startWeightKg: number | null
+  /** Revision of the one-time goal migration (see normalizeGoal). */
+  planRev?: number
 }
 
 export type PhaseMacroPresets = Record<Phase, MacroTargets>
@@ -99,12 +103,6 @@ export type FoodLogEntry = {
   notes?: string
 }
 
-export type HabitChecks = Record<string, string[]>
-
-export type CustomHabit = {
-  id: string
-  label: string
-}
 
 export type RoutineTimeOfDay = 'morning' | 'afternoon' | 'evening' | 'anytime'
 
@@ -255,6 +253,8 @@ export type UserProfile = {
   startWeightKg: number | null
   waistCircumferenceCm: number | null
   neckCircumferenceCm: number | null
+  /** Measured once: frame size. */
+  wristCm: number | null
   /** Stored Navy-formula result. Never a manual input — derived from waist, neck, height. */
   estimatedBodyFatPct: number | null
   activityLevel: ActivityLevel | null
@@ -276,6 +276,8 @@ export type UserProfile = {
   bodyCheckAnchorAt: string | null
   /** ISO time the measurement reminder was last edited; last-write-wins sync. */
   bodyCheckUpdatedAt: string | null
+  /** One-time profile migrations already applied. */
+  planRev: number
 }
 
 export const EMPTY_PROFILE: UserProfile = {
@@ -285,6 +287,7 @@ export const EMPTY_PROFILE: UserProfile = {
   startWeightKg: null,
   waistCircumferenceCm: null,
   neckCircumferenceCm: null,
+  wristCm: null,
   estimatedBodyFatPct: null,
   activityLevel: null,
   avgSleepHours: null,
@@ -299,6 +302,7 @@ export const EMPTY_PROFILE: UserProfile = {
   bodyCheckIntervalDays: 30,
   bodyCheckAnchorAt: null,
   bodyCheckUpdatedAt: null,
+  planRev: 0,
 }
 
 function normalizeIntervalDays(value: unknown, fallback = 28): number {
@@ -324,11 +328,17 @@ export function normalizeProfile(
     neckCircumferenceCm,
     heightCm,
   )
+  // Rev 1 (2026-12-16): creatine joins the existing supplements field, once.
+  const supplements = next.supplements ?? ''
+  const addCreatine = !((profile?.planRev ?? 0) >= 1) && !/קריאטין|creatine/i.test(supplements)
   return {
     ...next,
+    supplements: addCreatine ? [supplements.trim(), 'קריאטין 5 ג׳ ביום'].filter(Boolean).join(', ') : supplements,
+    planRev: 1,
     heightCm,
     waistCircumferenceCm,
     neckCircumferenceCm,
+    wristCm: nullablePositiveNumber(next.wristCm),
     estimatedBodyFatPct:
       computedFat ?? nullablePositiveNumber(next.estimatedBodyFatPct),
     aiCheckinIntervalDays: normalizeIntervalDays(
@@ -472,6 +482,13 @@ export type Exercise = {
   skillStageId?: string
   /** Optional effort cue (peak / explosive / controlled volume). */
   effortTag?: EffortTag
+  /** Next progression step, free text ("22.5×8 או 20.5×10"). */
+  progression?: string
+  /**
+   * This copy keeps its own numbers: saved defaults and history of the same
+   * exercise in other workouts never override it (light combined day).
+   */
+  fixedPrescription?: boolean
 }
 
 /** A full workout block slotted into a day (from library or custom). */
@@ -487,7 +504,7 @@ export type DaySession = {
 
 export type WorkoutDay = {
   id: string
-  /** 1 = Sunday … 7 = Saturday */
+  /** Position (1-7) in the program's training sequence; not a weekday. */
   dayNumber: number
   title: string
   focus: string
@@ -573,6 +590,8 @@ export type LoggedExercise = {
   imageUrl?: string
   /** Latest exercise notes, refreshed from the saved per-exercise notes. */
   notes?: string
+  /** Copied from the plan: intentionally lighter copy with its own numbers. */
+  fixedPrescription?: boolean
   sets: LoggedSet[]
 }
 
@@ -601,6 +620,8 @@ export type ActiveWorkout = Omit<WorkoutLog, 'completedAt'> & {
    * ad-hoc workouts.
    */
   linkedDayId?: string
+  /** Minimum version: only the first exercises are shown (see WorkoutSessionContext). */
+  minimal?: boolean
 }
 
 export type WorkoutTemplate = {
@@ -701,7 +722,23 @@ function finitePositive(value: unknown, fallback: number): number {
   return Number.isFinite(n) && n > 0 ? n : fallback
 }
 
-export function normalizeGoal(goal: Partial<GoalSettings> | null | undefined): GoalSettings {
+/**
+ * Goal migration rev 2 (2026-12-16): weekly target 4 + bonus instead of 5, body
+ * fat target 10% instead of 9%, and the cycle name instead of the old 3-phase plan.
+ */
+const GOAL_PLAN_REV = 2
+const PREVIOUS_PHASE_NAME = 'מסה נקייה ומואצת'
+
+export function normalizeGoal(input: Partial<GoalSettings> | null | undefined): GoalSettings {
+  const goal =
+    input && (input.planRev ?? 0) < GOAL_PLAN_REV
+      ? {
+          ...input,
+          weeklyWorkoutTarget: input.weeklyWorkoutTarget === 5 ? 4 : input.weeklyWorkoutTarget,
+          masterTargetBodyFatPct: input.masterTargetBodyFatPct === 9 ? 10 : input.masterTargetBodyFatPct,
+          phaseName: input.phaseName?.trim() === PREVIOUS_PHASE_NAME ? DEFAULT_PHASE_NAME : input.phaseName,
+        }
+      : input
   const start = goal?.startDate || DEFAULT_GOAL_START_DATE
   const weekly = Number(goal?.weeklyWorkoutTarget)
   return {
@@ -710,16 +747,17 @@ export function normalizeGoal(goal: Partial<GoalSettings> | null | undefined): G
     targetWeightKg: goal?.targetWeightKg ?? DEFAULT_PHASE_TARGET_KG,
     targetBodyFatPct: goal?.targetBodyFatPct ?? 15,
     weeklyWorkoutTarget:
-      Number.isFinite(weekly) && weekly > 0 ? Math.round(weekly) : 5,
+      Number.isFinite(weekly) && weekly > 0 ? Math.round(weekly) : DEFAULT_WEEKLY_WORKOUTS,
     masterStartDate: goal?.masterStartDate || start,
     masterTotalDays: finitePositive(goal?.masterTotalDays, DEFAULT_MASTER_DAYS),
     masterTargetWeightKg: goal?.masterTargetWeightKg ?? 80,
-    masterTargetBodyFatPct: goal?.masterTargetBodyFatPct ?? 9,
+    masterTargetBodyFatPct: goal?.masterTargetBodyFatPct ?? 10,
     masterName: goal?.masterName?.trim() || DEFAULT_MASTER_NAME,
     phaseName: goal?.phaseName?.trim() || DEFAULT_PHASE_NAME,
     phaseNumber: Math.max(1, Math.round(finitePositive(goal?.phaseNumber, 1))),
     totalPhases: Math.max(1, Math.round(finitePositive(goal?.totalPhases, DEFAULT_TOTAL_PHASES))),
     startWeightKg: goal?.startWeightKg ?? DEFAULT_PHASE_START_KG,
+    planRev: GOAL_PLAN_REV,
   }
 }
 
@@ -882,16 +920,17 @@ export function normalizeWorkoutDay(
   }
 }
 
-/** Always Sunday–Saturday; older N-day programs fill from Sunday onward. */
+/** Always seven slots; training slots are titled by their place in the sequence. */
 export function normalizeWorkoutProgram(program: WorkoutProgram): WorkoutProgram {
+  let position = 0
   const byNumber = new Map(program.days.map((d) => [d.dayNumber, d]))
-  const days = WEEKDAYS.map((name, i) => {
+  const days = WEEKDAYS.map((_, i) => {
     const dayNumber = i + 1
     const existing = byNumber.get(dayNumber)
     return normalizeWorkoutDay({
       ...(existing ?? { id: `day-${dayNumber}`, focus: '' }),
       dayNumber,
-      title: name,
+      title: existing?.isRest ? 'מנוחה' : `אימון ${(position += 1)}`,
     })
   })
   return { ...program, days }

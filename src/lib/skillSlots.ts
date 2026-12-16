@@ -44,17 +44,17 @@ const SLOT_DEFS: readonly SlotDef[] = [
   {
     key: 'pull|primary_strength_slot',
     target: 'pull',
-    // Rx rev 6: weighted chin-ups (was Archer Pull-ups, swapped by the rev-6 migration).
-    defaultAlias: 'מתח בנות עם משקל',
-    legacy: 'Uneven Chin-ups|מתח בסופינציה עם משקל|Tuck Front Lever Rows|Tuck FL Rows|One-Arm Chin-Up Negatives|Full One-Arm Chin-Up',
+    // Lives in Pull B only: Pull A keeps its own heavy pull-up (see slotAppliesTo).
+    defaultAlias: 'מתח בסופינציה עם משקל',
+    legacy: 'Uneven Chin-ups|מתח בנות עם משקל|Tuck Front Lever Rows|Tuck FL Rows|One-Arm Chin-Up Negatives|Full One-Arm Chin-Up',
   },
   { key: 'pull|accessory_core_slot', target: 'pull', defaultAlias: 'Windshield Wipers', legacy: 'Dragon Flag|Human Flag|Full L-Sit' },
   { key: 'combo|explosive_skill_slot', target: 'combo', defaultAlias: 'High Pull', legacy: 'Muscle-Up' },
   {
     key: 'push|primary_strength_slot',
     target: 'push',
-    defaultAlias: 'Elevated Pike',
-    legacy: 'Deficit Pike|Chest-to-Wall HSPU|Freestanding HSPU|Wall HSPU',
+    defaultAlias: 'Chest-to-Wall HSPU',
+    legacy: 'Elevated Pike|Deficit Pike|Freestanding HSPU|Wall HSPU',
   },
   { key: 'push|horizontal_secondary_slot', target: 'push', defaultAlias: 'Pseudo Planche', legacy: 'Tuck Planche|Straddle Planche|Full Planche' },
   { key: 'push|legs_strength_slot', target: 'push', defaultAlias: 'סקוואט בולגרי', legacy: 'Pistol Squat|Shrimp Squat' },
@@ -64,7 +64,15 @@ const SLOT_DEFS: readonly SlotDef[] = [
 const TEMPLATE_TARGET: Record<string, ProgramTarget> = {
   'tpl-b3-pull': 'pull',
   'tpl-b3-push': 'push',
+  'tpl-b3-pull-b': 'pull',
+  'tpl-b3-push-b': 'push',
   'tpl-b3-combo': 'combo',
+}
+
+/** Pull A has no primary skill slot: its heavy pronated pull-up always stays. */
+export function slotAppliesTo(key: SkillSlotKey | null, name: string, sourceTemplateId?: string | null): boolean {
+  if (key !== 'pull|primary_strength_slot') return true
+  return sourceTemplateId ? sourceTemplateId !== 'tpl-b3-pull' : !/משיכה\s*A/i.test(name)
 }
 
 export function slotKeyOf(slot: Pick<SkillSlotRecipe, 'target' | 'role'>): SkillSlotKey | null {
@@ -117,7 +125,7 @@ type Desired = {
 }
 
 function seedDefault(def: SlotDef): { exercise: Exercise | null; index: number } {
-  const list = block3SeedExercises(def.target)
+  const list = block3SeedExercises(def.key === 'pull|primary_strength_slot' ? 'pullB' : def.target)
   if (!def.defaultAlias) return { exercise: null, index: list.length }
   const index = list.findIndex((e) => matchesLink(e.name, def.defaultAlias!))
   return index < 0 ? { exercise: null, index: list.length } : { exercise: list[index]!, index }
@@ -234,12 +242,13 @@ export function reconcileSlotList(
   target: ProgramTarget,
   tree: SkillTreeState,
   at = new Date().toISOString(),
+  workout: { name: string; templateId?: string | null } = { name: '' },
 ): { list: Exercise[]; changes: SlotChange[]; placed: Exercise[] } {
   let next = list
   const changes: SlotChange[] = []
   const placed: Exercise[] = []
   for (const want of desiredSlots(tree)) {
-    if (want.def.target !== target) continue
+    if (want.def.target !== target || !slotAppliesTo(want.def.key, workout.name, workout.templateId)) continue
     const family = familyOf(want.def, tree)
     // Locate by skillStageId / canonical name / role family — never by a fixed array index,
     // so a user's custom exercise order is preserved across auto-advances.
@@ -324,7 +333,7 @@ export function reconcileSlotDays(
     const sessions = day.sessions.map((s) => {
       const target = targetOfSession(s.name, s.sourceTemplateId)
       if (!target) return s
-      const r = reconcileSlotList(s.exercises, target, tree, at)
+      const r = reconcileSlotList(s.exercises, target, tree, at, { name: s.name, templateId: s.sourceTemplateId })
       if (!r.changes.length) return s
       changes.push(...r.changes)
       placed.push(...r.placed)
@@ -348,10 +357,11 @@ export function reconcileSlotTemplates(
   const next = templates.map((t) => {
     const target = TEMPLATE_TARGET[t.id]
     if (!target) return t
-    const r = reconcileSlotList(t.exercises, target, tree, at)
+    const workout = { name: t.name, templateId: t.id }
+    const r = reconcileSlotList(t.exercises, target, tree, at, workout)
     if (!r.changes.length) return t
     // Fixed-point guard (see stableSlotDays).
-    if (reconcileSlotList(r.list, target, tree, at).changes.length) return t
+    if (reconcileSlotList(r.list, target, tree, at, workout).changes.length) return t
     changed = true
     return { ...t, exercises: r.list, updatedAt: at }
   })
@@ -359,9 +369,9 @@ export function reconcileSlotTemplates(
 }
 
 const TARGET_LABELS: Record<ProgramTarget, string> = {
-  pull: 'משיכה 3',
-  push: 'דחיפה ורגליים 3',
-  combo: 'משולב 3',
+  pull: 'משיכה',
+  push: 'דחיפה ורגליים',
+  combo: 'משולב',
 }
 
 /**
@@ -379,7 +389,7 @@ export function describeFocusSwap(changes: SlotChange[]): string | null {
     if (c.in && c.out) {
       lines.push(
         c.in === c.out
-          ? `ב"${where}" "${c.in}" עודכן ליעד השלב`
+          ? `ב"${where}" שינוי מרשם ל"${c.in}"`
           : `ב"${where}" הוחלף "${c.out}" ב-"${c.in}"`,
       )
     } else if (c.in) {
@@ -401,7 +411,9 @@ export function describeSlotChanges(changes: SlotChange[]): string | null {
     seen.add(key)
     const where = TARGET_LABELS[c.target]
     lines.push(
-      c.in && c.out
+      c.in && c.in === c.out
+        ? `שינוי מרשם: ${c.in} (${where})`
+        : c.in && c.out
         ? `${c.in} נכנס במקום ${c.out} (${where})`
         : c.in
           ? `${c.in} נכנס ל${where}`

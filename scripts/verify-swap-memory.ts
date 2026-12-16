@@ -18,7 +18,6 @@ import {
   type MuscleGroup,
 } from '../src/data/exerciseLibrary'
 import { block3SeedExercises, createOfficialPrograms } from '../src/data/workouts'
-import { ANTAGONIST_CUES, recommendAntagonist } from '../src/lib/antagonistPosing'
 import {
   blockExerciseKey,
   defaultsFromExercise,
@@ -46,7 +45,7 @@ const perSet = (v: { defaultSets: { weightKg: number | null; reps: number | null
   v.defaultSets.map((s) => `${s.weightKg ?? 'BW'}×${s.reps ?? '-'}`).join(' / ')
 
 const BLOCK = 'program-block-3'
-const t = (min: number) => new Date(Date.UTC(2026, 11, 14, 10, min)).toISOString()
+const t = (min: number) => new Date(Date.UTC(2027, 0, 14, 10, min)).toISOString()
 const values = (sets: [number | null, number][]): ExerciseDefaultValues => ({
   sets: sets.length,
   weightKg: sets[0]![0],
@@ -82,7 +81,7 @@ console.log('\n# Test 1 — save as default survives reload + stale remote pull'
   // Newest wins: a finished workout after the save is the new default …
   const log: WorkoutLog = {
     id: 'l1', programId: BLOCK, programName: 'בלוק 3', dayId: 'd', dayNumber: 1, workoutName: 'משיכה 3',
-    startedAt: t(20), completedAt: t(30), performedOn: '2026-12-14', estimatedCalories: null,
+    startedAt: t(20), completedAt: t(30), performedOn: '2027-01-14', estimatedCalories: null,
     exercises: [{ exerciseId: 'x', name: pull.name, targetSets: 3, targetReps: '6', sets: [
       { weightKg: 27.5, reps: 2, done: true }, { weightKg: 22.5, reps: 4, done: true }, { weightKg: 17.5, reps: 6, done: true },
     ] } as LoggedExercise],
@@ -95,7 +94,7 @@ console.log('\n# Test 1 — save as default survives reload + stale remote pull'
   const edited = { ...pull, ...values([[26, 2], [21, 4], [16, 6]]), defaultSets: values([[26, 2], [21, 4], [16, 6]]).defaultSets, defaultsUpdatedAt: t(50) }
   check('a definition edited after the block row wins', perSet(resolveValues(edited, later)) === '26×2 / 21×4 / 16×6')
   // Skill slot back on its default (focus OFF) keeps the user's saved chin-up weights.
-  const chin = 'מתח בנות עם משקל'
+  const chin = 'מתח בסופינציה עם משקל'
   const savedChin = save({}, chin, values([[27.5, 5], [25, 5], [22.5, 5]]), t(5))
   const tree = ['sk-one-arm', 'sk-muscle-up', 'sk-front-lever', 'sk-core-flag'].reduce(
     (tr, id) => queueBranch(tr, id),
@@ -123,7 +122,7 @@ console.log('\n# Test 2 — two-way swap memory (A → B → A → B)')
   }
   let stored = save({}, A.name, values([[25, 2], [20, 4], [15, 6]]), t(1))
   let list: Exercise[] = [
-    { id: 'first', name: 'מתח בנות עם משקל', sets: 3, reps: '4-6' },
+    { id: 'first', name: 'מתח בסופינציה עם משקל', sets: 3, reps: '4-6' },
     { ...incoming(A, stored), id: 'a' },
     { id: 'row', name: 'חתירה ביד אחת עם משקולת יד (Single-Arm Dumbbell Row)', sets: 3, reps: '8' },
   ]
@@ -145,7 +144,7 @@ console.log('\n# Test 2 — two-way swap memory (A → B → A → B)')
   list = res.list
   check('A → B restores 18 × 8', perSet(defaultsFromExercise(list[1]!)) === '18×8 / 18×8 / 18×8', perSet(defaultsFromExercise(list[1]!)))
   check('order after 3 swaps unchanged', list.map((e) => e.id).filter((id) => id === 'first' || id === 'row').join() === 'first,row' && list[0]!.id === 'first' && list[2]!.id === 'row')
-  check('swap into a list that already has B is refused', swapExerciseInList(list, 'מתח בנות עם משקל', incoming(B, stored)).status === 'duplicate')
+  check('swap into a list that already has B is refused', swapExerciseInList(list, 'מתח בסופינציה עם משקל', incoming(B, stored)).status === 'duplicate')
   check('keepId keeps the row id (active workout stays aligned)', swapExerciseInList(list, B.name, incoming(A, stored), { keepId: true }).list[1]!.id === list[1]!.id)
   // Active-workout snapshot = the logged sets on screen.
   const snap = defaultsFromLoggedSets([{ weightKg: 22.5, reps: 3, done: false }, { weightKg: 20, reps: 5, done: true }], 'reps')
@@ -177,27 +176,16 @@ console.log('\n# Test 3 — order stability (reorder → edit → save as defaul
 }
 
 // ─── Test 4: library taxonomy ────────────────────────────────────────────────
-console.log('\n# Test 4 — library taxonomy, figures, posing')
+console.log('\n# Test 4 — library taxonomy, figures')
 {
-  const expectedCue = (g: MuscleGroup): string | null => {
-    if (g === 'pull_vertical' || g === 'pull_horizontal') return ANTAGONIST_CUES.pull
-    if (g === 'push_horizontal' || g === 'push_vertical') return ANTAGONIST_CUES.push
-    if (g === 'biceps') return ANTAGONIST_CUES.biceps
-    if (g === 'triceps') return ANTAGONIST_CUES.triceps
-    return null
-  }
   const bad: string[] = []
   for (const g of MUSCLE_GROUPS) {
     const n = EXERCISE_LIBRARY.filter((i) => i.muscleGroup === g).length
     if (n < 4) bad.push(`${g}: ${n}`)
   }
   check('every muscle group has ≥ 4 entries (≥ 3 alternatives)', !bad.length, bad.join(', '))
-  const figureBad = EXERCISE_LIBRARY.filter((i) => i.svgKey === 'generic' || i.svgKey === 'tricepsPushdown' || i.svgKey === 'benchPress')
+  const figureBad = EXERCISE_LIBRARY.filter((i) => i.svgKey === 'generic' || i.svgKey === 'tricepsPushdown')
   check('every library figure is specific (no generic / gym-machine figure)', !figureBad.length, figureBad.map((i) => i.name).join(', '))
-  const cueBad = EXERCISE_LIBRARY.filter((i) => i.antagonistCue !== expectedCue(i.muscleGroup))
-  check('every library posing cue matches its group', !cueBad.length, cueBad.map((i) => `${i.name}: ${i.antagonistCue}`).join(' | '))
-  const parens = Object.values(ANTAGONIST_CUES).filter((c) => /[()]/.test(c))
-  check('the four cues have no parentheses', !parens.length)
   const typeBad = EXERCISE_LIBRARY.filter((i) => i.workoutType !== MUSCLE_GROUP_META[i.muscleGroup].workoutType)
   check('workoutType follows muscleGroup', !typeBad.length)
 
@@ -237,7 +225,6 @@ console.log('\n# Test 4 — library taxonomy, figures, posing')
   const curls = swapTiers('כפיפות פטיש / Zottman Curls', EXERCISE_LIBRARY).matches.map((m) => m.name)
   check('  Zottman swap never suggests pull-ups / rows', curls.every((n) => !/מתח|חתיר/.test(n)), curls.join(', '))
   check('  short names never fuzzy-match', findLibraryMatch('מתח', EXERCISE_LIBRARY) === null)
-  check('  Wall Handstand Pushup keeps the push cue', recommendAntagonist('לחיצת כתפיים בעמידת ידיים על קיר (Wall Handstand Pushup)')?.pattern === 'push')
 }
 
 // ─── Test 5: no external media links ─────────────────────────────────────────

@@ -14,13 +14,14 @@ import type { BodyMeasurement } from './bodyMeasurements'
 import { normalizeBlockBaselines, normalizeBlockReports, type BlockBaseline, type BlockReport } from './blockReport'
 import type { MorningRoutineState } from './morningRoutine'
 import type { SetLog, WeightEntry, WorkoutDay, WorkoutLog } from './types'
-import { dayAllExercises, localDateKey, parseLocalDateKey, uid, WEEKDAY_SHORT } from './types'
+import { dayAllExercises, localDateKey, parseLocalDateKey, uid } from './types'
 import {
   LEGACY_SEED_IDS,
   SKILL_SEED_MIGRATED_AT,
   SKILL_FULL_RESET_BELOW,
   SKILL_SEED_REV,
   SKILL_SEED_REV_AT,
+  SKILL_FOCUS_RESET_BELOW,
   SKILL_TRACK_RESETS,
   SKILL_TRACK_CATEGORY,
   type SkillTrackCategory,
@@ -172,7 +173,6 @@ export type SkillTreeState = {
   blockTitle: string
   blockStartDate: string
   blockWeeks: number
-  deloadWeeks: number[]
   benchmarkWeek: number
   settingsUpdatedAt: string
   branches: Record<string, SkillBranch>
@@ -203,9 +203,9 @@ export const SKILL_TIER_LABELS: Record<SkillTierStatus, string> = {
 }
 
 export const SKILL_SLOT_TARGET_LABELS: Record<SkillSlotTarget, string> = {
-  pull: 'אימון 1: כוח משיכה',
-  push: 'אימון 2: כוח דחיפה ורגליים',
-  combo: 'אימון 3: כוח עליון משולב',
+  pull: 'אימוני משיכה',
+  push: 'אימוני דחיפה ורגליים',
+  combo: 'אימון משולב',
   morningA: 'שגרת בוקר A',
   morningB: 'שגרת בוקר B',
 }
@@ -219,7 +219,7 @@ export const SKILL_SLOT_ROLE_LABELS: Record<SkillSlotRole, string> = {
   mobility_finisher_slot: 'פינישר גמישות (6 דקות בסוף האימון)',
 }
 
-/** Recommended maximum of tracks in active focus at once: 1 pull + 1 push. */
+/** Maximum of tracks in active focus at once; the user picks which. */
 export const SKILL_FOCUS_LIMIT = 2
 
 export type { SkillTrackCategory }
@@ -227,8 +227,9 @@ export function trackCategory(branchId: string): { kind: SkillTrackCategory; bad
   return SKILL_TRACK_CATEGORY[branchId] ?? null
 }
 export const SKILL_CATEGORY_LABELS: Record<SkillTrackCategory, string> = {
-  pull: "משיכה · ימים א', ג'",
-  push: "דחיפה ורגליים · ימים ב', ה'",
+  pull: 'משיכה',
+  push: 'דחיפה ורגליים',
+  mobility: 'גמישות',
 }
 
 export const SKILL_SOURCE_LABELS: Record<SkillSourceType, string> = {
@@ -285,7 +286,6 @@ export function createDefaultSkillTree(today = localDateKey()): SkillTreeState {
     blockTitle: DEFAULT_BLOCK_TITLE,
     blockStartDate: weekStartOf(today),
     blockWeeks: 12,
-    deloadWeeks: [5, 10],
     benchmarkWeek: 12,
     settingsUpdatedAt: EPOCH,
     branches: Object.fromEntries(seedSkillBranches().map((b) => [b.id, b])),
@@ -531,9 +531,6 @@ export function normalizeSkillTree(raw: unknown, today = localDateKey()): SkillT
     if (n) nodes[n.id] = n
   }
   const start = str(o.blockStartDate, 10)
-  const deload = Array.isArray(o.deloadWeeks)
-    ? o.deloadWeeks.map(num).filter((n): n is number => n != null && n > 0)
-    : base.deloadWeeks
   // The original 5-branch seed (incl. body-stat "V-Taper" goals) is retired.
   for (const id of LEGACY_SEED_IDS) {
     const tombstone = (at: string) => (at > SKILL_SEED_MIGRATED_AT ? at : SKILL_SEED_MIGRATED_AT)
@@ -567,7 +564,10 @@ export function normalizeSkillTree(raw: unknown, today = localDateKey()): SkillT
     // Seed content and focus (1 pull + 1 push) refresh; a reset track also
     // swaps its current tier back into the plan.
     // From rev 6 on, a content refresh keeps the user's own focus / queue choice.
-    const keepFocus = rev >= 6 && !fullReset(rev, seed.id)
+    const keepFocus =
+      rev >= 6 &&
+      !fullReset(rev, seed.id) &&
+      !(rev < SKILL_FOCUS_RESET_BELOW && b.status === 'active_focus')
     branches[seed.id] = {
       ...seed,
       ...(keepFocus ? { status: b.status, holdNote: b.holdNote } : {}),
@@ -598,7 +598,6 @@ export function normalizeSkillTree(raw: unknown, today = localDateKey()): SkillT
     blockTitle: typeof o.blockTitle === 'string' ? str(o.blockTitle, 120) : base.blockTitle,
     blockStartDate: /^\d{4}-\d{2}-\d{2}$/.test(start) ? start : base.blockStartDate,
     blockWeeks: Math.min(52, Math.max(1, num(o.blockWeeks) ?? base.blockWeeks)),
-    deloadWeeks: deload,
     benchmarkWeek: num(o.benchmarkWeek) ?? base.benchmarkWeek,
     settingsUpdatedAt: iso(o.settingsUpdatedAt),
     branches,
@@ -634,7 +633,6 @@ export function mergeSkillTree(local: SkillTreeState, remote: SkillTreeState): S
           : remote.blockStartDate
         : settings.blockStartDate,
     blockWeeks: settings.blockWeeks,
-    deloadWeeks: settings.deloadWeeks,
     benchmarkWeek: settings.benchmarkWeek,
     settingsUpdatedAt: settings.settingsUpdatedAt,
     branches: lww(local.branches, remote.branches),
@@ -775,7 +773,7 @@ export function setMeasureManual(
 export function setBlockSettings(
   state: SkillTreeState,
   patch: Partial<
-    Pick<SkillTreeState, 'blockLabel' | 'blockTitle' | 'blockStartDate' | 'blockWeeks' | 'deloadWeeks' | 'benchmarkWeek'>
+    Pick<SkillTreeState, 'blockLabel' | 'blockTitle' | 'blockStartDate' | 'blockWeeks' | 'benchmarkWeek'>
   >,
 ): SkillTreeState {
   return { ...state, ...patch, settingsUpdatedAt: now() }
@@ -857,20 +855,23 @@ export function queueBranch(state: SkillTreeState, branchId: string): SkillTreeS
   }
 }
 
+/** Tracks in active focus other than `branchId`. */
+export function otherFocusedBranches(state: SkillTreeState, branchId: string): SkillBranch[] {
+  return liveBranches(state).filter((b) => b.id !== branchId && b.status === 'active_focus')
+}
+
+/** True when `branchId` can be in focus without passing the two-track limit. */
+export function hasFocusRoom(state: SkillTreeState, branchId: string): boolean {
+  return otherFocusedBranches(state, branchId).length < SKILL_FOCUS_LIMIT
+}
+
 /**
- * Keep 1 pull + 1 push in focus: when `branchId` (re)joins active focus, any
- * other focused track of the same category moves to the queue.
+ * Two tracks in focus at most. The user chooses which ones, so a track that
+ * would be the third waits in the queue and nothing else is moved.
  */
-export function soloFocusInCategory(state: SkillTreeState, branchId: string): SkillTreeState {
-  const kind = trackCategory(branchId)?.kind
-  if (!kind) return state
-  let next = state
-  for (const b of liveBranches(state)) {
-    if (b.id !== branchId && b.status === 'active_focus' && trackCategory(b.id)?.kind === kind) {
-      next = queueBranch(next, b.id)
-    }
-  }
-  return next
+export function limitFocus(state: SkillTreeState, branchId: string): SkillTreeState {
+  const inFocus = state.branches[branchId]?.status === 'active_focus'
+  return inFocus && !hasFocusRoom(state, branchId) ? queueBranch(state, branchId) : state
 }
 
 /**
@@ -973,7 +974,8 @@ export function markSlotsApplied(state: SkillTreeState, nodeId: string): SkillTr
 
 /** True when the stage already sits in the live plan (by skillStageId or recipe name). */
 export function isStageInPlan(node: SkillNode, days: WorkoutDay[]): boolean {
-  if (node.slotsAppliedAt) return true
+  // Stages without a workout slot are practised outside workouts (see their note).
+  if (node.slotsAppliedAt || !node.slots.length) return true
   for (const day of days) {
     for (const ex of dayAllExercises(day)) {
       if (ex.skillStageId === node.id) return true
@@ -1000,7 +1002,7 @@ export function stampScheduledStages(
   let next = state
   for (const node of Object.values(state.nodes)) {
     if (node.deleted || node.tierStatus !== 'active' || node.slotsAppliedAt) continue
-    if (!isStageInPlan(node, days)) continue
+    if (!node.slots.length || !isStageInPlan(node, days)) continue
     next = markSlotsApplied(next, node.id)
   }
   return next
@@ -1217,13 +1219,7 @@ function ratio(current: number, base: number, target: number): number {
   return Math.max(0, Math.min(1, (current - base) / (target - base)))
 }
 
-function weekdaysLabel(days: number[]): string {
-  const sorted = [...new Set(days)].sort((a, b) => a - b)
-  const names = sorted.map((d) => WEEKDAY_SHORT[d - 1] ?? '')
-  return `${sorted.length > 1 ? 'ימים' : 'יום'} ${names.join('/')}`
-}
-
-/** Which program days / morning routines feed a measure (derived from live data). */
+/** Which workouts / morning routines feed a measure (derived from live data). */
 export function measureFeeds(measure: SkillMeasure, sources: SkillDataSources): string[] {
   if (measure.sourceType === 'body_metric') return ['מדדי גוף']
   if (measure.sourceType === 'morning_routine') {
@@ -1237,14 +1233,13 @@ export function measureFeeds(measure: SkillMeasure, sources: SkillDataSources): 
       : ['שגרת בוקר']
   }
   if (!measure.linkedExercise.trim()) return [SKILL_SOURCE_LABELS[measure.sourceType]]
-  const byFocus = new Map<string, number[]>()
+  const names = new Set<string>()
   for (const day of sources.programDays) {
     if (day.isRest) continue
     if (!dayAllExercises(day).some((ex) => matchesLink(ex.name, measure.linkedExercise))) continue
-    const focus = day.focus?.trim().replace(/^כוח\s+/, '') || 'אימון'
-    byFocus.set(focus, [...(byFocus.get(focus) ?? []), day.dayNumber])
+    names.add(day.sessions.map((s) => s.name).join(' + ') || day.focus || day.title)
   }
-  const feeds = [...byFocus.entries()].map(([focus, days]) => `${weekdaysLabel(days)} · ${focus}`)
+  const feeds = [...names]
   if (measure.sourceType === 'manual_benchmark') return ['בדיקת שיא', ...feeds]
   return feeds.length ? feeds : ['לא בתוכנית הפעילה']
 }
@@ -1348,8 +1343,13 @@ export function evaluateMeasure(
     const manualAmount = measure.manual?.value.amount ?? null
     const currentAmount = manualAmount ?? base
     let progress = 0
-    if (currentAmount != null && targetAmount != null && base != null) {
-      progress = currentAmount <= targetAmount ? 1 : ratio(-currentAmount, -base, -targetAmount)
+    if (currentAmount != null && targetAmount != null) {
+      progress =
+        currentAmount <= targetAmount
+          ? 1
+          : base != null
+            ? ratio(-currentAmount, -base, -targetAmount)
+            : 0
     }
     return {
       measure,
@@ -1534,7 +1534,8 @@ export function progressText(measure: SkillMeasure, current: SkillValue | null):
     case 'weight_x_reps':
       return `${c > 0 ? fmt(c) : 'משקל גוף'} מתוך ${fmt(t.amount)} ק"ג × ${fmt(t.reps)} חזרות`
     case 'gap_cm':
-      return `${fmt(c)} ס"מ ⬅ יעד ${fmt(t.amount)} ס"מ מהרצפה`
+      // 0 cm is a full split, so an unmeasured gap must never read as 0.
+      return `${current?.amount == null && measure.baseline.amount == null ? 'טרם נמדד' : `${fmt(c)} ס"מ`} ⬅ יעד ${fmt(t.amount)} ס"מ מהרצפה`
     case 'body_stat':
       return `${formatSkillValue(measure, current)} ⬅ ${formatSkillValue(measure, t)}`
   }
@@ -1563,7 +1564,10 @@ export function bumpValue(
   direction: 1 | -1,
 ): SkillValue {
   const step = quickStep(measure)
-  const fallback = measure.baseline.amount ?? (measure.metricType === 'body_stat' ? measure.target.amount : 0) ?? 0
+  const target = measure.target.amount ?? 0
+  // Lower is better for a gap: starting at 0 would complete the stage on the first tap.
+  const unmeasured = measure.metricType === 'body_stat' ? target : measure.metricType === 'gap_cm' ? target + 10 : 0
+  const fallback = measure.baseline.amount ?? unmeasured
   const amount = Math.max(0, Math.round(((current?.amount ?? fallback) + step * direction) * 100) / 100)
   if (measure.metricType === 'weight_x_reps') {
     return v(amount, { reps: current?.reps ?? measure.target.reps ?? measure.baseline.reps ?? 1 })
@@ -1583,7 +1587,7 @@ export type BlockWeekInfo = {
   totalWeeks: number
   started: boolean
   finished: boolean
-  kind: 'training' | 'deload' | 'benchmark'
+  kind: 'training' | 'benchmark'
   label: string
 }
 
@@ -1594,17 +1598,13 @@ export function blockWeekInfo(state: SkillTreeState, today = localDateKey()): Bl
   const week = Math.floor(days / 7) + 1
   const started = days >= 0
   const finished = week > state.blockWeeks
-  const kind = state.deloadWeeks.includes(week)
-    ? 'deload'
-    : week === state.benchmarkWeek
-      ? 'benchmark'
-      : 'training'
+  const kind = week === state.benchmarkWeek ? 'benchmark' : 'training'
   const label = !started
     ? `${state.blockLabel} מתחיל ב-${state.blockStartDate}`
     : finished
       ? `${state.blockLabel} הסתיים`
       : `${state.blockLabel} · שבוע ${week}/${state.blockWeeks}${
-          kind === 'deload' ? ' · דילואד' : kind === 'benchmark' ? ' · שבוע מבחנים' : ''
+          kind === 'benchmark' ? ' · שבוע מבחנים' : ''
         }`
   return { week, totalWeeks: state.blockWeeks, started, finished, kind, label }
 }

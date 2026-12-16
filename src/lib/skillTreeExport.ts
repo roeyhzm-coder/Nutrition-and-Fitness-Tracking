@@ -39,8 +39,11 @@ function measureLine(m: MeasureEvaluation): string {
 function slotLines(node: NodeEvaluation, sources: SkillDataSources): string[] {
   if (!node.node.slots.length) return []
   return planSlotSwap(node.node.slots, sources.programDays, sources.morningRoutine).map((p) => {
-    const out = p.outgoing.length ? p.outgoing.join(' + ') : p.slot.replaces ? p.slot.replaces.split('|')[0] : 'ללא (תוספת בסוף האימון)'
     const incoming = p.incoming.map((e) => `${e.name} ${e.sets}×${e.reps}`).join(' + ')
+    if (p.mode === 'prescription') {
+      return `    - שינוי מרשם · ${p.placeSummary}: ${incoming}`
+    }
+    const out = p.outgoing.join(' + ') || 'ללא (תוספת בסוף האימון)'
     return `    - החלפה 1:1 · ${p.placeSummary} (${SKILL_SLOT_ROLE_LABELS[p.slot.role]}): יוצא ${out} → נכנס ${incoming}`
   })
 }
@@ -58,7 +61,9 @@ function branchBlock(e: BranchEvaluation, sources: SkillDataSources): string {
     lines.push(
       `  - 🎯 שלב ${active.node.order} פעיל (${percent(active.progress)}%${active.gateReady ? ' — עבר את שער השליטה, מוכן לשלב הבא' : ''}): ${active.node.title}`,
       ...active.measures.map(measureLine),
-      isStageInPlan(active.node, sources.programDays)
+      !active.node.slots.length
+        ? `    - ${active.node.note || 'מתורגל מחוץ לאימונים'}`
+        : isStageInPlan(active.node, sources.programDays)
         ? '    - משובץ בתוכנית האימונים ✓'
         : '    - טרם שובץ בתוכנית',
     )
@@ -94,8 +99,8 @@ export function formatSkillTreeSection(
     )
   return [
     `=== עץ מיומנויות ואבני דרך (${state.blockLabel}) ===`,
-    `- ${week.label} | התחלה: ${state.blockStartDate} | ${state.blockWeeks} שבועות | דילואד: ${state.deloadWeeks.join(', ') || '—'} | מבחנים: שבוע ${state.benchmarkWeek}`,
-    `- פוקוס פעיל: ${focus.length}/${SKILL_FOCUS_LIMIT} מסלולים (${focus.map((e) => `${e.branch.title} [${trackCategory(e.branch.id)?.kind === 'pull' ? 'משיכה' : trackCategory(e.branch.id)?.kind === 'push' ? 'דחיפה' : 'מותאם'}]`).join(', ') || '—'}) · מומלץ 1 משיכה + 1 דחיפה${focus.length > SKILL_FOCUS_LIMIT ? ' ⚠️ מעל המומלץ' : ''}`,
+    `- ${week.label} | התחלה: ${state.blockStartDate} | ${state.blockWeeks} שבועות | דילואד: לפי סימנים | מבחנים: שבוע ${state.benchmarkWeek}`,
+    `- פוקוס פעיל: ${focus.length}/${SKILL_FOCUS_LIMIT} מסלולים (${focus.map((e) => e.branch.title).join(', ') || '—'}) · מקסימום ${SKILL_FOCUS_LIMIT}, המשתמש בוחר אילו`,
     queued.length ? `- בתור: ${queued.map((e) => e.branch.title).join(', ')}` : '',
     ...(['pull', 'push'] as const).map((kind) => {
       const items = focusSkillItems(state, kind)

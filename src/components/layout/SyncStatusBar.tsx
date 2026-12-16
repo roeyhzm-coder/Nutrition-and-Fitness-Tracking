@@ -1,0 +1,59 @@
+import { useEffect, useState } from 'react'
+import { Check, CloudOff, Loader2, RefreshCw, WifiOff } from 'lucide-react'
+import { useAppData } from '../../context/AppDataContext'
+
+function useOnline() {
+  const [online, setOnline] = useState(() => navigator.onLine)
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine)
+    window.addEventListener('online', update)
+    window.addEventListener('offline', update)
+    return () => {
+      window.removeEventListener('online', update)
+      window.removeEventListener('offline', update)
+    }
+  }, [])
+  return online
+}
+
+/**
+ * Cloud state in plain words. `onlyProblems` renders nothing while all is well,
+ * so the same bar can sit above every page.
+ */
+export function SyncStatusBar({ onlyProblems = false }: { onlyProblems?: boolean }) {
+  const { syncNow, stateSyncStatus } = useAppData()
+  const online = useOnline()
+  const [busy, setBusy] = useState(false)
+  const syncing = busy || stateSyncStatus === 'syncing'
+  const problem = !online || stateSyncStatus === 'error'
+  if (onlyProblems && !problem) return null
+
+  const [Icon, text, tone] = !online
+    ? ([WifiOff, 'אין חיבור. הכול נשמר במכשיר ויעלה לענן כשהחיבור יחזור.', 'bg-slate-800 text-white'] as const)
+    : stateSyncStatus === 'error'
+      ? ([CloudOff, 'הסנכרון לענן נכשל. הנתונים שמורים במכשיר.', 'bg-red-50 text-red-800'] as const)
+      : syncing
+        ? ([Loader2, 'שומר בענן…', 'bg-slate-100 text-slate-700'] as const)
+        : stateSyncStatus === 'synced'
+          ? ([Check, 'הכול שמור בענן', 'bg-emerald-50 text-emerald-800'] as const)
+          : ([CloudOff, 'עוד לא סונכרן בכניסה הזו', 'bg-slate-100 text-slate-700'] as const)
+
+  return (
+    <div role="status" className={`flex items-center gap-2 px-4 py-1.5 text-xs font-medium ${tone} ${onlyProblems ? '' : 'rounded-2xl'}`}>
+      <Icon className={`size-3.5 shrink-0 ${syncing && Icon === Loader2 ? 'animate-spin' : ''}`} strokeWidth={2} />
+      <span className="min-w-0 flex-1">{text}</span>
+      <button
+        type="button"
+        disabled={syncing || !online}
+        onClick={() => {
+          setBusy(true)
+          void syncNow().finally(() => setBusy(false))
+        }}
+        className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full px-2.5 font-semibold underline-offset-2 hover:underline disabled:opacity-50"
+      >
+        <RefreshCw className="size-3" strokeWidth={2} />
+        {stateSyncStatus === 'error' ? 'נסה שוב' : 'סנכרן'}
+      </button>
+    </div>
+  )
+}

@@ -65,17 +65,16 @@ export const B3_REV4_AT = '2026-12-06T00:00:00.000Z'
  * exercise, saved weight or custom order is touched.
  */
 export const B3_REV6_AT = '2026-12-13T00:00:00.000Z'
-export const CHINUP_WEIGHTED_NAME = 'מתח בנות עם משקל'
-const CHINUP_WEIGHTED_CUE = 'אחיזה תחתית (כפות ידיים אליך), סנטר מעל המוט בשליטה מלאה'
-/** Archer pull-ups (never the supinated archer chin-up stage). */
-const ARCHER_PULL_RE = /archer\s*pull|^מתח\s*["״]?קשת["״]?(?!\s*בסופינציה)/i
+/**
+ * Rev 7 (2026-12-16): weeks 6-12 prescription. A sequence of five workouts
+ * (Pull A, Push A, Pull B, Push B, Combined) replaces the fixed weekdays.
+ */
+export const B3_REV7_AT = '2026-12-16T00:00:00.000Z'
 
+const CHINUP_WEIGHTED_NAME = 'מתח בסופינציה עם משקל'
 const NEUTRAL_VOLUME_NAME = 'מתח בנים'
-const NEUTRAL_VOLUME_OLD_NAME = 'מתח באחיזה ניטרלית או רחבה (נפח מבוקר)'
 const DUMBBELL_ROW_NAME = 'חתירה ביד אחת עם משקולת יד (Single-Arm Dumbbell Row)'
-/** Names an older Pull 3 still holds for the two rev-4 exercises. */
-const NEUTRAL_VOLUME_LEGACY_RE = /מתח באחיזה ניטרלית או רחבה/
-const L_SIT_PULL_RE = /l-?sit\s*pull|מתח ב-?\s*l-?sit/i
+export const WALL_HSPU_NAME = 'Wall HSPU טווח מלא, חזה לקיר (Full Chest-to-Wall HSPU)'
 
 type B3Set = [weightKg: number | null, reps: number]
 
@@ -103,265 +102,410 @@ function repeatSet(count: number, weightKg: number | null, reps: number): B3Set[
   return Array.from({ length: count }, (): B3Set => [weightKg, reps])
 }
 
-const LATERAL_RAISES: SeedExercise = b3(
+const LATERAL_RAISES_NAME = 'הרחקות לצדדים (Lateral Raises)'
+const CALIBRATE = 'משקל פתיחה מוצע: מכיילים באימון הראשון ל-RIR 2.'
+
+const ONE_ARM_HANG: SeedExercise = b3(
   {
-    name: 'הרחקות לצדדים (Lateral Raises)',
-    sets: 3,
-    reps: '10-12',
-    rest: '1 דקה',
-    weight: '6-8 ק"ג',
-    metric: 'reps',
+    name: 'תלייה אקטיבית בשכמות ביד אחת',
+    sets: 2,
+    reps: '18 שניות לכל יד',
+    rest: '1.5 דקות',
+    weight: BW,
+    metric: 'seconds',
+    progression: '23 שניות',
+    notes: 'שכמה אסופה למטה, Core מוחזק.',
   },
-  repeatSet(3, 6, 10),
+  repeatSet(2, null, 18),
+  B3_REV7_AT,
 )
 
-/** Block 3 (12 weeks): deload weeks 5 & 10, benchmark testing in week 12. */
+const WIPERS: SeedExercise = b3(
+  {
+    name: 'וישרים על המוט (Hanging Windshield Wipers)',
+    sets: 2,
+    reps: '8',
+    rest: '1.5 דקות',
+    weight: BW,
+    metric: 'reps',
+    progression: '2×10',
+    notes: 'רגליים ישרות או ברכיים כפופות בשליטה.',
+  },
+  repeatSet(2, null, 8),
+  B3_REV7_AT,
+)
+
+const EXPLOSIVE_DECLINE: SeedExercise = b3(
+  {
+    name: 'שכיבות סמיכה מתפרצות בשיפוע שלילי (ניתוק מלא)',
+    sets: 2,
+    reps: '15',
+    rest: '2 דקות',
+    weight: BW,
+    metric: 'reps',
+    effortTag: 'explosive',
+    progression: 'גובה / מחיאה',
+    notes: 'ניתוק מקסימלי וגובה. רגליים מוגבהות, מנוחה מלאה בין סטים.',
+  },
+  repeatSet(2, null, 15),
+  B3_REV7_AT,
+)
+
+const INCLINE_DB_PRESS: SeedExercise = b3(
+  {
+    name: 'לחיצת חזה בשיפוע חיובי עם משקולות (30 מעלות)',
+    sets: 3,
+    reps: '6-10',
+    rest: '2 דקות',
+    weight: '20 ק"ג בכל יד',
+    metric: 'reps',
+    progression: '3×10 ← 22 ק"ג ← 24 ק"ג. ב-24×10 כדאי לרכוש ידיות כבדות יותר',
+    notes: CALIBRATE,
+  },
+  repeatSet(3, 20, 6),
+  B3_REV7_AT,
+)
+
+/** Push A and Push B differ only in exercise 6. */
+function pushLineup(sixth: SeedExercise): SeedExercise[] {
+  return [
+    b3(
+      {
+        // Push skill slot (1 in, 1 out): the focused push stage takes this place.
+        name: WALL_HSPU_NAME,
+        sets: 4,
+        reps: "1-2 + ירידה איטית 5 שנ'",
+        rest: '2.5 דקות',
+        weight: BW,
+        metric: 'reps',
+        effortTag: 'peak_strength',
+        progression: '4×2 נקי ← 4×3',
+        notes: 'בסוף כל סט: ירידה איטית אחת של 5 שניות. אם לא הולך, הגיבוי הוא Pike ברגליים מוגבהות.',
+      },
+      repeatSet(4, null, 1),
+      B3_REV7_AT,
+    ),
+    b3(
+      {
+        name: 'מקבילים כבד (פירמידה הפוכה)',
+        sets: 3,
+        reps: '2 / 4 / 6',
+        rest: '3 דקות',
+        weight: '25 / 22.5 / 17.5 ק"ג',
+        metric: 'reps',
+        effortTag: 'peak_strength',
+        progression: 'קודם 25×3 בסט העליון, אז 27.5×2',
+        notes: 'פירמידה הפוכה: 25×2, 22.5×4, 17.5×6. כתפיים מטה, טווח מלא.',
+      },
+      [
+        [25, 2],
+        [22.5, 4],
+        [17.5, 6],
+      ],
+      B3_REV7_AT,
+    ),
+    b3(
+      {
+        name: 'סקוואט בולגרי עם משקולות יד',
+        sets: 3,
+        reps: '6-10 לכל רגל',
+        rest: '2 דקות',
+        weight: '11.5 ק"ג בכל יד',
+        metric: 'reps',
+        effortTag: 'peak_strength',
+        progression: '3×10 ← 12.5 ק"ג',
+      },
+      repeatSet(3, 11.5, 6),
+      B3_REV7_AT,
+    ),
+    b3(
+      {
+        name: 'דדליפט רומני בעמידת B עם 2 משקולות (B-Stance RDL)',
+        sets: 3,
+        reps: '8 לכל רגל',
+        rest: '2 דקות',
+        weight: '20 ק"ג בכל יד',
+        metric: 'reps',
+        progression: '24 ק"ג ← חזרות',
+        notes: `רוב המשקל על הרגל הקדמית, האחורית רק מייצבת. ${CALIBRATE}`,
+      },
+      repeatSet(3, 20, 8),
+      B3_REV7_AT,
+    ),
+    b3(
+      {
+        name: 'שכיבות סמיכה פסאודו-פלאנש (Pseudo Planche Push-ups)',
+        sets: 3,
+        reps: '10-12',
+        rest: '2 דקות',
+        weight: BW,
+        metric: 'reps',
+        progression: '3×12 ← הישענות עמוקה יותר',
+      },
+      repeatSet(3, null, 10),
+      B3_REV7_AT,
+    ),
+    sixth,
+    b3(
+      {
+        name: LATERAL_RAISES_NAME,
+        sets: 4,
+        reps: '10-15',
+        rest: '1 דקה',
+        weight: '9 ק"ג',
+        metric: 'reps',
+        progression: '4×15 ← 10 ק"ג',
+      },
+      repeatSet(4, 9, 10),
+      B3_REV7_AT,
+    ),
+    b3(
+      {
+        name: 'פשיטת מרפקים מעל הראש עם משקולת אחת (Overhead Triceps Extension)',
+        sets: 2,
+        reps: '10-12',
+        rest: '1 דקה',
+        weight: '14 ק"ג',
+        metric: 'reps',
+        progression: '2×12 ← +2 ק"ג',
+        notes: `שתי ידיים על משקולת אחת, מרפקים צמודים לראש. ${CALIBRATE}`,
+      },
+      repeatSet(2, 14, 10),
+      B3_REV7_AT,
+    ),
+  ]
+}
+
+/** Block 3 (12 weeks), weeks 6-12 prescription; benchmark testing in week 12. */
 const BLOCK_3_TEMPLATES: WorkoutTemplate[] = [
   {
-    ...template('tpl-b3-pull', 'משיכה 3', [
-      b3(
-        {
-          // Pull Skill Slot #1 (1 in, 1 out): focused pull track stage lands here
-          // first so heavy chin-ups are hit completely fresh.
-          name: CHINUP_WEIGHTED_NAME,
-          sets: 3,
-          reps: '4-6',
-          rest: '2-3 דקות',
-          weight: '20 ק"ג',
-          metric: 'reps',
-          effortTag: 'peak_strength',
-          notes: CHINUP_WEIGHTED_CUE,
-        },
-        repeatSet(3, 20, 6),
-        B3_REV6_AT,
-      ),
+    ...template('tpl-b3-pull', 'משיכה A', [
       b3(
         {
           name: NEUTRAL_VOLUME_NAME,
           sets: 3,
-          reps: '5-6',
-          rest: '2-3 דקות',
-          weight: '15 ק"ג',
-          metric: 'reps',
-          effortTag: 'controlled_volume',
-          notes: 'שליטה מלאה ועצירה קצרה למעלה. נפח מבוקר — לא פירמידת 2RM.',
-        },
-        repeatSet(3, 15, 6),
-        B3_REV4_AT,
-      ),
-      b3(
-        {
-          name: DUMBBELL_ROW_NAME,
-          sets: 3,
-          reps: '8-10 לכל יד',
-          rest: '1.5-2 דקות',
-          weight: '16 ק"ג',
-          metric: 'reps',
-          effortTag: 'controlled_volume',
-          notes: 'משיכה צמודה למותן, עצירה קצרה בשיא הכיווץ',
-        },
-        repeatSet(3, 16, 8),
-        B3_REV4_AT,
-      ),
-      b3(
-        {
-          name: 'תלייה אקטיבית בשכמות ביד אחת',
-          sets: 3,
-          reps: '15-20 שניות לכל יד',
-          rest: '1-2 דקות',
-          weight: BW,
-          metric: 'seconds',
-          notes: 'כשסוגרים 3x20 עוברים ל-3x25. שכמה אסופה למטה, Core מוחזק.',
-        },
-        repeatSet(3, null, 15),
-      ),
-      b3(
-        {
-          name: 'כפיפות פטיש / Zottman Curls עם משקולות יד',
-          sets: 3,
-          reps: '8-10',
-          rest: '1-2 דקות',
-          weight: '12 ק"ג',
-          metric: 'reps',
-          notes: 'עלייה באחיזת פטיש, סיבוב למעלה וירידה איטית באחיזה הפוכה (Zottman).',
-        },
-        repeatSet(3, 12, 8),
-        B3_REV2_AT,
-      ),
-      b3(
-        {
-          name: 'וישרים על המוט (Hanging Windshield Wipers)',
-          sets: 3,
-          reps: '6-8',
-          rest: '1-2 דקות',
-          weight: BW,
-          metric: 'reps',
-          notes: 'רגליים ישרות או ברכיים כפופות בשליטה.',
-        },
-        repeatSet(3, null, 6),
-        B3_REV2_AT,
-      ),
-    ]),
-    sessionIntensity: 'heavy',
-  },
-  {
-    ...template('tpl-b3-push', 'דחיפה ורגליים 3', [
-      b3(
-        {
-          name: 'מקבילים כבד (פירמידה הפוכה)',
-          sets: 3,
-          reps: 'סט 1: 2 (25 ק"ג), סט 2: 4 (20 ק"ג), סט 3: 6 (15 ק"ג)',
-          rest: '3-4 דקות',
+          reps: '2 / 4 / 6',
+          rest: '3 דקות',
           weight: '25 / 20 / 15 ק"ג',
           metric: 'reps',
           effortTag: 'peak_strength',
-          notes: 'פירמידה הפוכה: 25×2, 20×4, 15×6. כתפיים מטה, טווח מלא.',
+          progression: '27.5×2',
+          notes: 'פירמידה הפוכה: 25×2, 20×4, 15×6.',
         },
         [
           [25, 2],
           [20, 4],
           [15, 6],
         ],
+        B3_REV7_AT,
       ),
       b3(
         {
-          name: 'סקוואט בולגרי עם משקולות יד',
+          name: DUMBBELL_ROW_NAME,
           sets: 3,
-          reps: '6-8 לכל רגל',
+          reps: '8 לכל יד',
           rest: '2 דקות',
-          weight: '8-10 ק"ג בכל יד',
+          weight: '20.5 ק"ג',
           metric: 'reps',
-          effortTag: 'peak_strength',
+          progression: '22.5×8 או 20.5×10',
+          notes: 'משיכה צמודה למותן, עצירה קצרה בשיא הכיווץ',
         },
-        repeatSet(3, 8, 6),
+        repeatSet(3, 20.5, 8),
+        B3_REV7_AT,
       ),
+      ONE_ARM_HANG,
       b3(
         {
-          // Push Skill Slot (1 in, 1 out): the focused push track's stage takes this place.
-          name: 'לחיצת כתפיים Pike ברגליים מוגבהות (Elevated Pike Push-ups)',
-          sets: 3,
-          reps: '5-8',
-          rest: '2 דקות',
-          weight: BW,
-          metric: 'reps',
-          effortTag: 'peak_strength',
-          notes: 'סלוט סקיל דחיפה: כשמסלול דחיפה בפוקוס — השלב שלו נכנס כאן במקום.',
-        },
-        repeatSet(3, null, 5),
-      ),
-      b3(
-        {
-          name: 'שכיבות סמיכה פסאודו-פלאנש (Pseudo Planche Push-ups)',
+          name: 'כפיפות פטיש / Zottman Curls עם משקולות יד',
           sets: 2,
-          reps: '6-8',
-          rest: '2 דקות',
-          weight: BW,
+          reps: '8',
+          rest: '1.5 דקות',
+          weight: '11.5 ק"ג',
           metric: 'reps',
-          effortTag: 'peak_strength',
+          progression: '11.5×10 ואז 12.5×8',
+          notes: 'עלייה באחיזת פטיש, סיבוב למעלה וירידה איטית באחיזה הפוכה (Zottman).',
         },
-        repeatSet(2, null, 6),
+        repeatSet(2, 11.5, 8),
+        B3_REV7_AT,
       ),
-      b3(
-        {
-          name: 'שכיבות סמיכה מתפרצות בשיפוע שלילי (ניתוק מלא)',
-          sets: 2,
-          reps: '6-8',
-          rest: '2 דקות',
-          weight: BW,
-          metric: 'reps',
-          effortTag: 'explosive',
-          notes: 'ניתוק מקסימלי וגובה, לא סיבולת. רגליים מוגבהות, מנוחה מלאה בין סטים.',
-        },
-        repeatSet(2, null, 6),
-        B3_REV3_AT,
-      ),
-      b3(
-        {
-          name: 'דדליפט רומני ברגל אחת עם משקולת (Single-Leg RDL)',
-          sets: 2,
-          reps: '6-8 לכל רגל (2-3 סטים)',
-          rest: '1-2 דקות',
-          weight: '12 ק"ג',
-          metric: 'reps',
-          notes: 'רשום משקל כולל לסט בעקביות.',
-        },
-        repeatSet(2, 12, 6),
-        B3_REV2_AT,
-      ),
-      LATERAL_RAISES,
+      WIPERS,
     ]),
     sessionIntensity: 'heavy',
   },
   {
-    ...template('tpl-b3-combo', 'משולב 3', [
+    ...template('tpl-b3-push', 'דחיפה ורגליים A', pushLineup(EXPLOSIVE_DECLINE)),
+    sessionIntensity: 'heavy',
+  },
+  {
+    ...template('tpl-b3-pull-b', 'משיכה B', [
+      b3(
+        {
+          // Pull skill slot (1 in, 1 out): a focused pull stage takes this place.
+          name: CHINUP_WEIGHTED_NAME,
+          sets: 3,
+          reps: '2 / 4 / 6',
+          rest: '3 דקות',
+          weight: '30 / 27.5 / 22.5 ק"ג',
+          metric: 'reps',
+          effortTag: 'peak_strength',
+          progression: '32.5×2',
+          notes: 'פירמידה הפוכה: 30×2, 27.5×4, 22.5×6. סנטר מעל המוט בשליטה מלאה.',
+        },
+        [
+          [30, 2],
+          [27.5, 4],
+          [22.5, 6],
+        ],
+        B3_REV7_AT,
+      ),
+      b3(
+        {
+          name: 'מתח ב-L-Sit (L-Sit Pull-ups)',
+          sets: 3,
+          reps: '12',
+          rest: '2 דקות',
+          weight: BW,
+          metric: 'reps',
+          progression: '3×15',
+        },
+        repeatSet(3, null, 12),
+        B3_REV7_AT,
+      ),
+      b3(
+        {
+          name: 'כפיפת מרפקים בישיבה בשיפוע + החזקה ב-90°',
+          sets: 2,
+          reps: '6',
+          rest: '1.5 דקות',
+          weight: '16 ק"ג',
+          metric: 'reps',
+          progression: '2×8',
+          notes: 'מרפקים סטטיים. החזקה ב-90 מעלות בסוף הסט.',
+        },
+        repeatSet(2, 16, 6),
+        B3_REV7_AT,
+      ),
+      ONE_ARM_HANG,
+      WIPERS,
+    ]),
+    sessionIntensity: 'heavy',
+  },
+  {
+    ...template('tpl-b3-push-b', 'דחיפה ורגליים B', pushLineup(INCLINE_DB_PRESS)),
+    sessionIntensity: 'heavy',
+  },
+  {
+    // Light loads here are intentional (RIR 2-3), never a regression.
+    ...template('tpl-b3-combo', 'משולב', [
       b3(
         {
           name: 'מתח מתפרץ גבוה (High Pull-ups)',
           sets: 3,
-          reps: '3-4',
-          rest: '2-3 דקות',
+          reps: '4-5',
+          rest: '2 דקות',
           weight: BW,
           metric: 'reps',
           effortTag: 'explosive',
-          notes: 'משיכה מתפרצת לגובה בטן עליונה — הבסיס ל-Muscle-Up.',
+          notes: 'משיכה מתפרצת לגובה בטן עליונה.',
         },
-        repeatSet(3, null, 3),
+        repeatSet(3, null, 4),
+        B3_REV7_AT,
       ),
       b3(
         {
-          // Weighted chin-ups belong to the One-Arm Chin-Up track (Pull Skill Slot) only.
           name: 'מתח חזה מתפרץ בפרונציה (Chest To Bar)',
-          sets: 3,
-          reps: '4-5',
-          rest: '2-3 דקות',
-          weight: '7.5 ק"ג',
+          sets: 2,
+          reps: '4',
+          rest: '2 דקות',
+          weight: '10 ק"ג',
           metric: 'reps',
           effortTag: 'explosive',
-          notes: 'עלייה מתפרצת עד נגיעת חזה בבר בכל חזרה — מקסימום מהירות וגובה.',
+          notes: 'עלייה מתפרצת עד נגיעת חזה בבר בכל חזרה.',
         },
-        repeatSet(3, 7.5, 4),
-        B3_REV2_AT,
+        repeatSet(2, 10, 4),
+        B3_REV7_AT,
       ),
       b3(
         {
-          name: 'מקבילים עם משקל (טווח מלא)',
+          name: "ג'אמפ סקוואט עם משקולות יד (Dumbbell Jump Squat)",
           sets: 3,
-          reps: '6-8',
-          rest: '2-3 דקות',
-          weight: '10-12.5 ק"ג',
+          reps: '5',
+          rest: '2 דקות',
+          weight: '8 ק"ג בכל יד',
+          metric: 'reps',
+          effortTag: 'explosive',
+          notes: `מהירות מקסימלית בכל חזרה. ${CALIBRATE}`,
+        },
+        repeatSet(3, 8, 5),
+        B3_REV7_AT,
+      ),
+      b3(
+        {
+          name: LATERAL_RAISES_NAME,
+          sets: 4,
+          reps: '12-15',
+          rest: '1 דקה',
+          weight: '8 ק"ג',
           metric: 'reps',
           effortTag: 'controlled_volume',
+          // Lighter than on push days by design; must not share their saved weight.
+          fixedPrescription: true,
         },
-        repeatSet(3, 10, 6),
+        repeatSet(4, 8, 12),
+        B3_REV7_AT,
       ),
-      b3({
-        name: 'לחיצת כתפיים בעמידה/ישיבה עם משקולות יד',
-        sets: 3,
-        reps: '6-8',
-        rest: '2 דקות',
-        weight: 'מתאים',
-        metric: 'reps',
-        effortTag: 'controlled_volume',
-      }),
       b3(
         {
-          name: 'פשיטת מרפקים בשכיבה על ספסל (Skull Crushers)',
+          name: 'Toes To Bar (TTB)',
           sets: 3,
           reps: '8-10',
-          rest: '1-2 דקות',
-          weight: '8-12 ק"ג',
+          rest: '1.5 דקות',
+          weight: BW,
           metric: 'reps',
-          effortTag: 'controlled_volume',
+          notes: 'הרמת רגליים ישרות עד המוט.',
         },
-        repeatSet(3, 8, 8),
+        repeatSet(3, null, 8),
+        B3_REV7_AT,
       ),
-      {
-        ...LATERAL_RAISES,
-        effortTag: 'controlled_volume',
-      },
     ]),
     sessionIntensity: 'controlled',
   },
+  template('tpl-b3-mini-handstand', 'מיני-סשן: עמידת ידיים', [
+    {
+      name: 'משיכות עקבים/בהונות מהקיר בעמידת ידיים (Heel & Toe Pulls)',
+      sets: 1,
+      reps: "6-8 ניסיונות × 5-20 שנ'",
+      weight: BW,
+      metric: 'reps',
+      notes: 'גב לקיר. מנתקים בעדינות את הרגליים ומחפשים איזון באצבעות.',
+    },
+    {
+      name: 'תרגול עלייה בבעיטה ליד הקיר (Kick-up Practice)',
+      sets: 1,
+      reps: '10 ניסיונות',
+      weight: BW,
+      metric: 'reps',
+      notes: 'בעיטה רכה, הקיר רק ביטחון.',
+    },
+  ]),
+  template('tpl-b3-mini-split', 'מיני-סשן: שפגאט רחב', [
+    {
+      name: 'מתיחת צפרדע + נדנודי מקרבים (Frog Stretch)',
+      sets: 2,
+      reps: "10 נדנודים + 60 שנ' החזקה",
+      weight: BW,
+      metric: 'reps',
+      notes: 'ברכיים רחבות, אגן נסוג לאחור בשליטה. בלי כאב בברך או במפשעה.',
+    },
+    {
+      name: 'ישיבה בפישוק עם הטיה קדימה (Pancake)',
+      sets: 3,
+      reps: "45 שניות + 10 שנ' כיווץ",
+      weight: BW,
+      metric: 'seconds',
+      notes: 'גב ארוך, ההטיה מהאגן ולא מהגב.',
+    },
+  ]),
 ]
 
 /** Built-in library templates (stable ids for seeding). */
@@ -696,6 +840,10 @@ const OFFICIAL_TEMPLATE_IDS = [
   'tpl-b3-pull',
   'tpl-b3-push',
   'tpl-b3-combo',
+  'tpl-b3-pull-b',
+  'tpl-b3-push-b',
+  'tpl-b3-mini-handstand',
+  'tpl-b3-mini-split',
 ]
 
 /** Bump to force the official plan onto existing local + Supabase state again. */
@@ -812,11 +960,23 @@ const FOCUS_BY_KIND = {
 
 type DayKind = keyof typeof FOCUS_BY_KIND | 'rest'
 
-/**
- * Block 3 4+1 schedule, Sunday → Saturday:
- * א׳ משיכה · ב׳ דחיפה · ג׳ משיכה · ד׳ מנוחה · ה׳ דחיפה · ו׳ משולב · ש׳ מנוחה
- */
+/** Blocks 1-2 order; a rest entry is only a spacer, the sequence skips it. */
 const OFFICIAL_WEEK: DayKind[] = ['pull', 'push', 'pull', 'rest', 'push', 'combo', 'rest']
+
+/**
+ * Block 3 sequence (single source of truth): the next workout is the next one
+ * here, whatever the weekday. The two closing slots are rest / mini-session days.
+ */
+const BLOCK3_SEQUENCE: readonly { templateId: string; kind: Exclude<DayKind, 'rest'> }[] = [
+  { templateId: 'tpl-b3-pull', kind: 'pull' },
+  { templateId: 'tpl-b3-push', kind: 'push' },
+  { templateId: 'tpl-b3-pull-b', kind: 'pull' },
+  { templateId: 'tpl-b3-push-b', kind: 'push' },
+  { templateId: 'tpl-b3-combo', kind: 'combo' },
+]
+
+/** Low-intensity templates for rest days (handstand, middle split). */
+export const MINI_SESSION_TEMPLATE_IDS = ['tpl-b3-mini-handstand', 'tpl-b3-mini-split'] as const
 
 export function officialBlockForProgram(programId: string): OfficialBlock {
   if (programId === 'program-block-3') return 3
@@ -833,6 +993,15 @@ export function officialDayFor(
 }
 
 function weekDays(block: OfficialBlock): WorkoutDay[] {
+  if (block === 3) {
+    return WEEKDAYS.map((title, i) => {
+      const item = BLOCK3_SEQUENCE[i]
+      const base = { id: `day-${i + 1}`, dayNumber: i + 1, title, exercises: [] }
+      return item
+        ? { ...base, focus: FOCUS_BY_KIND[item.kind], isRest: false, sessions: [sessionFromSeed(item.templateId)] }
+        : { ...base, focus: 'מנוחה', isRest: true, sessions: [] }
+    })
+  }
   return OFFICIAL_WEEK.map((kind, i) => {
     const dayNumber = i + 1
     const base = { id: `day-${dayNumber}`, dayNumber, title: WEEKDAYS[i], exercises: [] }
@@ -858,6 +1027,7 @@ export function createOfficialPrograms(): WorkoutProgram[] {
     days: weekDays(block),
     updatedAt: now,
     planVersion: OFFICIAL_PLAN_VERSION,
+    ...(block === 3 ? { rxRev: BLOCK3_RX_REV } : {}),
   }))
 }
 
@@ -986,14 +1156,15 @@ export function backfillProgramMedia(
  * (`rxRev`), so it runs once per account — the synced program carries the
  * marker to every other device. Logged workouts are never touched.
  */
-export const BLOCK3_RX_REV = 6
-/**
- * Programs already on this rev only get surgical in-place patches (rev 4+),
- * so the user's saved exercise order and skill-slot occupants are kept.
- */
-const BLOCK3_FULL_REBUILD_BELOW = 3
+export const BLOCK3_RX_REV = 7
 
-const BLOCK3_SEED_IDS = { pull: 'tpl-b3-pull', push: 'tpl-b3-push', combo: 'tpl-b3-combo' } as const
+const BLOCK3_SEED_IDS = {
+  pull: 'tpl-b3-pull',
+  pullB: 'tpl-b3-pull-b',
+  push: 'tpl-b3-push',
+  pushB: 'tpl-b3-push-b',
+  combo: 'tpl-b3-combo',
+} as const
 
 function canonicalName(name: string): string {
   return name
@@ -1002,13 +1173,6 @@ function canonicalName(name: string): string {
     .replace(/["'״׳]/g, '')
     .replace(/\s+/g, ' ')
     .trim()
-}
-
-function sessionKind(name: string): Exclude<DayKind, 'rest'> | null {
-  if (/משולב|combo|full/i.test(name)) return 'combo'
-  if (/דחיפה|רגליים|push/i.test(name)) return 'push'
-  if (/משיכה|pull/i.test(name)) return 'pull'
-  return null
 }
 
 /** Fresh seed session; exercise ids are reused from the old plan when the name matches. */
@@ -1037,31 +1201,14 @@ function seedSessionKeepingIds(templateId: string, previous: Exercise[]): DaySes
 }
 
 /**
- * Official Block 3 4+1 week: Sun Pull 3 · Mon Push 3 · Tue Pull 3 · Wed rest ·
- * Thu Push 3 · Fri Combined 3 · Sat rest. All three workouts get the Block 3
- * seed prescription (exercise ids reused by name, so history links survive);
- * the skill-slot reconciler then puts the focused stages back in their slots.
- * Library templates tpl-b3-* are refreshed too. Idempotent per `rxRev`.
+ * Official Block 3 sequence + prescription, once per account (`rxRev`).
+ * Exercise ids are reused by name and logged workouts are never touched, so the
+ * history stays linked. The skill-slot reconciler then places focused stages.
  */
 export function applyBlock3Prescription(state: WorkoutPlanState): WorkoutPlanState & { changed: boolean } {
   const program = state.programs.find((p) => p.id === DEFAULT_ACTIVE_PROGRAM_ID)
-  const rev = program?.rxRev ?? 0
-  if (!program || rev >= BLOCK3_RX_REV) return { ...state, changed: false }
-  const base =
-    rev < BLOCK3_FULL_REBUILD_BELOW
-      ? rebuildBlock3(state, program)
-      : rev < 4
-        ? patchBlock3Rev4(state, program)
-        : { ...state, changed: false }
-  // Rev 5: in-place renames only (never touches values or order).
-  // Rev 6: Archer Pull-ups → weighted chin-ups, in place (Pull sessions only).
-  const renamed = renameExercisesInPlan(rev < 6 ? patchBlock3Rev6(base, program.id) : base)
-  const programs = renamed.programs.map((p) =>
-    p.id === program.id && (p.rxRev ?? 0) < BLOCK3_RX_REV
-      ? { ...p, rxRev: BLOCK3_RX_REV, updatedAt: new Date().toISOString() }
-      : p,
-  )
-  return { ...renamed, programs, changed: true }
+  if (!program || (program.rxRev ?? 0) >= BLOCK3_RX_REV) return { ...state, changed: false }
+  return { ...renameExercisesInPlan(rebuildBlock3(state, program)), changed: true }
 }
 
 /** Rename old exercise names in a list, in place (id, order, sets, saved weights kept). */
@@ -1111,181 +1258,49 @@ export function renameExercisesInPlan<S extends WorkoutPlanState>(state: S): S {
   return changed ? { ...state, programs, templates } : state
 }
 
-function pullSeedExercise(name: string): Exercise {
-  const ex = block3SeedExercises('pull').find((e) => e.name === name)
-  if (!ex) throw new Error(`Missing Block 3 pull seed exercise: ${name}`)
-  return ex
-}
-
-/** Seed exercise in the slot of `prev`: keeps its id, skill link and a user-edited note. */
-function rev4Exercise(seed: Exercise, prev: Exercise, keepNote: boolean): Exercise {
-  const fresh: Exercise = { ...structuredClone(seed), id: prev.id }
-  if (prev.skillStageId) fresh.skillStageId = prev.skillStageId
-  if (keepNote && prev.notesUpdatedAt) {
-    fresh.notes = prev.notes
-    fresh.notesUpdatedAt = prev.notesUpdatedAt
+function rebuildBlock3(state: WorkoutPlanState, program: WorkoutProgram): WorkoutPlanState {
+  const all = program.days.flatMap((d) => [
+    ...(d.sessions ?? []).flatMap((s) => s.exercises),
+    ...(d.exercises ?? []),
+  ])
+  const used = new Set<string>()
+  const days: WorkoutDay[] = WEEKDAYS.map((title, i) => {
+    const item = BLOCK3_SEQUENCE[i]
+    const old = program.days.find((d) => d.dayNumber === i + 1)
+    const base = { id: old?.id ?? `day-${i + 1}`, dayNumber: i + 1, title, exercises: [] as Exercise[] }
+    if (!item) return { ...base, focus: 'מנוחה', isRest: true, sessions: [] }
+    const previous = all.filter((ex) => !used.has(ex.id))
+    const session = seedSessionKeepingIds(item.templateId, previous)
+    for (const ex of session.exercises) used.add(ex.id)
+    return { ...base, focus: FOCUS_BY_KIND[item.kind], isRest: false, sessions: [session] }
+  })
+  const now = new Date().toISOString()
+  const ids = new Set<string>(Object.values(BLOCK3_SEED_IDS))
+  return {
+    ...state,
+    programs: state.programs.map((p) =>
+      p.id === program.id ? { ...p, days, rxRev: BLOCK3_RX_REV, updatedAt: now } : p,
+    ),
+    templates: [
+      ...state.templates.filter((t) => !ids.has(t.id)),
+      ...structuredClone(SEED_WORKOUT_TEMPLATES)
+        .filter((t) => ids.has(t.id))
+        .map((t) => ({ ...t, updatedAt: now })),
+    ],
   }
-  return fresh
-}
-
-/**
- * Rev 4 on a Pull list, in place (order untouched): L-Sit Pull-ups →
- * Single-Arm Dumbbell Row, neutral/wide pull-ups → 3 × 15 ק"ג × 6.
- */
-export function patchPullListRev4(list: Exercise[]): { list: Exercise[]; changed: boolean } {
-  const row = pullSeedExercise(DUMBBELL_ROW_NAME)
-  const neutral = pullSeedExercise(NEUTRAL_VOLUME_NAME)
-  const rowKey = canonicalName(DUMBBELL_ROW_NAME)
-  let rowPlaced = list.some((e) => canonicalName(e.name) === rowKey)
-  let changed = false
-  const next = list.flatMap((ex): Exercise[] => {
-    if (L_SIT_PULL_RE.test(ex.name)) {
-      changed = true
-      if (rowPlaced) return []
-      rowPlaced = true
-      return [rev4Exercise(row, ex, false)]
-    }
-    if (NEUTRAL_VOLUME_LEGACY_RE.test(ex.name)) {
-      changed = true
-      return [rev4Exercise(neutral, ex, canonicalName(ex.name) === canonicalName(NEUTRAL_VOLUME_OLD_NAME))]
-    }
-    return [ex]
-  })
-  return { list: changed ? next : list, changed }
-}
-
-/**
- * Rev 6 on a Pull list, in place: the Archer Pull-ups row becomes the weighted
- * chin-up seed (same id, same index). Every other row — מתח בנים with its
- * saved 25 / 20 / 15, the dumbbell row, any custom order — is returned as is.
- * A list that already holds the chin-up just drops the Archer row.
- */
-export function patchPullListRev6(list: Exercise[]): { list: Exercise[]; changed: boolean } {
-  if (!list.some((ex) => ARCHER_PULL_RE.test(ex.name.trim()))) return { list, changed: false }
-  const chin = pullSeedExercise(CHINUP_WEIGHTED_NAME)
-  const chinKey = canonicalName(CHINUP_WEIGHTED_NAME)
-  let placed = list.some((e) => canonicalName(e.name) === chinKey)
-  const next = list.flatMap((ex): Exercise[] => {
-    if (!ARCHER_PULL_RE.test(ex.name.trim())) return [ex]
-    if (placed) return []
-    placed = true
-    return [rev4Exercise(chin, ex, false)]
-  })
-  return { list: next, changed: true }
-}
-
-function patchBlock3Rev6<S extends WorkoutPlanState>(state: S, programId: string): S {
-  const now = new Date().toISOString()
-  let changed = false
-  const programs = state.programs.map((p) => {
-    if (p.id !== programId) return p
-    let touched = false
-    const days = p.days.map((day) => {
-      let dayTouched = false
-      const sessions = (day.sessions ?? []).map((s) => {
-        const isPull = s.sourceTemplateId === BLOCK3_SEED_IDS.pull || sessionKind(s.name) === 'pull'
-        if (!isPull) return s
-        const patched = patchPullListRev6(s.exercises)
-        if (!patched.changed) return s
-        dayTouched = true
-        return { ...s, exercises: patched.list }
-      })
-      if (!dayTouched) return day
-      touched = true
-      return { ...day, sessions }
-    })
-    if (!touched) return p
-    changed = true
-    return { ...p, days, updatedAt: now }
-  })
-  const templates = state.templates.map((t) => {
-    if (t.id !== BLOCK3_SEED_IDS.pull) return t
-    const patched = patchPullListRev6(t.exercises)
-    if (!patched.changed) return t
-    changed = true
-    return { ...t, exercises: patched.list, updatedAt: now }
-  })
-  return changed ? { ...state, programs, templates } : state
-}
-
-function patchBlock3Rev4(
-  state: WorkoutPlanState,
-  program: WorkoutProgram,
-): WorkoutPlanState & { changed: boolean } {
-  const now = new Date().toISOString()
-  const days = program.days.map((day) => {
-    let touched = false
-    const sessions = (day.sessions ?? []).map((s) => {
-      const isPull = s.sourceTemplateId === BLOCK3_SEED_IDS.pull || sessionKind(s.name) === 'pull'
-      if (!isPull) return s
-      const patched = patchPullListRev4(s.exercises)
-      if (!patched.changed) return s
-      touched = true
-      return { ...s, exercises: patched.list }
-    })
-    return touched ? { ...day, sessions } : day
-  })
-  const programs = state.programs.map((p) =>
-    p.id === program.id ? { ...p, days, rxRev: BLOCK3_RX_REV, updatedAt: now } : p,
-  )
-  const templates = state.templates.map((t) => {
-    if (t.id !== BLOCK3_SEED_IDS.pull) return t
-    const patched = patchPullListRev4(t.exercises)
-    return patched.changed ? { ...t, exercises: patched.list, updatedAt: now } : t
-  })
-  return { ...state, programs, templates, changed: true }
-}
-
-function rebuildBlock3(
-  state: WorkoutPlanState,
-  program: WorkoutProgram,
-): WorkoutPlanState & { changed: boolean } {
-  const sessions = program.days.flatMap((d) => d.sessions ?? [])
-  const all = program.days.flatMap((d) => [...(d.sessions ?? []).flatMap((s) => s.exercises), ...(d.exercises ?? [])])
-  const previousOf = (kind: Exclude<DayKind, 'rest'>) =>
-    sessions.filter((s) => sessionKind(s.name) === kind).flatMap((s) => s.exercises)
-  // Rev 2: Combined 3 is rebuilt from the seed too (no duplicate weighted chin-up).
-  const combo: DaySession = seedSessionKeepingIds(
-    BLOCK3_SEED_IDS.combo,
-    previousOf('combo').length ? previousOf('combo') : all,
-  )
-
-  const days: WorkoutDay[] = OFFICIAL_WEEK.map((kind, i) => {
-    const dayNumber = i + 1
-    const old = program.days.find((d) => d.dayNumber === dayNumber)
-    const base = {
-      id: old?.id ?? `day-${dayNumber}`,
-      dayNumber,
-      title: WEEKDAYS[i],
-      exercises: [] as Exercise[],
-    }
-    if (kind === 'rest') return { ...base, focus: 'מנוחה', isRest: true, sessions: [] }
-    const session =
-      kind === 'combo'
-        ? { ...combo, id: uid(), exercises: combo.exercises.map((ex) => ({ ...ex })) }
-        : seedSessionKeepingIds(BLOCK3_SEED_IDS[kind], previousOf(kind))
-    return { ...base, focus: FOCUS_BY_KIND[kind], isRest: false, sessions: [session] }
-  })
-
-  const now = new Date().toISOString()
-  const programs = state.programs.map((p) =>
-    p.id === program.id ? { ...p, days, rxRev: BLOCK3_RX_REV, updatedAt: now } : p,
-  )
-  const templates = state.templates.map((t) => {
-    if (t.id !== BLOCK3_SEED_IDS.pull && t.id !== BLOCK3_SEED_IDS.push && t.id !== BLOCK3_SEED_IDS.combo) return t
-    const seed = SEED_WORKOUT_TEMPLATES.find((s) => s.id === t.id)
-    return seed ? { ...structuredClone(seed), name: seed.name, updatedAt: now } : t
-  })
-  return { ...state, programs, templates, changed: true }
 }
 
 /** Official Block 3 exercises (seed values, used to re-stamp stale saved defaults). */
 export function block3PrescribedExercises(): Exercise[] {
   const ids = new Set<string>(Object.values(BLOCK3_SEED_IDS))
-  return SEED_WORKOUT_TEMPLATES.filter((t) => ids.has(t.id)).flatMap((t) => t.exercises)
+  const byName = new Map<string, Exercise>()
+  for (const ex of SEED_WORKOUT_TEMPLATES.filter((t) => ids.has(t.id)).flatMap((t) => t.exercises)) {
+    if (!ex.fixedPrescription && !byName.has(ex.name)) byName.set(ex.name, ex)
+  }
+  return [...byName.values()]
 }
 
-/** Seed lineup of a Block 3 workout (pull / push / combo). */
-export function block3SeedExercises(kind: 'pull' | 'push' | 'combo'): Exercise[] {
+/** Seed lineup of a Block 3 workout. */
+export function block3SeedExercises(kind: keyof typeof BLOCK3_SEED_IDS): Exercise[] {
   return SEED_WORKOUT_TEMPLATES.find((t) => t.id === BLOCK3_SEED_IDS[kind])?.exercises ?? []
 }

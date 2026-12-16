@@ -19,6 +19,7 @@ import {
 } from 'lucide-react'
 import { PageHeader } from '../components/layout/PageHeader'
 import { MorningRoutinePanel } from '../components/morning/MorningRoutinePanel'
+import { HabitsPanel } from '../components/tips/HabitsPanel'
 import { Button } from '../components/ui/button'
 import { SegmentedTabs } from '../components/ui/SegmentedTabs'
 import { TipActionsMenu } from '../components/tips/TipActionsMenu'
@@ -241,7 +242,7 @@ function TipsNotesPanel() {
             <Lightbulb className="mx-auto size-8 text-amber-500" strokeWidth={1.75} />
             <p className="mt-2 font-semibold text-text">אין עדיין קטגוריות</p>
             <p className="mt-1 text-sm text-muted">
-              צור קטגוריה, למשל "פוזינג אקטיבי", והוסף לה דגשים.
+              צור קטגוריה, למשל "התאוששות", והוסף לה דגשים.
             </p>
             <Button className="mt-4" variant="accent" onClick={() => setCategoryTarget('')}>
               <Plus className="size-4" strokeWidth={2.25} />
@@ -414,7 +415,7 @@ function TipsNotesPanel() {
           className="flex items-center justify-center gap-1.5 py-2 text-xs text-muted transition hover:text-text"
         >
           <CalendarCheck className="size-3.5" strokeWidth={2} />
-          מעקב שגרות והרגלים
+          מעקב שגרות בזמנים קבועים
         </Link>
       </div>
 
@@ -460,17 +461,25 @@ function TipsNotesPanel() {
   )
 }
 
-type TipsTab = 'morning' | 'notes'
+type TipsTab = 'morning' | 'habits' | 'notes'
 
 const TABS: { id: TipsTab; label: string }[] = [
   { id: 'morning', label: 'שגרת בוקר' },
+  { id: 'habits', label: 'הרגלים' },
   { id: 'notes', label: 'דגשים' },
 ]
 
-/** "שגרת בוקר ודגשים": morning micro-routine (default) + the fitness tips. */
+const SUBTITLES: Record<TipsTab, string> = {
+  morning: 'מיקרו-שגרה של כ-6 דקות לפני האימון',
+  habits: 'הרגלי אורח חיים קבועים',
+  notes: 'דגשי ביצוע, טכניקה וחימום',
+}
+
+/** "שגרות והרגלים": morning micro-routine (default), fixed habits and the fitness tips. */
 export function TipsPage() {
   const [params, setParams] = useSearchParams()
-  const tab: TipsTab = params.get('tab') === 'notes' ? 'notes' : 'morning'
+  const requested = params.get('tab')
+  const tab: TipsTab = requested === 'notes' || requested === 'habits' ? requested : 'morning'
 
   function select(next: TipsTab) {
     const nextParams = new URLSearchParams(params)
@@ -482,16 +491,12 @@ export function TipsPage() {
   return (
     <>
       <PageHeader
-        title="שגרת בוקר ודגשים"
-        subtitle={
-          tab === 'morning'
-            ? 'מיקרו-שגרה של כ-6 דקות לפני האימון'
-            : 'דגשי ביצוע, טכניקה וחימום — תמיד בהישג יד'
-        }
+        title="שגרות והרגלים"
+        subtitle={SUBTITLES[tab]}
       />
       <div className="space-y-4 px-4 py-5" dir="rtl">
         <SegmentedTabs label="תצוגה" options={TABS} value={tab} onChange={select} />
-        {tab === 'morning' ? <MorningRoutinePanel /> : <TipsNotesPanel />}
+        {tab === 'morning' ? <MorningRoutinePanel /> : tab === 'habits' ? <HabitsPanel /> : <TipsNotesPanel />}
       </div>
     </>
   )

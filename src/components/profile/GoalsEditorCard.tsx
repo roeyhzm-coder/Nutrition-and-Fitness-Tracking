@@ -22,7 +22,7 @@ function toForm(
     protein: displayDecimal(macros.protein),
     carbs: displayDecimal(macros.carbs),
     fats: displayDecimal(macros.fats),
-    weeklyWorkoutTarget: displayDecimal(weekly || 5),
+    weeklyWorkoutTarget: displayDecimal(weekly || 4),
     aiCheckinIntervalDays: displayDecimal(intervalDays || 28),
   }
 }
@@ -85,7 +85,7 @@ export function GoalsEditorCard() {
   }
 
   return (
-    <Card title={`הגדרת יעדים אישיים · ${PHASE_LABELS[phase]}`}>
+    <Card title={`יעדי תזונה ושבוע · ${PHASE_LABELS[phase]}`}>
       <div className="mb-4">
         <NutritionPhasePicker />
       </div>
@@ -99,7 +99,7 @@ export function GoalsEditorCard() {
             carbs: parseDecimal(form.carbs) ?? 0,
             fats: parseDecimal(form.fats) ?? 0,
           })
-          const weekly = Math.max(1, parseInteger(form.weeklyWorkoutTarget) ?? 5)
+          const weekly = Math.max(1, parseInteger(form.weeklyWorkoutTarget) ?? 4)
           const interval = Math.min(
             365,
             Math.max(1, parseInteger(form.aiCheckinIntervalDays) ?? 28),
@@ -123,7 +123,7 @@ export function GoalsEditorCard() {
           {field('fats', 'שומן (ג׳)', 2)}
         </div>
         <label className="block text-xs text-muted">
-          יעד אימונים שבועי
+          יעד אימונים שבועי (בסיס, מעליו בונוס)
           <NumericInput
             decimals={0}
             value={form.weeklyWorkoutTarget}
@@ -165,7 +165,7 @@ export function GoalsEditorCard() {
           ))}
         </div>
         <p className="text-[10px] text-muted">
-          יעדי המאקרו נשמרים לשלב {PHASE_LABELS[phase]} הפעיל. יעד האימונים
+          יעדי המאקרו נשמרים למחזור הפעיל ({PHASE_LABELS[phase]}). יעד האימונים
           משמש את מעקב העקביות בדשבורד. תזכורת ה-AI בדשבורד משתמשת במרווח
           שנשמר כאן.
         </p>

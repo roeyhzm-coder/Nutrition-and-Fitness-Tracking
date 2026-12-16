@@ -22,7 +22,7 @@ export default function App() {
               <Route path="tips" element={<TipsPage />} />
               <Route path="routines" element={<RoutinesPage />} />
               <Route path="profile" element={<ProfilePage />} />
-              <Route path="habits" element={<Navigate to="/routines" replace />} />
+              <Route path="habits" element={<Navigate to="/tips?tab=habits" replace />} />
               <Route path="export" element={<Navigate to="/profile#export" replace />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>

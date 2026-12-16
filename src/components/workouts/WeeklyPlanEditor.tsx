@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
-import { WEEKDAYS } from '../../lib/types'
+import { sequenceLine } from '../../lib/trainingSequence'
 import { DayPlanSelect } from './WeeklyPlanParts'
 
 export function WeeklyPlanEditor() {
@@ -19,10 +19,10 @@ export function WeeklyPlanEditor() {
       >
         <div className="min-w-0 flex-1">
           <h2 className="font-display text-base font-semibold tracking-tight text-slate-900">
-            תוכנית ברירת מחדל לשבוע
+            סדר האימונים ברצף
           </h2>
           <p className="mt-0.5 text-xs text-muted">
-            קובע איזה אימון משויך לכל יום כברירת מחדל.
+            {sequenceLine(workoutDays) || 'עוד לא נבחרו אימונים'}
           </p>
         </div>
         <ChevronDown
@@ -41,7 +41,7 @@ export function WeeklyPlanEditor() {
         <div className="overflow-hidden">
           <div className="space-y-3 px-4 pb-4">
             <p className="text-xs text-muted">
-              אפשר לבצע כל אימון בכל יום בלי להמתין ליום המתוכנן.
+              האימון הבא הוא תמיד הבא ברצף, בלי קשר ליום בשבוע. מקום שמוגדר כמנוחה לא נכלל ברצף.
             </p>
             <ul className="space-y-3">
               {workoutDays.map((day) => (
@@ -49,9 +49,6 @@ export function WeeklyPlanEditor() {
                   key={day.id}
                   className="rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5"
                 >
-                  <p className="mb-1 text-xs font-semibold text-text">
-                    {WEEKDAYS[day.dayNumber - 1]}
-                  </p>
                   <DayPlanSelect day={day} />
                 </li>
               ))}
