@@ -4,7 +4,8 @@
  * notes), so a rename never resets saved weights or splits history.
  */
 export const EXERCISE_RENAMES: readonly { from: RegExp; to: string }[] = [
-  { from: /^מתח באחיזה ניטרלית או רחבה(\s*\(נפח מבוקר\))?$/, to: 'מתח בנים' },
+  // Approved by the user on 2026-12-16. The neutral / wide grip pull-up stays a separate exercise.
+  { from: /^מתח כבד בפרונציה(\s*\(פירמידה הפוכה\))?$/, to: 'מתח בנים' },
 ]
 
 function cleanName(name: string): string {

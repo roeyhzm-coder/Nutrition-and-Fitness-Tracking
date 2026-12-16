@@ -9,17 +9,18 @@ const TONE: Record<TrendStatus, string> = {
   watch: 'bg-slate-50 text-slate-700',
   high: 'bg-amber-50 text-amber-900',
   low: 'bg-amber-50 text-amber-900',
+  rebound: 'bg-blue-50 text-blue-900',
   insufficient_data: 'bg-slate-50 text-slate-600',
 }
 
 /** 7-day average, weekly pace inside the cycle's range and the action that follows. */
 export function WeightTrendCard() {
-  const { weightLogs, phase, coach } = useAppData()
+  const { weightLogs, phase, coach, consistencyWeekNotes } = useAppData()
   const today = useTodayKey()
   const { rateMinKg, rateMaxKg } = coach.cycle
   const trend = useMemo(
-    () => computeWeightTrend(weightLogs, { phaseType: phase, rateMinKg, rateMaxKg }, today),
-    [weightLogs, phase, rateMinKg, rateMaxKg, today],
+    () => computeWeightTrend(weightLogs, { phaseType: phase, rateMinKg, rateMaxKg, weekNotes: consistencyWeekNotes }, today),
+    [weightLogs, phase, rateMinKg, rateMaxKg, consistencyWeekNotes, today],
   )
   const { rateMin, rateMax, weeklyRate } = trend
 
@@ -66,6 +67,7 @@ export function WeightTrendCard() {
       <div className={`mt-3 rounded-xl px-3 py-2.5 text-sm ${TONE[trend.status]}`}>
         <p className="font-bold">{trend.statusLabel}</p>
         <p className="mt-0.5">{trend.action}</p>
+        <p className="mt-1 text-xs opacity-80">{trend.reason}</p>
       </div>
     </Card>
   )

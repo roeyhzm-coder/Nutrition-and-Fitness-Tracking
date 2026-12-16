@@ -6,6 +6,7 @@ import { BodyFatTrackerCard } from '../components/profile/BodyFatTrackerCard'
 import { GoalDefinitionCard } from '../components/profile/GoalDefinitionCard'
 import { NameMergeCard } from '../components/profile/NameMergeCard'
 import { ProgressPhotosCard } from '../components/profile/ProgressPhotosCard'
+import { SyncCheckCard } from '../components/profile/SyncCheckCard'
 import { GoalsEditorCard } from '../components/profile/GoalsEditorCard'
 import { LifestyleCard } from '../components/dashboard/LifestyleCard'
 import { AiExportPanel } from '../components/export/AiExportPanel'
@@ -47,6 +48,9 @@ export function ProfilePage() {
         </section>
         <section id="exercise-names">
           <NameMergeCard />
+        </section>
+        <section id="sync-check">
+          <SyncCheckCard />
         </section>
         <section id="export">
           <AiExportPanel />

@@ -1,4 +1,5 @@
 import { isSupabaseConfigured, supabase } from './supabase'
+import { isSyncCheckId } from './syncCheckId'
 import { uid } from './types'
 
 const SHARED_OWNER_ID = 'primary'
@@ -193,6 +194,7 @@ function toRow(entry: BodyMeasurement): BodyMeasurementRow {
 }
 
 function fromRow(row: BodyMeasurementRow): BodyMeasurement | null {
+  if (isSyncCheckId(row.id)) return null
   return normalizeBodyMeasurement({
     id: row.id,
     user_id: row.user_id,

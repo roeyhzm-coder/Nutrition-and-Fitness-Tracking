@@ -15,6 +15,8 @@ import type {
 import { workoutPerformedOn } from './caloriesBurned'
 
 export type DynamicExportInput = {
+  /** Full stored state, read back by the import (see backup.ts). */
+  backup?: { version: number; data: Record<string, unknown> }
   generatedAt?: string
   workoutLogs?: WorkoutLog[]
   workoutTemplates?: WorkoutTemplate[]
@@ -255,6 +257,7 @@ export function buildExportJson(input: DynamicExportInput): string {
   return JSON.stringify(
     {
       generatedAt,
+      ...(input.backup ? { backup: input.backup } : {}),
       body_measurements_history: entities.body_measurements_history ?? [],
       entities,
     },

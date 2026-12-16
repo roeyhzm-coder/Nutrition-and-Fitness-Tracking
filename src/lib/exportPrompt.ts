@@ -52,9 +52,7 @@ import {
   formatBodyLogSection,
   formatDatedFat,
   latestBodyStats,
-  normalizeBodyLog,
   type BodyLogEntry,
-  type BodyLogState,
 } from './bodyLog'
 import {
   buildBenchmarkCandidates,
@@ -64,7 +62,7 @@ import {
 } from './blockCycle'
 import { focusSkillItems } from './skillWorkout'
 import { buildStrengthRowsFromLogs, formatStrengthDelta } from './blockStrength'
-import { formatHabitsSection, livePhotos, normalizeCoach, type CoachState } from './coach'
+import { formatHabitsSection, livePhotos, type CoachState } from './coach'
 import { formatDeloadSection } from './deloadSignals'
 import { LOW_ENERGY_RULE } from './sequenceRules'
 import {
@@ -660,6 +658,7 @@ function bodySection(input: AiExportInput): string {
     phaseType: input.phase,
     rateMinKg: coach.cycle.rateMinKg,
     rateMaxKg: coach.cycle.rateMaxKg,
+    weekNotes: input.consistencyWeekNotes,
   })
   const avg14 = rollingWeightAverage(weightLogs, 14)
   const fat = bodyLogHistory.some((e) => e.bodyFatPct != null)
@@ -706,7 +705,7 @@ function bodySection(input: AiExportInput): string {
       '## מגמת משקל וכלל ההחלטה',
       `- ממוצע 7 ימים: ${fmtNum(trend.avg7d, 2)} ק״ג (${trend.count7d} שקילות)${avg14 != null ? ` | ממוצע 14 ימים: ${fmtNum(avg14, 2)} ק״ג` : ''}`,
       `- קצב שבועי: ${fmtSigned(trend.weeklyRate)} ק״ג | שבוע קודם: ${fmtSigned(trend.prevWeeklyRate)} ק״ג | טווח תקין: ${trend.targetRateLabel}`,
-      `- מצב: ${trend.statusLabel} | פעולה: ${trend.action}`,
+      `- מצב: ${trend.statusLabel} | פעולה: ${trend.action} | סיבה: ${trend.reason}`,
       input.phase === 'bulk' ? `- כלל: ${WEIGHT_DECISION_RULE}` : '',
       '- "חריגה" היא רק כשהקצב מחוץ לטווח שבועיים ברצף. שבוע בודד הוא רעש.',
     ]
@@ -913,22 +912,6 @@ export type ImportPayload = {
   recipes?: Array<Partial<Recipe> & { name: string }>
   body_measurements_history?: unknown
   entities?: Record<string, unknown>
-}
-
-function firstRow(value: unknown): unknown {
-  return Array.isArray(value) ? value[0] : undefined
-}
-
-/** Goal, cycle, habits, sequence, workout extras, merges and the body log of a JSON backup. */
-export function parseImportSyncedState(raw: string): { coach: CoachState | null; bodyLog: BodyLogState | null } {
-  const data: unknown = JSON.parse(raw)
-  const entities = (data && typeof data === 'object' ? (data as ImportPayload).entities : undefined) ?? {}
-  const coach = firstRow(entities.coach)
-  const bodyLog = firstRow(entities.bodyLog)
-  return {
-    coach: coach ? normalizeCoach(coach) : null,
-    bodyLog: bodyLog ? normalizeBodyLog(bodyLog) : null,
-  }
 }
 
 export function parseImportJson(raw: string): {

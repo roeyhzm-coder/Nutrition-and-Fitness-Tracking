@@ -7,6 +7,7 @@ import {
   type CatalogFood,
 } from './foodCatalog'
 import { supabase } from './supabase'
+import { isSyncCheckId } from './syncCheckId'
 import type { ServingUnit } from './types'
 
 export type { IsraeliFood } from '../data/foods'
@@ -89,7 +90,7 @@ function mergeRemoteCustomFoods(remote: IsraeliFood[]) {
     loadCustomIsraeliFoods().map((item) => [item.id, item] as const),
   )
   for (const food of remote) {
-    if (!isCustomIsraeliFood(food)) continue
+    if (!isCustomIsraeliFood(food) || isSyncCheckId(food.id)) continue
     byId.set(food.id, { ...food, is_custom: true, is_system: false })
   }
   persistCustomIsraeliFoods([...byId.values()])
@@ -252,6 +253,16 @@ function normalizeRow(row: Record<string, unknown>): IsraeliFood {
 
 const CUSTOM_SELECT =
   'id,name,category,brand,calories_per_100g,protein_per_100g,carbs_per_100g,fat_per_100g,portions,is_system,is_custom'
+
+/** Upload personal foods that exist only on this device (cloud rows are never overwritten). */
+export async function uploadCustomIsraeliFoods(): Promise<void> {
+  const foods = loadCustomIsraeliFoods()
+  if (!supabase || !foods.length) return
+  const { error } = await supabase
+    .from('israeli_foods')
+    .upsert(foods.map(customPayload), { onConflict: 'id', ignoreDuplicates: true })
+  if (error) console.error('[israeliFoods] custom upload failed', error.message)
+}
 
 export async function fetchCustomIsraeliFoods(): Promise<IsraeliFood[]> {
   if (supabase) {
@@ -437,6 +448,8 @@ export async function seedIsraeliFoodsOnce() {
   }
   const result = await seedIsraeliFoods()
   if (!result.error) {
+    // Foods added while the table was missing live only here.
+    await uploadCustomIsraeliFoods()
     try {
       localStorage.setItem(SEED_FLAG, String(allIsraeliFoods().length))
     } catch {

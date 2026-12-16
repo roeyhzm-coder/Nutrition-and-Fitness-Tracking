@@ -1,8 +1,8 @@
 import { useMemo, useRef, useState } from 'react'
-import { buildAiExportPrompt, buildWeeklyCountRows, parseImportJson, parseImportSyncedState } from '../../lib/exportPrompt'
+import { buildAiExportPrompt, buildWeeklyCountRows, parseImportJson } from '../../lib/exportPrompt'
 import { buildExportJson, downloadTextFile } from '../../lib/dynamicExport'
 import { liveBlockReports } from '../../lib/blockReport'
-import { extractBodyMeasurementsHistory } from '../../lib/bodyMeasurements'
+import { type BackupData, backupDataFromFile, backupSummary, readBackupData, restoreBackup } from '../../lib/backup'
 import { localDateKey } from '../../lib/types'
 import { useAppData } from '../../context/AppDataContext'
 import { useWorkoutSession } from '../../context/WorkoutSessionContext'
@@ -41,7 +41,6 @@ export function AiExportPanel() {
     bodyLog,
     coach,
     weekStartsOn,
-    importSyncedState,
   } = useAppData()
   const { workoutLogs } = useWorkoutSession()
   const [copied, setCopied] = useState(false)
@@ -113,6 +112,8 @@ export function AiExportPanel() {
 
   function exportJsonFile() {
     const json = buildExportJson({
+      // Everything the app stores, as stored: this is what the import reads back.
+      backup: { version: 1, data: readBackupData((key) => localStorage.getItem(key)) },
       generatedAt: new Date().toISOString(),
       workoutLogs,
       workoutTemplates,
@@ -137,7 +138,6 @@ export function AiExportPanel() {
         weekStartsOn,
       }),
       monthlyBodyLog: bodyLogHistory.map(({ source: _source, ...entry }) => entry),
-      // Full synced records: these two are read back by the import.
       coach: [coach],
       bodyLog: [bodyLog],
       blockReports: liveBlockReports(skillTree.blockReports),
@@ -162,21 +162,39 @@ export function AiExportPanel() {
   function importJsonFile(file: File) {
     void file.text().then((raw) => {
       try {
-        const parsed = parseImportJson(raw)
-        const history =
-          parsed.bodyMeasurements.length > 0
-            ? parsed.bodyMeasurements
-            : extractBodyMeasurementsHistory(JSON.parse(raw))
-        importMealsAndRecipes(parsed.savedMeals, parsed.recipes, history)
-        const synced = parseImportSyncedState(raw)
-        importSyncedState(synced)
+        const backup = backupDataFromFile(raw)
+        if (backup) restoreAll(raw, backup)
+        else importMeals(raw)
+      } catch (err) {
         setImportNotice(
-          `יובאו מדידות היסטוריה (${history.length}) · ${parsed.savedMeals.length} ארוחות · ${parsed.recipes.length} מתכונים${synced.coach ? ' · יעד, מחזור והרגלים' : ''}${synced.bodyLog ? ' · מדידות חודשיות' : ''}`,
+          err instanceof DOMException
+            ? 'אין מספיק מקום במכשיר לשחזור. שום דבר לא השתנה.'
+            : 'הקובץ לא תקין. בדוק אותו ונסה שוב.',
         )
-      } catch {
-        setImportNotice('JSON לא תקין. בדוק את הקובץ ונסה שוב.')
       }
     })
+  }
+
+  /** Older files keep meals, recipes and measurements outside the backup part. */
+  function importMeals(raw: string) {
+    const parsed = parseImportJson(raw)
+    importMealsAndRecipes(parsed.savedMeals, parsed.recipes, parsed.bodyMeasurements)
+    setImportNotice(
+      `יובאו ${parsed.savedMeals.length} ארוחות · ${parsed.recipes.length} מתכונים · ${parsed.bodyMeasurements.length} מדידות`,
+    )
+  }
+
+  function restoreAll(raw: string, data: BackupData) {
+    const legacy = parseImportJson(raw)
+    const withLegacy: BackupData = {
+      ...(legacy.savedMeals.length ? { user_preset_meals: legacy.savedMeals } : {}),
+      ...(legacy.recipes.length ? { 'tn.recipes.live.v1': legacy.recipes } : {}),
+      ...(legacy.bodyMeasurements.length ? { 'tn.bodyMeasurements.v1': legacy.bodyMeasurements } : {}),
+      ...data,
+    }
+    const { after } = restoreBackup(withLegacy)
+    window.alert(`הגיבוי שוחזר. במכשיר עכשיו: ${backupSummary(after)}. האפליקציה תיטען מחדש.`)
+    window.location.reload()
   }
 
   async function copy() {
@@ -195,7 +213,8 @@ export function AiExportPanel() {
     <Card title="ייצוא נתונים">
       <p className="mb-3 text-sm text-muted">
         הפרומפט מתחיל בהגדרת היעד, ואחריה מדדים, מחזור, עקביות, תוכנית, כוח, מיומנויות, הרגלים
-        וסימני דילואד. קובץ ה-JSON הוא גיבוי של הנתונים.
+        וסימני דילואד. קובץ ה-JSON הוא גיבוי
+        מלא של כל הנתונים (בלי התמונות וסיסמת התמונות). ייבוא ממזג לפי מזהה ולא מוחק דבר.
       </p>
       <Button className="w-full" variant="accent" onClick={copy}>
         {copied ? 'הועתק ✓' : 'העתק פרומפט AI'}

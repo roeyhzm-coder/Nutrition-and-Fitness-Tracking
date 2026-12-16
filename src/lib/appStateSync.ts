@@ -112,6 +112,8 @@ export function isMobileClient() {
 export type PushAppStateResult = {
   ok: boolean
   error?: string
+  /** The main row was saved, but one of the side tables was not. */
+  partialError?: string
   foodLogs: number
   savedMeals: number
   recipes: number
@@ -385,6 +387,13 @@ async function selectRow(
   return data as unknown as Record<string, unknown>
 }
 
+/** True only when the cloud answered and holds no saved state at all. */
+export async function isCloudEmpty(): Promise<boolean> {
+  if (!supabase) return false
+  const { data, error } = await supabase.from('app_state').select('owner_id').limit(1)
+  return !error && data.length === 0
+}
+
 async function pullFromTable(
   table: 'app_state' | 'client_app_state',
 ): Promise<SyncedAppState | null> {
@@ -578,6 +587,7 @@ export async function pushAppState(
   const updatedAt = new Date().toISOString()
   const payloads = buildNutritionPayloads(state, updatedAt)
   const errors: string[] = []
+  const partial: string[] = []
   let wroteNutrition = false
 
   for (const payload of payloads) {
@@ -624,16 +634,23 @@ export async function pushAppState(
   if (profileError) {
     console.error('[appStateSync] user_profile upsert failed', profileError)
     errors.push(`user_profile: ${profileError.message}`)
+    partial.push('הפרופיל')
   }
 
   if (state.bodyMeasurements?.length) {
     const wroteHistory = await pushBodyMeasurements(state.bodyMeasurements)
-    if (!wroteHistory) errors.push('body_measurements: upsert failed')
+    if (!wroteHistory) {
+      errors.push('body_measurements: upsert failed')
+      partial.push('מדידות הגוף')
+    }
   }
 
   if (state.savedMeals) {
     const wroteMeals = await pushUserSavedMeals(state.savedMeals)
-    if (!wroteMeals) errors.push('user_saved_meals: upsert failed')
+    if (!wroteMeals) {
+      errors.push('user_saved_meals: upsert failed')
+      partial.push('הארוחות השמורות')
+    }
   }
 
   if (!wroteNutrition) {
@@ -643,7 +660,11 @@ export async function pushAppState(
   }
 
   markNutritionCloudAck()
-  return { ok: true, ...counts }
+  return {
+    ok: true,
+    ...(partial.length ? { partialError: `לא נשמרו בענן: ${partial.join(', ')}` } : {}),
+    ...counts,
+  }
 }
 
 export function subscribeSharedSync(

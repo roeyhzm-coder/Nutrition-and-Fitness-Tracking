@@ -299,6 +299,9 @@ export function foldBodyMeasurements(
   const now = new Date().toISOString()
   for (const [date, m] of byDate) {
     const fat = round2(m.bodyFatPercentage)
+    // Derived entries carry the measurement's own time: on a new device they must
+    // never look newer than an edit of the same entry that is still in the cloud.
+    const measuredAt = new Date(m.recordedAt).toISOString()
     const incoming = {
       waistCm: round2(m.waistCircumferenceCm),
       neckCm: round2(m.neckCircumferenceCm),
@@ -314,8 +317,8 @@ export function foldBodyMeasurements(
       }
       if (target.bodyFatPct == null && fat != null) patch.bodyFatPct = fat
       if (!Object.keys(patch).length) continue
-      const { source: _source, ...base } = target
-      next = { ...(next ?? state), [target.id]: { ...base, ...patch, updatedAt: now } }
+      const { source, ...base } = target
+      next = { ...(next ?? state), [target.id]: { ...base, ...patch, updatedAt: source ? measuredAt : now } }
       continue
     }
     const id = `${FOLD_PREFIX}${date}`
@@ -330,7 +333,7 @@ export function foldBodyMeasurements(
       navyFatPct: fat,
       weightKg: incoming.weightKg,
       note: 'מדידת פרופיל (חיל הים)',
-      updatedAt: now,
+      updatedAt: measuredAt,
     }
     if (!hasAnyMeasure(entry)) continue
     next = { ...(next ?? state), [id]: entry }

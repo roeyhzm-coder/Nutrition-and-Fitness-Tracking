@@ -11,7 +11,9 @@ import { buildBenchmarkCandidates, withBlockBaseline } from '../src/lib/blockCyc
 import { bodyLogHistory, shoulderWaistRatio, type BodyLogState } from '../src/lib/bodyLog'
 import { createDefaultCoach, mergeCoach, normalizeCoach, outsideVolumeLine, liveHabits } from '../src/lib/coach'
 import { deloadStatus } from '../src/lib/deloadSignals'
-import { buildAiExportPrompt, buildWeeklyCountRows, parseImportSyncedState } from '../src/lib/exportPrompt'
+import { addRestoredToRemote, backupDataFromFile, mergeBackup, type BackupData } from '../src/lib/backup'
+import { computeWeightTrend as trendOf } from '../src/lib/weightAnalytics'
+import { buildAiExportPrompt, buildWeeklyCountRows } from '../src/lib/exportPrompt'
 import { buildExportJson } from '../src/lib/dynamicExport'
 import { createDefaultMorningState } from '../src/lib/morningRoutine'
 import { answerMerge, mergeCandidates } from '../src/lib/nameMerge'
@@ -130,8 +132,8 @@ check('a prefilled 12 kg before weeks of 5.5 is not the opening', opened?.baseli
 
 // --- merges: offered, never applied alone
 const dup = [
-  log(daysAgo(50), 'משיכה 1', [['מתח כבד בפרונציה', [[20, 5]]]]),
-  log(daysAgo(45), 'משיכה 1', [['מתח כבד פרונציה', [[20, 5]]]]),
+  log(daysAgo(50), 'משיכה 1', [['מתח אוסטרלי בפרונציה', [[20, 5]]]]),
+  log(daysAgo(45), 'משיכה 1', [['מתח אוסטרלי פרונציה', [[20, 5]]]]),
 ]
 const offers = mergeCandidates(dup, days, {})
 check('similar names are offered', offers.length > 0, offers.map((o) => `${o.from} → ${o.to}`).join(' | '))
@@ -142,6 +144,8 @@ if (offers[0]) {
   check('approved merge resolves to one name', resolveExerciseAlias(offers[0].from) === offers[0].to)
   setApprovedMerges([])
 }
+
+check('the heavy pronated pull-up is מתח בנים, the neutral / wide one is not', resolveExerciseAlias('מתח כבד בפרונציה (פירמידה הפוכה)') === 'מתח בנים' && resolveExerciseAlias('מתח באחיזה ניטרלית או רחבה (נפח מבוקר)') !== 'מתח בנים')
 
 // --- deload
 const pains = [log(daysAgo(4), names[0]!, []), log(daysAgo(1), names[1]!, [])]
@@ -211,9 +215,41 @@ check('the running week is neutral', prompt.includes(`השבוע הנוכחי (�
 check('minimum versions are listed', prompt.includes('גרסאות מינימום (נספרות כאימון): 1'))
 
 // --- JSON round trip
-const restored = parseImportSyncedState(buildExportJson({ coach: [coach], bodyLog: [bodyLog] }))
-check('JSON keeps goal, habits, extras and calf', JSON.stringify(restored.coach) === JSON.stringify(normalizeCoach(coach)) && restored.bodyLog?.a?.calfCm === 36)
-check('import never overwrites newer data', mergeCoach(normalizeCoach(coach), restored.coach!).workoutMeta[minimalLog.id]?.minimal === true)
+const stored: BackupData = {
+  'tn.workoutLogs.v1': [minimalLog],
+  'tn.setLogs': setLogs,
+  'tn.weightLogs': [{ id: 'w1', weightKg: 72, loggedAt: '2026-12-01T08:00:00.000Z' }],
+  'tn.coach.v1': coach,
+  'tn.bodyLog.v1': bodyLog,
+  'tn.profile.v1': { heightCm: 180 },
+}
+const fromFile = backupDataFromFile(buildExportJson({ backup: { version: 1, data: stored } }))!
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+check('backup file holds every stored value', same(fromFile, JSON.parse(JSON.stringify(stored))))
+const wiped = mergeBackup({ 'tn.weightLogs': [{ id: 'seed-weight-x', weightKg: 70, loggedAt: '2026-10-08' }] }, fromFile)
+check('import into a wiped device restores it exactly', Object.keys(wiped).length === Object.keys(fromFile).length && Object.keys(fromFile).every((k) => same(wiped[k], fromFile[k])))
+const again = mergeBackup(wiped, fromFile)
+check('importing twice adds nothing', same(again['tn.setLogs'], fromFile['tn.setLogs']) && same(again['tn.workoutLogs.v1'], fromFile['tn.workoutLogs.v1']) && same(again['tn.weightLogs'], fromFile['tn.weightLogs']))
+const edited = mergeBackup({ ...wiped, 'tn.weightLogs': [{ id: 'w1', weightKg: 73, loggedAt: '2026-12-01T08:00:00.000Z' }, { id: 'w2', weightKg: 74, loggedAt: '2026-12-02T08:00:00.000Z' }] }, fromFile)
+check('import keeps newer device entries', same((edited['tn.weightLogs'] as Array<{ weightKg: number }>).map((w) => w.weightKg), [73, 74]))
+const legacyFile = backupDataFromFile(buildExportJson({ coach: [coach], bodyLog: [bodyLog], setLogs }))!
+check('older export files still import', same(legacyFile['tn.coach.v1'], JSON.parse(JSON.stringify(coach))) && (legacyFile['tn.setLogs'] as unknown[]).length === setLogs.length)
+check('unrelated file is not taken for a backup', backupDataFromFile('{"savedMeals":[]}') === null)
+const cloudState = { foodCategories: [], weightLogs: [{ id: 'cloud', weightKg: 75, loggedAt: 'x' }], consistencyDayMarks: {} } as unknown as Parameters<typeof addRestoredToRemote>[0]
+const localState = { foodCategories: [], weightLogs: [{ id: 'own', weightKg: 70, loggedAt: 'x' }], consistencyDayMarks: {} } as unknown as Parameters<typeof addRestoredToRemote>[1]
+check('cloud entries survive a restore', same(addRestoredToRemote(cloudState, localState).weightLogs?.map((w) => w.id), ['cloud', 'own']))
+
+// --- Weight advice pauses after a drop or illness
+const daysBefore = (n: number) => new Date(Date.UTC(2026, 11, 16 - n)).toISOString().slice(0, 10)
+const series = (kg: (daysAgo: number) => number) => Array.from({ length: 35 }, (_, n) => ({ id: String(n), weightKg: kg(n), loggedAt: daysBefore(n) + 'T08:00:00' }))
+const bulk = { phaseType: 'bulk' as const, rateMinKg: 0.1, rateMaxKg: 0.25 }
+const fast = series((n) => 75 - n * 0.07)
+check('two fast weeks in a row give advice with a reason', trendOf(fast, bulk, '2026-12-16').status === 'high' && trendOf(fast, bulk, '2026-12-16').reason.includes('שבועיים ברצף'))
+const dropped = series((n) => (n === 15 ? 72.5 : 75 - n * 0.07))
+check('a drop over 1 kg in three weeks pauses advice', trendOf(dropped, bulk, '2026-12-16').status === 'rebound')
+const note = (start: string, text: string) => ({ ...bulk, weekNotes: { [start]: { text, updatedAt: start } } })
+check('a sick week in three weeks pauses advice', trendOf(fast, note('2026-11-29', 'הייתי חולה'), '2026-12-16').status === 'rebound')
+check('an old sick week or another note does not', trendOf(fast, note('2026-11-01', 'חולה'), '2026-12-16').status === 'high' && trendOf(fast, note('2026-11-29', 'עבודה, חומוס'), '2026-12-16').status === 'high')
 
 if (process.env.DUMP) console.log(`\n${prompt}`)
 console.log(failures ? `\n${failures} check(s) failed` : '\nall checks passed')

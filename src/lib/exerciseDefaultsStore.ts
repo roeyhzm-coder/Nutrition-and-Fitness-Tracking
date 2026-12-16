@@ -12,6 +12,7 @@ import {
   type ExerciseDefaultValues,
 } from './exerciseDefaults'
 import { isSupabaseConfigured, supabase } from './supabase'
+import { isSyncCheckId } from './syncCheckId'
 import type {
   Exercise,
   ExerciseDefaultSet,
@@ -270,7 +271,7 @@ export async function pullExerciseDefaults(): Promise<ExerciseDefaultsMap | null
     const map: ExerciseDefaultsMap = {}
     for (const raw of (data ?? []) as unknown[]) {
       const row = normalizeRow(raw)
-      if (row) map[row.exerciseKey] = mergeExerciseRow(map[row.exerciseKey], row)
+      if (row && !isSyncCheckId(row.exerciseKey)) map[row.exerciseKey] = mergeExerciseRow(map[row.exerciseKey], row)
     }
     return map
   } catch (err) {

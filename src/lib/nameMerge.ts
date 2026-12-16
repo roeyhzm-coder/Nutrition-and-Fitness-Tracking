@@ -16,7 +16,7 @@ export type MergeCandidate = {
   toSessions: number
 }
 
-const PRONATED_PULL_RE = /^(?=.*מתח)(?=.*(בנים|פרונציה|ניטרלית|אחיזה רחבה))(?!.*(חזה|מתפרץ|negatives|קשת))/i
+const PRONATED_PULL_RE = /^(?=.*מתח)(?=.*(בנים|פרונציה))(?!.*(חזה|מתפרץ|negatives|קשת))/i
 const STOP_WORDS = new Set(['עם', 'על', 'של', 'את', 'משקולות', 'משקולת', 'משקל', 'יד', 'ידיים', 'כבד', 'נקי', 'תרגיל'])
 /** Words that make two similar names different exercises. */
 const DIFFERENT_RE =

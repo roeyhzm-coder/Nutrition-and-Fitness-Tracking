@@ -35,3 +35,8 @@ recipes_body.json
 all_recipes_meta.json
 
 .vercel
+
+# Local tools, never published
+.cursor/mcp.json
+tools/
+supabase/.temp/

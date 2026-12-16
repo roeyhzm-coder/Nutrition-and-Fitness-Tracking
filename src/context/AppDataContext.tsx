@@ -84,6 +84,10 @@ import {
   fetchRecipesFromSupabase,
   subscribeRecipesRealtime,
 } from '../lib/recipesApi'
+import { isCloudEmpty } from '../lib/appStateSync'
+import { addRestoredToRemote, clearImportPending, isImportPending } from '../lib/backup'
+import { uploadCustomIsraeliFoods } from '../lib/israeliFoods'
+import { explainSyncError } from '../lib/syncCheck'
 import { isRecipeBookConfigured } from '../lib/recipeBookSupabase'
 import {
   createBodyMeasurement,
@@ -437,13 +441,15 @@ type AppDataContextValue = {
     recipes: Recipe[],
     bodyMeasurements?: BodyMeasurement[],
   ) => void
-  /** Merge goal, cycle, habits, workout extras and the body log from a JSON backup (newest entry wins). */
-  importSyncedState: (input: { coach: CoachState | null; bodyLog: BodyLogState | null }) => void
   recipesSyncStatus: RecipesSyncStatus
   recipesSyncError: string | null
   ingestRemoteRecipes: (remote: Recipe[]) => void
   syncRecipes: () => Promise<{ ok: boolean; count: number; error?: string }>
   stateSyncStatus: 'idle' | 'syncing' | 'synced' | 'error'
+  /** When the cloud last confirmed a full read or save (ISO), kept between visits. */
+  lastSyncOkAt: string | null
+  /** Why the last sync failed, in plain words; null while all is well. */
+  syncError: string | null
   lastSyncNotice: { type: 'ok' | 'error'; message: string } | null
   clearSyncNotice: () => void
   syncNow: () => Promise<{ ok: boolean; uploaded: number; error?: string }>
@@ -910,6 +916,17 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     type: 'ok' | 'error'
     message: string
   } | null>(null)
+  const [lastSyncOkAt, setLastSyncOkAt] = useLocalStorage<string | null>('tn.lastSyncOkAt.v1', null)
+  const [syncError, setSyncError] = useState<string | null>(null)
+  const markSynced = useCallback(() => {
+    setStateSyncStatus('synced')
+    setSyncError(null)
+    setLastSyncOkAt(new Date().toISOString())
+  }, [setLastSyncOkAt])
+  const markSyncFailed = useCallback((message: string) => {
+    setStateSyncStatus('error')
+    setSyncError(explainSyncError(message))
+  }, [])
   const hydratedRef = useRef(false)
   const skipNextPush = useRef(false)
   const localDirtyRef = useRef(false)
@@ -920,6 +937,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     localDirtyRef.current = true
     dirtyGenRef.current += 1
   }, [])
+  // Restored data was merged with the cloud state; the next good save ends the import.
+  const importMergedRef = useRef(false)
   const flushTimerRef = useRef<number>(0)
   const snapshotRef = useRef<Omit<SyncedAppState, 'updatedAt'> | null>(null)
 
@@ -1831,7 +1850,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const ingestRemoteRecipes = useCallback(
     (remote: Recipe[]) => {
       markCatalogSeeded()
-      setRecipes(replaceLiveRecipes(remote))
+      // An empty answer never wipes the copy on this device.
+      setRecipes((prev) => (remote.length || !prev.length ? replaceLiveRecipes(remote) : prev))
       const fromRecipes = extractRecipeCategories(remote)
       if (fromRecipes.length > 0) {
         setFoodCategories((prev) => {
@@ -1925,21 +1945,31 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       if (!current) return false
       const next = { ...current, ...patch }
       snapshotRef.current = next
+      if (isImportPending() && !importMergedRef.current) {
+        // Restored data must be merged with the cloud before anything is uploaded.
+        markSyncFailed('הגיבוי שיובא ממתין לחיבור לענן')
+        return false
+      }
       const gen = dirtyGenRef.current
       setStateSyncStatus('syncing')
       const result = await pushAppState(next)
       if (result.ok) {
         if (dirtyGenRef.current === gen) localDirtyRef.current = false
-        setStateSyncStatus('synced')
+        if (importMergedRef.current) {
+          importMergedRef.current = false
+          clearImportPending()
+        }
+        if (result.partialError) markSyncFailed(result.partialError)
+        else markSynced()
       } else {
         console.error('[AppData] cloud flush failed', reason, result.error)
-        setStateSyncStatus('error')
         const message = result.error ?? 'סנכרון הענן נכשל'
+        markSyncFailed(message)
         setLastSyncNotice({ type: 'error', message })
       }
       return result.ok
     },
-    [],
+    [markSynced, markSyncFailed],
   )
 
   const scheduleFlush = useCallback(
@@ -2351,9 +2381,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   )
   const clearSyncNotice = useCallback(() => setLastSyncNotice(null), [])
   const reportSyncError = useCallback((message: string) => {
-    setStateSyncStatus('error')
+    markSyncFailed(message)
     setLastSyncNotice({ type: 'error', message })
-  }, [])
+  }, [markSyncFailed])
 
   const syncNow = useCallback(async () => {
     const local = snapshotRef.current
@@ -2362,6 +2392,12 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       setLastSyncNotice({ type: 'error', message })
       window.alert(message)
       return { ok: false, uploaded: 0, error: message }
+    }
+
+    if (isImportPending() && !importMergedRef.current) {
+      // Loading the app merges the restored backup with the cloud.
+      window.location.reload()
+      return { ok: false, uploaded: 0 }
     }
 
     setStateSyncStatus('syncing')
@@ -2394,7 +2430,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     const result = await pushAppState(merged)
     if (!result.ok) {
       const message = result.error ?? 'ה-upsert לענן נכשל'
-      setStateSyncStatus('error')
+      markSyncFailed(message)
       setLastSyncNotice({ type: 'error', message })
       window.alert(message)
       return { ok: false, uploaded: 0, error: message }
@@ -2411,23 +2447,35 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     }
 
     localDirtyRef.current = false
-    setStateSyncStatus('synced')
+    if (result.partialError) markSyncFailed(result.partialError)
+    else markSynced()
     const written = result.foodLogs + result.savedMeals + result.recipes
     const shown = Math.max(uploaded, written, nextFoodLogs.length)
     const message = `סונכרן בהצלחה! הועלו ${shown} רשומות לענן`
     setLastSyncNotice({ type: 'ok', message })
     return { ok: true, uploaded: shown }
-  }, [applyRemoteState, setFoodLogs, setSavedMeals, setRecipes, setBodyMeasurements])
+  }, [applyRemoteState, markSynced, markSyncFailed, setFoodLogs, setSavedMeals, setRecipes, setBodyMeasurements])
 
   const hydrateFromCloud = useCallback(
     async (reason: 'load' | 'refetch') => {
-      if (localDirtyRef.current) {
+      const importing = isImportPending() && !importMergedRef.current
+      // After an import the cloud is read first: pushing now would replace newer cloud data.
+      if (localDirtyRef.current && !importing) {
         await flushCloud(`before-${reason}`)
       }
       const [remote, remoteDefaults] = await Promise.all([
         pullAppState(),
         pullExerciseDefaults(),
       ])
+      if (importing && remoteDefaults) {
+        const cloud = remoteDefaults
+        const own = Object.values(exerciseDefaultsRef.current)
+        const sets = own.filter((r) => !r.notesOnly && r.updatedAt > (cloud[r.exerciseKey]?.updatedAt ?? ''))
+        if (sets.length) void pushExerciseDefaults(sets)
+        for (const r of own) {
+          if ((r.notesUpdatedAt ?? '') > (cloud[r.exerciseKey]?.notesUpdatedAt ?? '')) void pushExerciseNotes(r)
+        }
+      }
       if (remoteDefaults) rememberExerciseDefaults(remoteDefaults)
       if (!remote) {
         if (
@@ -2449,9 +2497,23 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
           markCatalogSeeded()
         }
         hydratedRef.current = true
-        if (reason === 'load') {
-          setStateSyncStatus(isSupabaseConfigured ? 'error' : 'idle')
+        if (importing && (await isCloudEmpty())) {
+          importMergedRef.current = true
+          await flushCloud('import-restore')
+          return
         }
+        if (isSupabaseConfigured) markSyncFailed('לא הצלחתי לקרוא את הנתונים מהענן')
+        return
+      }
+      const local = snapshotRef.current
+      if (importing && local) {
+        localDirtyRef.current = false
+        applyRemoteState(addRestoredToRemote(remote, local))
+        hydratedRef.current = true
+        importMergedRef.current = true
+        void uploadCustomIsraeliFoods()
+        // The state-change effect uploads the result once it has rendered.
+        skipNextPush.current = false
         return
       }
       applyRemoteState(remote)
@@ -2467,11 +2529,13 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         await flushCloud('hydrate-adopt-local-nutrition')
         return
       }
-      setStateSyncStatus('synced')
+      markSynced()
     },
     [
       applyRemoteState,
       flushCloud,
+      markSynced,
+      markSyncFailed,
       rememberExerciseDefaults,
       setPhaseState,
       setGoal,
@@ -2782,20 +2846,20 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     ) => {
       if (meals.length) {
         setSavedMeals((prev) => {
-          const next: SavedMeal[] = [
-            ...prev,
-            ...meals.map((m) => ({
+          const next: SavedMeal[] = unionById(
+            prev,
+            meals.map((m) => ({
               ...m,
               kind: m.kind === 'item' ? ('item' as const) : ('meal' as const),
             })),
-          ]
+          )
           scheduleFlush('importMeals', { savedMeals: next })
           return next
         })
       }
       if (nextRecipes.length) {
         setRecipes((prev) => {
-          const next = [...prev, ...nextRecipes]
+          const next = unionById(prev, nextRecipes)
           scheduleFlush('importRecipes', { recipes: next })
           return next
         })
@@ -2810,15 +2874,6 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       scheduleFlush,
       importBodyMeasurementsHistory,
     ],
-  )
-
-  const importSyncedState = useCallback(
-    (input: { coach: CoachState | null; bodyLog: BodyLogState | null }) => {
-      const { coach: nextCoach, bodyLog: nextLog } = input
-      if (nextCoach) updateCoach((prev) => mergeCoach(prev, nextCoach))
-      if (nextLog) setBodyLogRaw((prev) => mergeBodyLog(normalizeBodyLog(prev), nextLog))
-    },
-    [updateCoach, setBodyLogRaw],
   )
 
   const logSavedMeal = useCallback(
@@ -3210,12 +3265,13 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       setRecipes,
       addRecipe,
       importMealsAndRecipes,
-      importSyncedState,
       recipesSyncStatus,
       recipesSyncError,
       ingestRemoteRecipes,
       syncRecipes,
       stateSyncStatus,
+      lastSyncOkAt,
+      syncError,
       lastSyncNotice,
       clearSyncNotice,
       syncNow,
@@ -3334,12 +3390,13 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       setRecipes,
       addRecipe,
       importMealsAndRecipes,
-      importSyncedState,
       recipesSyncStatus,
       recipesSyncError,
       ingestRemoteRecipes,
       syncRecipes,
       stateSyncStatus,
+      lastSyncOkAt,
+      syncError,
       lastSyncNotice,
       clearSyncNotice,
       syncNow,

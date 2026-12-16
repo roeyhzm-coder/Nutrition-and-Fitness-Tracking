@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { Camera, Loader2, Lock, Trash2 } from 'lucide-react'
+import { Camera, Download, KeyRound, Loader2, Lock, Trash2 } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
 import { livePhotos, PHOTO_ANGLE_LABELS, PHOTO_ANGLES, type PhotoAngle, type ProgressPhoto } from '../../lib/coach'
-import { loadPhoto, PhotoError, readPhotoPassword, removePhoto, setPhotoPassword, uploadPhoto } from '../../lib/progressPhotos'
+import { downloadTextFile } from '../../lib/dynamicExport'
+import { loadPhoto, PhotoError, photoRecoveryFile, readPhotoPassword, readPhotoRecoveryFile, removePhoto, setPhotoPassword, uploadPhoto } from '../../lib/progressPhotos'
 import { localDateKey, parseLocalDateKey } from '../../lib/types'
 import { Button } from '../ui/button'
 import { Card } from '../ui/Card'
@@ -15,31 +16,64 @@ function dateHe(key: string) {
   return parseLocalDateKey(key).toLocaleDateString('he-IL')
 }
 
+/** Saves the key that opens the photos if the password is forgotten. */
+function RecoveryKeyButton() {
+  const password = readPhotoPassword()
+  if (!password) return null
+  return (
+    <div className="rounded-2xl bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
+      <p className="font-semibold">אם הסיסמה תאבד, אי אפשר יהיה לשחזר את התמונות. גם מהענן אי אפשר לפתוח אותן.</p>
+      <p className="mt-1">הורד מפתח שחזור ושמור אותו במקום פרטי. מי שמחזיק בקובץ יכול לפתוח את התמונות.</p>
+      <Button
+        className="mt-2 w-full"
+        variant="surface"
+        onClick={() => downloadTextFile('photo-recovery-key.json', photoRecoveryFile(password), 'application/json')}
+      >
+        <Download className="size-4" strokeWidth={2} />
+        הורדת מפתח שחזור
+      </Button>
+    </div>
+  )
+}
+
 /** Password once per device; photos are encrypted with it before they leave the device. */
 export function PhotoPasswordForm({ existingPath, onReady }: { existingPath: string | null; onReady: () => void }) {
   const [value, setValue] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [understood, setUnderstood] = useState(false)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const ready = value.length >= 6 && (existingPath != null || understood)
+
+  function unlock(password: string) {
+    setBusy(true)
+    setError('')
+    setPhotoPassword(password, existingPath)
+      .then(onReady)
+      .catch((err: unknown) => setError(messageOf(err)))
+      .finally(() => setBusy(false))
+  }
+
   return (
     <form
       className="space-y-2 rounded-2xl bg-slate-50 p-3"
       onSubmit={(e) => {
         e.preventDefault()
-        if (busy || value.length < 6) return
-        setBusy(true)
-        setError('')
-        setPhotoPassword(value, existingPath)
-          .then(onReady)
-          .catch((err: unknown) => setError(messageOf(err)))
-          .finally(() => setBusy(false))
+        if (!busy && ready) unlock(value)
       }}
     >
       <p className="flex items-start gap-2 text-xs leading-relaxed text-slate-700">
         <Lock className="mt-0.5 size-3.5 shrink-0 text-blue-600" strokeWidth={2} />
         {existingPath
           ? 'כדי לראות את התמונות במכשיר הזה, הזן את סיסמת התמונות שבחרת.'
-          : 'בחר סיסמה לתמונות. הן מוצפנות במכשיר לפני ההעלאה, ובלי הסיסמה אי אפשר לפתוח אותן. שמור אותה במקום בטוח: אין דרך לשחזר.'}
+          : 'בחר סיסמה לתמונות. הן מוצפנות במכשיר לפני ההעלאה, ובלי הסיסמה אי אפשר לפתוח אותן.'}
       </p>
+      {existingPath ? null : (
+        <label className="flex items-start gap-2 rounded-xl bg-red-50 p-2.5 text-xs font-semibold leading-relaxed text-red-800">
+          <input type="checkbox" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} className="mt-0.5 size-4 shrink-0" />
+          הבנתי: אם הסיסמה תאבד, אי אפשר לשחזר את התמונות. אחרי האישור אפשר להוריד מפתח שחזור.
+        </label>
+      )}
       <div className="flex gap-2">
         <input
           type="password"
@@ -51,10 +85,35 @@ export function PhotoPasswordForm({ existingPath, onReady }: { existingPath: str
           placeholder="לפחות 6 תווים"
           className="field min-w-0 flex-1"
         />
-        <Button type="submit" variant="accent" disabled={busy || value.length < 6}>
+        <Button type="submit" variant="accent" disabled={busy || !ready}>
           {busy ? 'בודק…' : 'אישור'}
         </Button>
       </div>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => fileRef.current?.click()}
+        className="flex min-h-11 items-center gap-1.5 text-xs font-semibold text-blue-700 disabled:opacity-50"
+      >
+        <KeyRound className="size-3.5" strokeWidth={2} />
+        שכחת את הסיסמה? שחזור עם קובץ מפתח
+      </button>
+      <input
+        ref={fileRef}
+        type="file"
+        accept="application/json,.json"
+        className="hidden"
+        aria-label="קובץ מפתח שחזור"
+        onChange={(e) => {
+          const file = e.target.files?.[0]
+          e.target.value = ''
+          if (!file) return
+          file
+            .text()
+            .then((raw) => unlock(readPhotoRecoveryFile(raw)))
+            .catch((err: unknown) => setError(messageOf(err)))
+        }}
+      />
       {error ? (
         <p role="alert" className="text-xs text-red-600">
           {error}
@@ -190,6 +249,7 @@ export function ProgressPhotosCard() {
         <PhotoPasswordForm existingPath={photos[0]?.path ?? null} onReady={() => setUnlocked(true)} />
       ) : (
         <div className="space-y-4">
+          <RecoveryKeyButton />
           <div>
             <label className="block text-xs text-muted">
               תאריך הצילום

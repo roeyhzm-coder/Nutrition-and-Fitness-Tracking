@@ -1,5 +1,6 @@
 import { getDeviceId, SHARED_OWNER_ID } from './appStateSync'
 import { isSupabaseConfigured, supabase } from './supabase'
+import { isSyncCheckId } from './syncCheckId'
 import { normalizeDefaultSets, parseOptionalNumber } from './exerciseDefaults'
 import type { LoggedExercise, LoggedSet, WorkoutLog } from './types'
 
@@ -98,7 +99,7 @@ export function mergeWorkoutLogs(
   deleted: ReadonlySet<string> = new Set(),
 ): { merged: WorkoutLog[]; localOnly: WorkoutLog[] } {
   const remoteNorm = remote.filter((e) => !deleted.has(e.id)).map(normalizeWorkoutLog)
-  const localNorm = local.filter((e) => !deleted.has(e.id)).map(normalizeWorkoutLog)
+  const localNorm = local.filter((e) => !deleted.has(e.id) && !isSyncCheckId(e.id)).map(normalizeWorkoutLog)
   const remoteIds = new Set(remoteNorm.map((e) => e.id))
   const localOnly = localNorm.filter((e) => !remoteIds.has(e.id))
   return {
@@ -206,7 +207,7 @@ export async function pullWorkoutLogs(): Promise<WorkoutLog[] | null> {
       }
       return from === 0 ? null : all
     }
-    all.push(...(data as WorkoutLogRow[]).map(fromRow))
+    all.push(...(data as WorkoutLogRow[]).filter((row) => !isSyncCheckId(row.id)).map(fromRow))
     if (data.length < PAGE_SIZE) break
     from += PAGE_SIZE
   }

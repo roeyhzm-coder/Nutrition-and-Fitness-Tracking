@@ -16,12 +16,20 @@ function useOnline() {
   return online
 }
 
+function timeOf(iso: string): string {
+  const at = new Date(iso)
+  const time = at.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })
+  return at.toDateString() === new Date().toDateString()
+    ? `היום ${time}`
+    : `${at.toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' })} ${time}`
+}
+
 /**
  * Cloud state in plain words. `onlyProblems` renders nothing while all is well,
  * so the same bar can sit above every page.
  */
 export function SyncStatusBar({ onlyProblems = false }: { onlyProblems?: boolean }) {
-  const { syncNow, stateSyncStatus } = useAppData()
+  const { syncNow, stateSyncStatus, lastSyncOkAt, syncError } = useAppData()
   const online = useOnline()
   const [busy, setBusy] = useState(false)
   const syncing = busy || stateSyncStatus === 'syncing'
@@ -41,7 +49,13 @@ export function SyncStatusBar({ onlyProblems = false }: { onlyProblems?: boolean
   return (
     <div role="status" className={`flex items-center gap-2 px-4 py-1.5 text-xs font-medium ${tone} ${onlyProblems ? '' : 'rounded-2xl'}`}>
       <Icon className={`size-3.5 shrink-0 ${syncing && Icon === Loader2 ? 'animate-spin' : ''}`} strokeWidth={2} />
-      <span className="min-w-0 flex-1">{text}</span>
+      <span className="min-w-0 flex-1">
+        {text}
+        {stateSyncStatus === 'error' && syncError ? <span className="block font-normal">סיבה: {syncError}</span> : null}
+        <span className="block font-normal opacity-80">
+          סנכרון מוצלח אחרון: {lastSyncOkAt ? timeOf(lastSyncOkAt) : 'עוד לא היה'}
+        </span>
+      </span>
       <button
         type="button"
         disabled={syncing || !online}

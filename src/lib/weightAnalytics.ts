@@ -6,6 +6,7 @@
 
 import type { Phase, WeightEntry } from './types'
 import { localDateKey, parseLocalDateKey } from './types'
+import type { ConsistencyWeekNotes } from './weeklyConsistency'
 import { weightEntryDateKey } from './weightLog'
 
 export type WeightTrendContext = {
@@ -13,9 +14,11 @@ export type WeightTrendContext = {
   /** Range of the active bulk cycle, kg per week. */
   rateMinKg: number
   rateMaxKg: number
+  /** Weekly notes keyed by the week's first day; a week marked as sick pauses advice. */
+  weekNotes?: ConsistencyWeekNotes
 }
 
-export type TrendStatus = 'on_track' | 'watch' | 'high' | 'low' | 'insufficient_data'
+export type TrendStatus = 'on_track' | 'watch' | 'high' | 'low' | 'rebound' | 'insufficient_data'
 
 export type WeightTrend = {
   avg7d: number | null
@@ -27,17 +30,20 @@ export type WeightTrend = {
   status: TrendStatus
   statusLabel: string
   action: string
+  /** Why this action (or no action) is shown. */
+  reason: string
   targetRateLabel: string
 }
 
 export const WEIGHT_DECISION_RULE =
-  'קצב גבוה שבועיים ← להוריד מנת פחמימה קבועה אחת ביום. קצב נמוך שבועיים ← להוסיף מנה קבועה אחת.'
+  'קצב גבוה שבועיים ברצף ← להוריד מנת פחמימה קבועה אחת ביום. קצב נמוך שבועיים ברצף ← להוסיף מנה קבועה אחת. אחרי ירידה של יותר מ-1 ק"ג או שבוע מחלה בשלושת השבועות האחרונים ← אין פעולה.'
 
 const STATUS_LABEL: Record<TrendStatus, string> = {
   on_track: 'בטווח',
   watch: 'שבוע אחד מחוץ לטווח',
   high: 'חריגה: קצב גבוה שבועיים',
   low: 'קצב נמוך שבועיים',
+  rebound: 'חזרה למשקל אחרי ירידה',
   insufficient_data: 'אין מספיק שקילות',
 }
 
@@ -46,6 +52,7 @@ const ACTION: Record<TrendStatus, string> = {
   watch: 'לא משנים כלום. בודקים שוב בשבוע הבא.',
   high: 'להוריד מנת פחמימה קבועה אחת ביום.',
   low: 'להוסיף מנה קבועה אחת ביום.',
+  rebound: 'אין פעולה.',
   insufficient_data: 'צריך לפחות 4 שקילות בשבוע, שבועיים ברצף.',
 }
 
@@ -90,6 +97,52 @@ function weekAverage(byDay: Map<string, number>, today: string, weeksBack: numbe
   }
 }
 
+/** A drop above this inside the window means the weight is still coming back. */
+const REBOUND_DROP_KG = 1
+const REBOUND_WINDOW_DAYS = 21
+const SICK_WORDS = new Set(['חולה', 'חולים', 'חליתי', 'מחלה', 'מחלת', 'חום', 'שפעת', 'קורונה', 'וירוס', 'הצטננות', 'צינון', 'sick', 'ill', 'flu', 'covid'])
+
+function shortDate(key: string): string {
+  return `${Number(key.slice(8, 10))}.${Number(key.slice(5, 7))}`
+}
+
+function isSickNote(text: string): boolean {
+  return text
+    .toLowerCase()
+    .split(/[^\p{L}]+/u)
+    .some((w) => SICK_WORDS.has(w) || SICK_WORDS.has(w.replace(/^[הובל]/, '')))
+}
+
+/** Largest fall between two weigh-ins of the window (a later one below an earlier one). */
+function largestDrop(byDay: Map<string, number>, from: string, to: string) {
+  let peak: { date: string; kg: number } | null = null
+  let drop: { kg: number; from: string; to: string } | null = null
+  for (const [date, kg] of [...byDay].sort(([a], [b]) => a.localeCompare(b))) {
+    if (date < from || date > to) continue
+    if (!peak || kg >= peak.kg) peak = { date, kg }
+    else if (peak.kg - kg > (drop?.kg ?? 0)) drop = { kg: peak.kg - kg, from: peak.date, to: date }
+  }
+  return drop
+}
+
+/** Why advice is paused, or null when nothing in the last three weeks explains the pace. */
+function reboundReason(byDay: Map<string, number>, notes: ConsistencyWeekNotes | undefined, today: string): string | null {
+  const from = dayKeyOffset(today, REBOUND_WINDOW_DAYS - 1)
+  const sick = Object.entries(notes ?? {})
+    .filter(([start, note]) => start <= today && dayKeyOffset(start, -6) >= from && isSickNote(note.text))
+    .map(([start]) => start)
+    .sort()
+    .at(-1)
+  const drop = largestDrop(byDay, from, today)
+  const parts = [
+    sick ? `השבוע של ${shortDate(sick)} סומן כמחלה` : '',
+    drop && drop.kg > REBOUND_DROP_KG + EPS
+      ? `המשקל ירד ב-${drop.kg.toFixed(1)} ק"ג בין ${shortDate(drop.from)} ל-${shortDate(drop.to)}`
+      : '',
+  ].filter(Boolean)
+  return parts.length ? `${parts.join(', ו')}. הקצב בשלושת השבועות האחרונים לא מעיד על התזונה.` : null
+}
+
 function signed(value: number): string {
   return `${value > 0 ? '+' : ''}${value.toFixed(2)}`
 }
@@ -119,6 +172,20 @@ export function computeWeightTrend(
     else if (prevUsable && low(weeklyRate) && low(prevWeeklyRate)) status = 'low'
     else status = 'watch'
   }
+  // A cut is meant to go down, so a drop there is not something to recover from.
+  const rebound = ctx.phaseType === 'cut' ? null : reboundReason(byDay, ctx.weekNotes, today)
+  if (rebound && status !== 'insufficient_data') status = 'rebound'
+
+  const range = `${signed(min)} עד ${signed(max)}`
+  const pace = weeklyRate == null ? '' : signed(weeklyRate)
+  const reason: Record<TrendStatus, string> = {
+    on_track: `הקצב השבועי ${pace} ק"ג נמצא בטווח ${range}.`,
+    watch: `הקצב השבועי ${pace} ק"ג מחוץ לטווח ${range}, אבל רק שבוע אחד. המלצה מופיעה אחרי שבועיים ברצף.`,
+    high: `שבועיים ברצף מעל ${signed(max)} ק"ג: ${signed(prevWeeklyRate ?? 0)} ואז ${pace}.`,
+    low: `שבועיים ברצף מתחת ל-${signed(min)} ק"ג: ${signed(prevWeeklyRate ?? 0)} ואז ${pace}.`,
+    rebound: rebound ?? '',
+    insufficient_data: `יש ${curr.count} שקילות ב-7 הימים האחרונים ו-${prev.count} ב-7 שלפניהם.`,
+  }
 
   return {
     avg7d: curr.avg,
@@ -130,6 +197,7 @@ export function computeWeightTrend(
     status,
     statusLabel: STATUS_LABEL[status],
     action: ACTION[status],
+    reason: reason[status],
     targetRateLabel: `${signed(min)} עד ${signed(max)} ק"ג בשבוע`,
   }
 }

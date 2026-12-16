@@ -26,6 +26,37 @@ export function readPhotoPassword(): string | null {
   }
 }
 
+const RECOVERY_KIND = 'progress-photos-recovery-key'
+
+/** Content of the recovery key file. Whoever holds it can open the photos. */
+export function photoRecoveryFile(password: string): string {
+  return JSON.stringify(
+    {
+      kind: RECOVERY_KIND,
+      version: 1,
+      note: 'מפתח שחזור לתמונות ההתקדמות. מי שמחזיק בקובץ יכול לפתוח את התמונות. לשמור במקום פרטי.',
+      createdAt: new Date().toISOString(),
+      key: password,
+    },
+    null,
+    2,
+  )
+}
+
+export function readPhotoRecoveryFile(raw: string): string {
+  let data: unknown
+  try {
+    data = JSON.parse(raw)
+  } catch {
+    data = null
+  }
+  const file = data as { kind?: unknown; key?: unknown } | null
+  if (!file || file.kind !== RECOVERY_KIND || typeof file.key !== 'string' || !file.key) {
+    throw new PhotoError('זה לא קובץ מפתח שחזור של התמונות.')
+  }
+  return file.key
+}
+
 async function deriveKey(password: string, salt: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
   const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey'])
   return crypto.subtle.deriveKey(

@@ -1,6 +1,7 @@
 import { RESTORED_SAVED_MEALS } from '../data/pinnedSavedMeals'
 import { normalizeSavedMeal } from '../data/defaults'
 import { isSupabaseConfigured, supabase } from './supabase'
+import { isSyncCheckId } from './syncCheckId'
 import type { SavedMeal } from './types'
 
 const SHARED_OWNER_ID = 'primary'
@@ -61,7 +62,7 @@ function fromRow(row: SavedMealRow): SavedMeal | null {
       ? row.serving_units
       : payload?.serving_units,
   }
-  if (!meal.id || !meal.name?.trim()) return null
+  if (isSyncCheckId(meal.id) || !meal.id || !meal.name?.trim()) return null
   return normalizeSavedMeal(meal)
 }
 

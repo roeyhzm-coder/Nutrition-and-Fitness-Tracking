@@ -1,5 +1,6 @@
 import { getDeviceId } from './appStateSync'
 import { isSupabaseConfigured, supabase } from './supabase'
+import { isSyncCheckId } from './syncCheckId'
 import type {
   FoodLogEntry,
   GoalSettings,
@@ -166,7 +167,7 @@ export async function pullPhaseHistory(): Promise<PhaseHistoryEntry[] | null> {
   if (!isSupabaseConfigured || !supabase) return null
   const { data, error } = await supabase.from('phases_history').select('*')
   if (error || !data) return null
-  return (data as PhaseHistoryRow[]).map(fromRow)
+  return (data as PhaseHistoryRow[]).filter((row) => !isSyncCheckId(row.id)).map(fromRow)
 }
 
 export async function pushPhaseHistory(

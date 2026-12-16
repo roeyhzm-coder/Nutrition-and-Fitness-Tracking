@@ -56,8 +56,8 @@ export const B3_REV3_AT = '2026-12-04T00:00:00.000Z'
 export const B3_REV4_AT = '2026-12-06T00:00:00.000Z'
 
 /**
- * Rev 5 (2026-12-10): "מתח באחיזה ניטרלית או רחבה (נפח מבוקר)" renamed to
- * "מתח בנים" in place — same id, order, sets and saved weights.
+ * Rev 5 (2026-12-10): the plan's pull-up was renamed to "מתח בנים" in place —
+ * same id, order, sets and saved weights.
  */
 /**
  * Rev 6 (2026-12-13): Pull Skill Slot default "מתח קשת (Archer Pull-ups)" →

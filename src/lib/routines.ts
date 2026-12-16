@@ -1,5 +1,6 @@
 import { getDeviceId } from './appStateSync'
 import { isSupabaseConfigured, supabase } from './supabase'
+import { isSyncCheckId } from './syncCheckId'
 import {
   isRoutineTime,
   isRoutineTimeframe,
@@ -345,6 +346,7 @@ export async function pullRoutines(): Promise<Routine[] | null> {
   const { data, error } = await supabase.from('routines').select('*')
   if (error || !data) return null
   return (data as RoutineRow[])
+    .filter((row) => !isSyncCheckId(row.id))
     .map(fromRow)
     .filter((r): r is Routine => Boolean(r))
 }

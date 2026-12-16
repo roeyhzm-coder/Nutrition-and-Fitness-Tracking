@@ -279,7 +279,7 @@ check('newer cloud default is adopted per key', () => {
 // ---------------------------------------------------------------------------
 // Block 3 · משיכה 3 scenarios (rev 5)
 // ---------------------------------------------------------------------------
-const OLD_NAME = 'מתח באחיזה ניטרלית או רחבה (נפח מבוקר)'
+const OLD_NAME = 'מתח כבד בפרונציה (פירמידה הפוכה)'
 const NEW_NAME = 'מתח בנים'
 const pull3 = template('tpl-b3-pull').map((ex, i) => ({ ...ex, id: `p3-${i}` }))
 const pullups = pull3.find((e) => e.name === NEW_NAME)!
@@ -308,6 +308,7 @@ check('rename: tpl-b3-pull seed is "מתח בנים" (reverse pyramid 25×2 / 20
   assert.equal(pullups.sets, 3)
   assert.equal(pullups.reps, '2 / 4 / 6')
   assert.equal(canonicalExerciseKey(OLD_NAME), canonicalExerciseKey(NEW_NAME))
+  assert.notEqual(canonicalExerciseKey('מתח באחיזה ניטרלית או רחבה כבד (פירמידה הפוכה)'), canonicalExerciseKey(NEW_NAME))
 })
 
 check('rename: rows saved under the old name move to "מתח בנים" with weights intact', () => {
