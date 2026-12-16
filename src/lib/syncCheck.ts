@@ -37,7 +37,7 @@ const stateRow = (now: string): Row => ({
 })
 
 const TABLES: readonly TableCheck[] = [
-  { table: 'app_state', label: 'מצב האפליקציה', key: 'owner_id', singleOwner: true, row: stateRow },
+  { table: 'app_state', label: 'מצב האפליקציה', key: 'owner_id', singleOwner: true, row: (now) => ({ ...stateRow(now), id: SYNC_CHECK_ID, device_id: SYNC_CHECK_ID }) },
   {
     table: 'client_app_state',
     label: 'עותק של מצב האפליקציה',
@@ -109,7 +109,8 @@ const TABLES: readonly TableCheck[] = [
     label: 'שגרות',
     key: 'id',
     row: (now) => ({
-      device_id: SYNC_CHECK_ID,
+      // Same owner the app writes: the access rules of this table go by it.
+      device_id: 'primary',
       title: SYNC_CHECK_ID,
       target_minutes: 1,
       weekly_target_days: 1,
@@ -124,7 +125,7 @@ const TABLES: readonly TableCheck[] = [
     table: 'phases_history',
     label: 'מחזורים קודמים',
     key: 'id',
-    row: (now) => ({ device_id: SYNC_CHECK_ID, phase: 'bulk', start_date: DAY, end_date: DAY, planned_days: 1, actual_days: 1, macro_targets: {}, created_at: now }),
+    row: (now) => ({ device_id: 'primary', phase: 'bulk', start_date: DAY, end_date: DAY, planned_days: 1, actual_days: 1, macro_targets: {}, created_at: now }),
   },
   {
     table: 'israeli_foods',
@@ -176,7 +177,8 @@ async function checkTable(check: TableCheck): Promise<SyncCheckResult> {
 
   const row = check.row(new Date().toISOString())
   let id = SYNC_CHECK_ID
-  let { error } = await client.from(check.table).upsert({ ...row, [check.key]: id }, { onConflict: check.table === 'exercise_defaults' ? 'owner_id,exercise_key' : check.key })
+  const onConflict = check.table === 'exercise_defaults' ? 'owner_id,exercise_key' : check.key
+  let { error } = await client.from(check.table).upsert({ ...row, [check.key]: id }, { onConflict })
   if (error?.code === '42501' && check.singleOwner) {
     id = SPARE_OWNER
     // Plain insert: an existing row of that owner is never overwritten.
