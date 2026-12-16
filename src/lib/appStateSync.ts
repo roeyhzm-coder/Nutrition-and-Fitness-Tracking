@@ -574,6 +574,7 @@ async function upsertRow(
 
 export async function pushAppState(
   state: Omit<SyncedAppState, 'updatedAt'>,
+  updatedAt = new Date().toISOString(),
 ): Promise<PushAppStateResult> {
   const counts = {
     foodLogs: state.foodLogs?.length ?? 0,
@@ -584,7 +585,6 @@ export async function pushAppState(
     return { ok: false, error: 'Supabase אינו מוגדר', ...counts }
   }
 
-  const updatedAt = new Date().toISOString()
   const payloads = buildNutritionPayloads(state, updatedAt)
   const errors: string[] = []
   const partial: string[] = []

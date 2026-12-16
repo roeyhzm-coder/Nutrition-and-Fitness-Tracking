@@ -40,3 +40,6 @@ all_recipes_meta.json
 .cursor/mcp.json
 tools/
 supabase/.temp/
+
+# Full production data backups
+backups/

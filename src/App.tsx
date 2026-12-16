@@ -1,4 +1,5 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { AuthGate } from './components/auth/AuthGate'
 import { AppShell } from './components/layout/AppShell'
 import { AppDataProvider } from './context/AppDataContext'
 import { WorkoutSessionProvider } from './context/WorkoutSessionContext'
@@ -11,6 +12,7 @@ import { TipsPage } from './pages/TipsPage'
 
 export default function App() {
   return (
+    <AuthGate>
     <AppDataProvider>
       <WorkoutSessionProvider>
         <BrowserRouter>
@@ -30,5 +32,6 @@ export default function App() {
         </BrowserRouter>
       </WorkoutSessionProvider>
     </AppDataProvider>
+    </AuthGate>
   )
 }

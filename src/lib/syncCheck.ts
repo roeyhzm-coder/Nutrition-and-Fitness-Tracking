@@ -4,8 +4,9 @@
  * their own id and, where the database allows it, their own owner.
  */
 
+import { currentUserId } from './auth'
 import { PHOTO_BUCKET } from './progressPhotos'
-import { isSupabaseConfigured, supabase } from './supabase'
+import { isSupabaseConfigured, supabase, SUPABASE_KEY, SUPABASE_URL } from './supabase'
 import { SYNC_CHECK_ID } from './syncCheckId'
 
 type Row = Record<string, unknown>
@@ -199,7 +200,9 @@ async function checkTable(check: TableCheck): Promise<SyncCheckResult> {
 async function checkPhotos(): Promise<SyncCheckResult> {
   const check = { table: PHOTO_BUCKET, label: 'אחסון תמונות' }
   const bucket = supabase!.storage.from(PHOTO_BUCKET)
-  const path = `primary/${SYNC_CHECK_ID}-${crypto.randomUUID()}.bin`
+  const folder = currentUserId()
+  if (!folder) return bad(check, 'כתיבה', 'צריך להתחבר')
+  const path = `${folder}/${SYNC_CHECK_ID}-${crypto.randomUUID()}.bin`
   const body = new Blob([new Uint8Array([1, 2, 3])], { type: 'application/octet-stream' })
   const up = await bucket.upload(path, body, { contentType: 'application/octet-stream' })
   if (up.error) return bad(check, 'כתיבה', up.error.message)
@@ -210,6 +213,28 @@ async function checkPhotos(): Promise<SyncCheckResult> {
   if (removed.error) return bad(check, 'מחיקה', removed.error.message)
   if (removed.data.length !== 1) return bad(check, 'מחיקה', 'קובץ הבדיקה לא נמחק')
   return { ...check, ok: true, detail: 'כתיבה, קריאה ומחיקה' }
+}
+
+/**
+ * The same tables asked with the public key only, as a stranger would. Reading
+ * and deleting (an id that does not exist) must both be refused outright.
+ */
+async function checkStrangers(): Promise<SyncCheckResult> {
+  const check = { table: 'signed-out', label: 'גישה בלי התחברות' }
+  const open: string[] = []
+  const missing = new Set<string>()
+  for (const { table, key } of TABLES) {
+    for (const method of ['GET', 'DELETE'] as const) {
+      const query = method === 'GET' ? `select=${key}&limit=1` : `${key}=eq.${SYNC_CHECK_ID}-stranger`
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}?${query}`, { method, headers: { apikey: SUPABASE_KEY } })
+      if (res.status === 404) missing.add(table)
+      else if (res.ok && !open.includes(table)) open.push(table)
+      else if (res.status >= 500) return bad(check, 'בדיקה', `הענן לא ענה (${res.status})`)
+    }
+  }
+  if (open.length) return bad(check, 'פתוח לכולם', open.join(', '))
+  if (missing.size) return bad(check, 'לא נבדק, הטבלה לא קיימת', [...missing].join(', '))
+  return { ...check, ok: true, detail: 'קריאה ומחיקה נחסמות בכל הטבלאות' }
 }
 
 /** Runs one table at a time; `onResult` reports each as it finishes. */
@@ -224,5 +249,10 @@ export async function runSyncCheck(onResult?: (result: SyncCheckResult) => void)
     add(await checkTable(check).catch((err: unknown) => bad(check, 'בדיקה', err instanceof Error ? err.message : 'שגיאה לא ידועה')))
   }
   add(await checkPhotos().catch((err: unknown) => bad({ table: PHOTO_BUCKET, label: 'אחסון תמונות' }, 'בדיקה', err instanceof Error ? err.message : 'שגיאה לא ידועה')))
+  add(
+    await checkStrangers().catch((err: unknown) =>
+      bad({ table: 'signed-out', label: 'גישה בלי התחברות' }, 'בדיקה', err instanceof Error ? err.message : 'שגיאה לא ידועה'),
+    ),
+  )
   return out
 }

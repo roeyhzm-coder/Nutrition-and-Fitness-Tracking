@@ -1,8 +1,9 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import { supabase, SUPABASE_URL } from './supabase'
 
 /**
- * Dedicated client for recipe-book's live `recipes` table.
- * Must stay separate from the nutrition project's client (israeli_foods, app_state).
+ * Client for recipe-book's live `recipes` table. The table is readable only after
+ * sign-in, so the app's own signed-in client is used when both are one project.
  */
 const FALLBACK_URL = 'https://ywrzbdmebqmdnmsiczno.supabase.co'
 const FALLBACK_ANON_KEY =
@@ -18,5 +19,7 @@ const anonKey =
 export const isRecipeBookConfigured = Boolean(url && anonKey)
 
 export const recipeBookSupabase: SupabaseClient | null = isRecipeBookConfigured
-  ? createClient(url, anonKey)
+  ? supabase && url === SUPABASE_URL
+    ? supabase
+    : createClient(url, anonKey, { auth: { persistSession: false, autoRefreshToken: false } })
   : null

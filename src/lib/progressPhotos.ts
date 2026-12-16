@@ -1,16 +1,16 @@
 /**
- * Progress photos. The app has no login, so anyone holding the public key could
- * read the bucket: every photo is therefore encrypted on this device
+ * Progress photos. Each photo sits in the signed-in user's own folder, and is
+ * also encrypted on this device
  * (AES-GCM, key derived from a password the user picks) before it is uploaded.
  * The password itself is never uploaded.
  */
 
+import { currentUserId } from './auth'
 import { isSupabaseConfigured, supabase } from './supabase'
 import { uid } from './types'
 
 export const PHOTO_BUCKET = 'progress-photos'
 const PASSWORD_KEY = 'tn.photoPassword.v1'
-const FOLDER = 'primary'
 const SALT_BYTES = 16
 const IV_BYTES = 12
 const ITERATIONS = 210_000
@@ -127,7 +127,9 @@ export async function uploadPhoto(file: File, label: string): Promise<string> {
   if (!password) throw new PhotoError('צריך לבחור קודם סיסמת תמונות.')
   const bucket = storage()
   const body = await encrypt(await shrink(file), password)
-  const path = `${FOLDER}/${label}-${uid()}.bin`
+  const folder = currentUserId()
+  if (!folder) throw new PhotoError('צריך להתחבר כדי לשמור תמונות.')
+  const path = `${folder}/${label}-${uid()}.bin`
   const { error } = await bucket.upload(path, body, { contentType: 'application/octet-stream' })
   if (error) throw explain(error.message)
   return path

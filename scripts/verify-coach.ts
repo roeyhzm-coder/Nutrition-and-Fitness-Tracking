@@ -11,6 +11,7 @@ import { buildBenchmarkCandidates, withBlockBaseline } from '../src/lib/blockCyc
 import { bodyLogHistory, shoulderWaistRatio, type BodyLogState } from '../src/lib/bodyLog'
 import { createDefaultCoach, mergeCoach, normalizeCoach, outsideVolumeLine, liveHabits } from '../src/lib/coach'
 import { deloadStatus } from '../src/lib/deloadSignals'
+import { applyEditsToCloud, saveSyncBase } from '../src/lib/unsyncedEdits'
 import { addRestoredToRemote, backupDataFromFile, mergeBackup, type BackupData } from '../src/lib/backup'
 import { computeWeightTrend as trendOf } from '../src/lib/weightAnalytics'
 import { buildAiExportPrompt, buildWeeklyCountRows } from '../src/lib/exportPrompt'
@@ -239,14 +240,31 @@ const cloudState = { foodCategories: [], weightLogs: [{ id: 'cloud', weightKg: 7
 const localState = { foodCategories: [], weightLogs: [{ id: 'own', weightKg: 70, loggedAt: 'x' }], consistencyDayMarks: {} } as unknown as Parameters<typeof addRestoredToRemote>[1]
 check('cloud entries survive a restore', same(addRestoredToRemote(cloudState, localState).weightLogs?.map((w) => w.id), ['cloud', 'own']))
 
+// --- Offline edits against a cloud that moved on
+const memory = new Map<string, string>()
+Object.assign(globalThis, { localStorage: { getItem: (k: string) => memory.get(k) ?? null, setItem: (k: string, v: string) => memory.set(k, v), removeItem: (k: string) => memory.delete(k) } })
+type Cloud = Parameters<typeof applyEditsToCloud>[0]
+const w = (id: string, weightKg: number) => ({ id, weightKg, loggedAt: '2026-12-01T08:00:00.000Z' })
+const synced = { phase: 'bulk', weightLogs: [w('a', 70), w('b', 71), w('c', 72), w('d', 73)], consistencyDayMarks: {}, foodCategories: [] } as unknown as Cloud
+check('no earlier sync → no guess', applyEditsToCloud(synced, synced) === null)
+saveSyncBase(synced)
+const here = { ...synced, weightLogs: [w('a', 70.5), w('b', 71), w('d', 73), w('new-here', 75)] } as Cloud
+const there = { ...synced, phase: 'cut', weightLogs: [w('a', 70), w('b', 71.9), w('c', 72), w('new-there', 76)] } as Cloud
+const both = applyEditsToCloud(there, here)!
+check('offline edits, additions and deletions survive, and so do the other device\'s', same(both.weightLogs?.map((r) => `${r.id}:${r.weightKg}`), ['a:70.5', 'b:71.9', 'new-there:76', 'new-here:75']) && both.phase === 'cut', both.weightLogs?.map((r) => `${r.id}:${r.weightKg}`).join(' '))
+
 // --- Weight advice pauses after a drop or illness
 const daysBefore = (n: number) => new Date(Date.UTC(2026, 11, 16 - n)).toISOString().slice(0, 10)
 const series = (kg: (daysAgo: number) => number) => Array.from({ length: 35 }, (_, n) => ({ id: String(n), weightKg: kg(n), loggedAt: daysBefore(n) + 'T08:00:00' }))
 const bulk = { phaseType: 'bulk' as const, rateMinKg: 0.1, rateMaxKg: 0.25 }
 const fast = series((n) => 75 - n * 0.07)
 check('two fast weeks in a row give advice with a reason', trendOf(fast, bulk, '2026-12-16').status === 'high' && trendOf(fast, bulk, '2026-12-16').reason.includes('שבועיים ברצף'))
-const dropped = series((n) => (n === 15 ? 72.5 : 75 - n * 0.07))
-check('a drop over 1 kg in three weeks pauses advice', trendOf(dropped, bulk, '2026-12-16').status === 'rebound')
+const oneLowDay = series((n) => (n === 4 ? 72.5 : 75 - n * 0.07))
+check('a single low day over 1 kg never pauses advice', trendOf(oneLowDay, bulk, '2026-12-16').status !== 'rebound')
+const dropped = series((n) => (n >= 13 ? 75 : 73.2 + (12 - n) * 0.07))
+check('a drop over 1 kg in the 7-day average pauses advice', trendOf(dropped, bulk, '2026-12-16').status === 'rebound', trendOf(dropped, bulk, '2026-12-16').reason)
+const smallDrop = series((n) => (n >= 13 ? 75 : 74.2))
+check('a drop under 1 kg in the average does not', trendOf(smallDrop, bulk, '2026-12-16').status !== 'rebound')
 const note = (start: string, text: string) => ({ ...bulk, weekNotes: { [start]: { text, updatedAt: start } } })
 check('a sick week in three weeks pauses advice', trendOf(fast, note('2026-11-29', 'הייתי חולה'), '2026-12-16').status === 'rebound')
 check('an old sick week or another note does not', trendOf(fast, note('2026-11-01', 'חולה'), '2026-12-16').status === 'high' && trendOf(fast, note('2026-11-29', 'עבודה, חומוס'), '2026-12-16').status === 'high')

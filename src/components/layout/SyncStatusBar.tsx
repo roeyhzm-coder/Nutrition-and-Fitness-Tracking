@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Check, CloudOff, Loader2, RefreshCw, WifiOff } from 'lucide-react'
+import { signInWithGoogle, useAuth } from '../../lib/auth'
 import { useAppData } from '../../context/AppDataContext'
 
 function useOnline() {
@@ -30,14 +31,17 @@ function timeOf(iso: string): string {
  */
 export function SyncStatusBar({ onlyProblems = false }: { onlyProblems?: boolean }) {
   const { syncNow, stateSyncStatus, lastSyncOkAt, syncError } = useAppData()
+  const { needsLogin } = useAuth()
   const online = useOnline()
   const [busy, setBusy] = useState(false)
   const syncing = busy || stateSyncStatus === 'syncing'
-  const problem = !online || stateSyncStatus === 'error'
+  const problem = !online || needsLogin || stateSyncStatus === 'error'
   if (onlyProblems && !problem) return null
 
   const [Icon, text, tone] = !online
     ? ([WifiOff, 'אין חיבור. הכול נשמר במכשיר ויעלה לענן כשהחיבור יחזור.', 'bg-slate-800 text-white'] as const)
+    : needsLogin
+      ? ([CloudOff, 'צריך להתחבר מחדש כדי לסנכרן. הנתונים שמורים במכשיר.', 'bg-red-50 text-red-800'] as const)
     : stateSyncStatus === 'error'
       ? ([CloudOff, 'הסנכרון לענן נכשל. הנתונים שמורים במכשיר.', 'bg-red-50 text-red-800'] as const)
       : syncing
@@ -61,12 +65,12 @@ export function SyncStatusBar({ onlyProblems = false }: { onlyProblems?: boolean
         disabled={syncing || !online}
         onClick={() => {
           setBusy(true)
-          void syncNow().finally(() => setBusy(false))
+          void (needsLogin ? signInWithGoogle() : syncNow()).finally(() => setBusy(false))
         }}
         className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full px-2.5 font-semibold underline-offset-2 hover:underline disabled:opacity-50"
       >
         <RefreshCw className="size-3" strokeWidth={2} />
-        {stateSyncStatus === 'error' ? 'נסה שוב' : 'סנכרן'}
+        {needsLogin ? 'התחבר' : stateSyncStatus === 'error' ? 'נסה שוב' : 'סנכרן'}
       </button>
     </div>
   )

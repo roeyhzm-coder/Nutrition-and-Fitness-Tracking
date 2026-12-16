@@ -84,6 +84,7 @@ import {
   fetchRecipesFromSupabase,
   subscribeRecipesRealtime,
 } from '../lib/recipesApi'
+import { applyEditsToCloud, saveSyncBase, hasUnsyncedEdits, isOwnCloudVersion, rememberCloudVersion, setUnsyncedEdits } from '../lib/unsyncedEdits'
 import { isCloudEmpty } from '../lib/appStateSync'
 import { addRestoredToRemote, clearImportPending, isImportPending } from '../lib/backup'
 import { uploadCustomIsraeliFoods } from '../lib/israeliFoods'
@@ -936,7 +937,12 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const markDirty = useCallback(() => {
     localDirtyRef.current = true
     dirtyGenRef.current += 1
+    setUnsyncedEdits(true)
   }, [])
+  // Edits from an earlier visit, or whose upload failed: the cloud may have moved
+  // on meanwhile, so it is read before this device writes again.
+  const staleEditsRef = useRef(hasUnsyncedEdits())
+  const hydrateRef = useRef<((reason: 'load' | 'refetch') => Promise<void>) | null>(null)
   // Restored data was merged with the cloud state; the next good save ends the import.
   const importMergedRef = useRef(false)
   const flushTimerRef = useRef<number>(0)
@@ -1945,16 +1951,21 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       if (!current) return false
       const next = { ...current, ...patch }
       snapshotRef.current = next
-      if (isImportPending() && !importMergedRef.current) {
-        // Restored data must be merged with the cloud before anything is uploaded.
-        markSyncFailed('הגיבוי שיובא ממתין לחיבור לענן')
+      if ((isImportPending() || staleEditsRef.current) && !importMergedRef.current) {
+        // Merged with the cloud first; the merge uploads the result.
+        await hydrateRef.current?.('refetch')
         return false
       }
       const gen = dirtyGenRef.current
       setStateSyncStatus('syncing')
-      const result = await pushAppState(next)
+      const version = new Date().toISOString()
+      rememberCloudVersion(version)
+      const result = await pushAppState(next, version)
       if (result.ok) {
-        if (dirtyGenRef.current === gen) localDirtyRef.current = false
+        if (dirtyGenRef.current === gen) {
+          localDirtyRef.current = false
+          setUnsyncedEdits(false)
+        }
         if (importMergedRef.current) {
           importMergedRef.current = false
           clearImportPending()
@@ -1963,6 +1974,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         else markSynced()
       } else {
         console.error('[AppData] cloud flush failed', reason, result.error)
+        importMergedRef.current = false
+        staleEditsRef.current = true
+        setUnsyncedEdits(true)
         const message = result.error ?? 'סנכרון הענן נכשל'
         markSyncFailed(message)
         setLastSyncNotice({ type: 'error', message })
@@ -2394,10 +2408,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       return { ok: false, uploaded: 0, error: message }
     }
 
-    if (isImportPending() && !importMergedRef.current) {
-      // Loading the app merges the restored backup with the cloud.
-      window.location.reload()
-      return { ok: false, uploaded: 0 }
+    if ((isImportPending() || staleEditsRef.current) && !importMergedRef.current) {
+      await hydrateRef.current?.('refetch')
+      return { ok: true, uploaded: 0 }
     }
 
     setStateSyncStatus('syncing')
@@ -2427,7 +2440,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     setRecipes(nextRecipes)
     setBodyMeasurements(nextBodyMeasurements)
 
-    const result = await pushAppState(merged)
+    const version = new Date().toISOString()
+    rememberCloudVersion(version)
+    const result = await pushAppState(merged, version)
     if (!result.ok) {
       const message = result.error ?? 'ה-upsert לענן נכשל'
       markSyncFailed(message)
@@ -2447,6 +2462,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     }
 
     localDirtyRef.current = false
+    setUnsyncedEdits(false)
     if (result.partialError) markSyncFailed(result.partialError)
     else markSynced()
     const written = result.foodLogs + result.savedMeals + result.recipes
@@ -2458,8 +2474,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 
   const hydrateFromCloud = useCallback(
     async (reason: 'load' | 'refetch') => {
-      const importing = isImportPending() && !importMergedRef.current
-      // After an import the cloud is read first: pushing now would replace newer cloud data.
+      const importing = (isImportPending() || staleEditsRef.current) && !importMergedRef.current
+      // The cloud is read first: pushing now would replace newer cloud data.
       if (localDirtyRef.current && !importing) {
         await flushCloud(`before-${reason}`)
       }
@@ -2507,15 +2523,22 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       }
       const local = snapshotRef.current
       if (importing && local) {
-        localDirtyRef.current = false
-        applyRemoteState(addRestoredToRemote(remote, local))
         hydratedRef.current = true
+        staleEditsRef.current = false
         importMergedRef.current = true
+        if (!isImportPending() && isOwnCloudVersion(remote.updatedAt)) {
+          // Nobody else wrote since this device's last sync: its edits are simply newer.
+          await flushCloud('earlier-edits')
+          return
+        }
+        localDirtyRef.current = false
+        applyRemoteState((isImportPending() ? null : applyEditsToCloud(remote, local)) ?? addRestoredToRemote(remote, local))
         void uploadCustomIsraeliFoods()
         // The state-change effect uploads the result once it has rendered.
         skipNextPush.current = false
         return
       }
+      rememberCloudVersion(remote.updatedAt)
       applyRemoteState(remote)
       if (
         needsPlanSeed() ||
@@ -2544,6 +2567,13 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       setWeightLogs,
     ],
   )
+
+  hydrateRef.current = hydrateFromCloud
+
+  // Both sides agree now: later edits are measured against this state.
+  useEffect(() => {
+    if (lastSyncOkAt && hydratedRef.current && !localDirtyRef.current && snapshotRef.current) saveSyncBase(snapshotRef.current)
+  }, [lastSyncOkAt])
 
   useEffect(() => {
     let cancelled = false

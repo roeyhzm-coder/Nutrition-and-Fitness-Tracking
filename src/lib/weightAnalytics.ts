@@ -36,7 +36,7 @@ export type WeightTrend = {
 }
 
 export const WEIGHT_DECISION_RULE =
-  'קצב גבוה שבועיים ברצף ← להוריד מנת פחמימה קבועה אחת ביום. קצב נמוך שבועיים ברצף ← להוסיף מנה קבועה אחת. אחרי ירידה של יותר מ-1 ק"ג או שבוע מחלה בשלושת השבועות האחרונים ← אין פעולה.'
+  'קצב גבוה שבועיים ברצף ← להוריד מנת פחמימה קבועה אחת ביום. קצב נמוך שבועיים ברצף ← להוסיף מנה קבועה אחת. אחרי ירידה של יותר מ-1 ק"ג בממוצע 7 ימים או שבוע מחלה בשלושת השבועות האחרונים ← אין פעולה.'
 
 const STATUS_LABEL: Record<TrendStatus, string> = {
   on_track: 'בטווח',
@@ -84,10 +84,10 @@ function latestPerDay(logs: WeightEntry[]): Map<string, number> {
   return map
 }
 
-/** Average of the 7 days that end `weeksBack` weeks before today. */
-function weekAverage(byDay: Map<string, number>, today: string, weeksBack: number) {
+/** Average of the 7 days that end `daysBack` days before today. */
+function averageEnding(byDay: Map<string, number>, today: string, daysBack: number) {
   const values: number[] = []
-  for (let ago = weeksBack * 7; ago < weeksBack * 7 + 7; ago++) {
+  for (let ago = daysBack; ago < daysBack + 7; ago++) {
     const w = byDay.get(dayKeyOffset(today, ago))
     if (w != null) values.push(w)
   }
@@ -96,6 +96,9 @@ function weekAverage(byDay: Map<string, number>, today: string, weeksBack: numbe
     count: values.length,
   }
 }
+
+/** Average of the 7 days that end `weeksBack` weeks before today. */
+const weekAverage = (byDay: Map<string, number>, today: string, weeksBack: number) => averageEnding(byDay, today, weeksBack * 7)
 
 /** A drop above this inside the window means the weight is still coming back. */
 const REBOUND_DROP_KG = 1
@@ -113,12 +116,17 @@ function isSickNote(text: string): boolean {
     .some((w) => SICK_WORDS.has(w) || SICK_WORDS.has(w.replace(/^[הובל]/, '')))
 }
 
-/** Largest fall between two weigh-ins of the window (a later one below an earlier one). */
-function largestDrop(byDay: Map<string, number>, from: string, to: string) {
+/**
+ * Largest fall between two 7-day averages, both made only of days inside the
+ * window. Single weigh-ins are never compared: a daily swing is not a drop.
+ */
+function largestAverageDrop(byDay: Map<string, number>, today: string) {
   let peak: { date: string; kg: number } | null = null
   let drop: { kg: number; from: string; to: string } | null = null
-  for (const [date, kg] of [...byDay].sort(([a], [b]) => a.localeCompare(b))) {
-    if (date < from || date > to) continue
+  for (let ago = REBOUND_WINDOW_DAYS - 7; ago >= 0; ago--) {
+    const { avg: kg, count } = averageEnding(byDay, today, ago)
+    if (kg == null || count < MIN_PREVIOUS_WEIGH_INS) continue
+    const date = dayKeyOffset(today, ago)
     if (!peak || kg >= peak.kg) peak = { date, kg }
     else if (peak.kg - kg > (drop?.kg ?? 0)) drop = { kg: peak.kg - kg, from: peak.date, to: date }
   }
@@ -133,11 +141,11 @@ function reboundReason(byDay: Map<string, number>, notes: ConsistencyWeekNotes |
     .map(([start]) => start)
     .sort()
     .at(-1)
-  const drop = largestDrop(byDay, from, today)
+  const drop = largestAverageDrop(byDay, today)
   const parts = [
     sick ? `השבוע של ${shortDate(sick)} סומן כמחלה` : '',
     drop && drop.kg > REBOUND_DROP_KG + EPS
-      ? `המשקל ירד ב-${drop.kg.toFixed(1)} ק"ג בין ${shortDate(drop.from)} ל-${shortDate(drop.to)}`
+      ? `ממוצע 7 הימים ירד ב-${drop.kg.toFixed(1)} ק"ג בין ${shortDate(drop.from)} ל-${shortDate(drop.to)}`
       : '',
   ].filter(Boolean)
   return parts.length ? `${parts.join(', ו')}. הקצב בשלושת השבועות האחרונים לא מעיד על התזונה.` : null
