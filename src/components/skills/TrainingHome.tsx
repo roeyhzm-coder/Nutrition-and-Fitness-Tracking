@@ -7,9 +7,9 @@ import { FocusSessionEditor, FocusSwitch } from '../workouts/FocusSessionParts'
 
 /** Where a track in focus is trained: inside the strength workouts, in a rest-day focus session, or both. */
 export function TrainingHome({ trackId, title, inStrength }: { trackId: string; title: string; inStrength: boolean }) {
-  const { active } = useFocusSessions()
+  const { sessions: all } = useFocusSessions()
   const [editing, setEditing] = useState<RestDayFocusSession | null>(null)
-  const sessions = active.filter((s) => s.skillTrackId === trackId)
+  const sessions = all.filter((s) => s.skillTrackId === trackId)
   return (
     <div className="space-y-1 rounded-xl bg-slate-50 px-2.5 py-1.5 text-xs">
       {inStrength ? (

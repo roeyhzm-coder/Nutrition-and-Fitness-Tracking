@@ -2,11 +2,11 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronDown, Pencil, Plus } from 'lucide-react'
 import { useFocusSessions } from '../../hooks/useFocusSessions'
-import { newFocusSession, type RestDayFocusSession } from '../../lib/focusSessions'
+import { activeFocusLabel, newFocusSession, type RestDayFocusSession } from '../../lib/focusSessions'
 import { ExerciseStickmanSvg } from '../ExerciseStickmanSvg'
 import { Button } from '../ui/button'
 import { Card } from '../ui/Card'
-import { FocusDoneToggle, FocusSessionEditor, FocusSwitch } from './FocusSessionParts'
+import { DeleteFocusSession, FocusDoneToggle, FocusSessionEditor, FocusSwitch } from './FocusSessionParts'
 
 function FocusSessionItem({ session, onEdit }: { session: RestDayFocusSession; onEdit: () => void }) {
   const [open, setOpen] = useState(false)
@@ -52,6 +52,7 @@ function FocusSessionItem({ session, onEdit }: { session: RestDayFocusSession; o
             <Pencil className="size-3.5" strokeWidth={1.75} />
             ערוך
           </Button>
+          <DeleteFocusSession session={session} />
         </div>
       ) : null}
       {session.enabled ? (
@@ -63,33 +64,38 @@ function FocusSessionItem({ session, onEdit }: { session: RestDayFocusSession; o
   )
 }
 
-/** Short practices of the tracks in focus. They never count as a workout and never move the sequence. */
+/** Short rest-day practices, all of them editable and deletable. They never count as a workout and never move the sequence. */
 export function FocusSessionsCard() {
-  const { active, tracks } = useFocusSessions()
+  const { sessions } = useFocusSessions()
   const [editing, setEditing] = useState<RestDayFocusSession | null>(null)
-  const nextTrack = tracks.find((t) => !active.some((s) => s.skillTrackId === t.id)) ?? tracks[0]
+  const label = activeFocusLabel(sessions)
   return (
     <Card title="אימוני פוקוס · ימי מנוחה">
-      {active.length ? (
+      <p
+        className={`mb-3 inline-flex max-w-full rounded-2xl px-3 py-1.5 text-xs font-bold leading-snug ${
+          label ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-600'
+        }`}
+      >
+        {label ? `פוקוס פעיל כרגע: ${label}` : 'אין פוקוס פעיל'}
+      </p>
+      {sessions.length ? (
         <ul className="space-y-3">
-          {active.map((s) => (
+          {sessions.map((s) => (
             <FocusSessionItem key={s.id} session={s} onEdit={() => setEditing(s)} />
           ))}
         </ul>
       ) : (
-        <p className="text-sm text-muted">אין אימון פוקוס למסלולים שבפוקוס כרגע.</p>
+        <p className="text-sm text-muted">אין אימוני פוקוס. אפשר להוסיף אחד כאן למטה.</p>
       )}
       <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3">
-        {nextTrack ? (
-          <button
-            type="button"
-            onClick={() => setEditing(newFocusSession(nextTrack.id, nextTrack.title))}
-            className="inline-flex min-h-11 items-center gap-1 text-xs font-bold text-blue-700"
-          >
-            <Plus className="size-3.5" strokeWidth={2.5} />
-            הוסף אימון פוקוס
-          </button>
-        ) : null}
+        <button
+          type="button"
+          onClick={() => setEditing(newFocusSession('', ''))}
+          className="inline-flex min-h-11 items-center gap-1 text-xs font-bold text-blue-700"
+        >
+          <Plus className="size-3.5" strokeWidth={2.5} />
+          הוסף אימון פוקוס
+        </button>
         <Link to="/workouts?view=skills" className="inline-flex min-h-11 items-center text-xs font-semibold text-blue-700">
           לעץ המיומנויות
         </Link>
@@ -103,12 +109,11 @@ export function FocusSessionsCard() {
 /** The enabled sessions inside the rest-day card: just the "done" buttons. */
 export function RestDayFocus() {
   const { active } = useFocusSessions()
-  const enabled = active.filter((s) => s.enabled)
-  if (!enabled.length) return null
+  if (!active.length) return null
   return (
     <div className="space-y-2">
       <p className="text-xs font-semibold text-muted">אימון פוקוס ליום מנוחה</p>
-      {enabled.map((s) => (
+      {active.map((s) => (
         <FocusDoneToggle key={s.id} session={s} label={s.title} />
       ))}
     </div>

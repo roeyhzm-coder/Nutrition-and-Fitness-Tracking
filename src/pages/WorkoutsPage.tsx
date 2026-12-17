@@ -161,7 +161,7 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
   const dayId = pickedDayId ?? currentDayId
   const day = workoutDays.find((d) => d.id === dayId) ?? workoutDays[0]
   const [activeExerciseId, setActiveExerciseId] = useState<string | null>(null)
-  const [dayDetailsOpen, setDayDetailsOpen] = useState(true)
+  const [dayDetailsOpen, setDayDetailsOpen] = useState(false)
   const [editDayOpen, setEditDayOpen] = useState(false)
   const [editExercise, setEditExercise] = useState<Exercise | null>(null)
   const [addOpen, setAddOpen] = useState(false)
@@ -174,12 +174,11 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
   useEffect(() => {
     setDayId(null)
     setActiveExerciseId(null)
-    setDayDetailsOpen(true)
+    setDayDetailsOpen(false)
   }, [activeProgram?.id])
 
-  // Every workout opens with its exercises already in view.
+  // Collapsed until the user opens it; moving between workouts keeps that choice.
   useEffect(() => {
-    setDayDetailsOpen(true)
     setActiveExerciseId(null)
   }, [dayId])
 
@@ -318,9 +317,10 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
   const dayTag = (d: WorkoutDay) =>
     d.id === plan.day?.id ? (plan.source === 'done' ? 'בוצע היום' : 'היום') : d.id === plan.next?.id ? 'הבא בתור' : ''
   const dayTitle = [day.isRest ? day.title : dayPlanLabel(day), dayTag(day)].filter(Boolean).join(' · ')
+  const position = sequence.findIndex((d) => d.id === day.id) + 1
   const daySummary = day.isRest
     ? 'יום מנוחה'
-    : `${lineup.length} תרגילים · ${day.title} ברצף`
+    : `${lineup.length} תרגילים${position ? ` · אימון ${position} ברצף` : ''}`
 
   return (
     <>
@@ -434,8 +434,7 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
             </div>
           </div>
 
-          {/* The next workout starts from the card on top. */}
-          {day.isRest || (plan.source !== 'done' && day.id === plan.day?.id) ? null : (
+          {day.isRest || !allExercises.length ? null : (
             <div className="flex flex-wrap gap-2 border-b border-slate-200 px-4 py-3">
               <StartWorkoutButton day={day} className="flex-1" />
             </div>
@@ -469,7 +468,7 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
               dayDetailsOpen ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]',
             ].join(' ')}
           >
-            <div className="overflow-hidden">
+            <div className="overflow-hidden" inert={!dayDetailsOpen}>
               <div className="space-y-3 p-3 sm:p-5">
                 {day.isRest ? (
                   <p className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-5 text-center text-sm text-muted">

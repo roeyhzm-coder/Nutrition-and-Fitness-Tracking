@@ -9,7 +9,7 @@
  */
 
 import { GOAL_DEFINITION_SEED, withStairStepMethod, withUpdatedGoal } from '../data/goalDefinition'
-import { SEED_FOCUS_SESSIONS, type FocusExercise, type StoredFocusSession } from '../data/focusSessionSeed'
+import { DEFAULT_FOCUS_WEEKLY_TARGET, SEED_FOCUS_SESSIONS, SINGLE_FOCUS, SINGLE_FOCUS_AT, type FocusExercise, type StoredFocusSession } from '../data/focusSessionSeed'
 import { daysBetween } from './aiCheckin'
 import type { FocusCompletion } from './focusSessions'
 import { localDateKey, uid, type Phase, type PhaseHistoryEntry, type SetLog } from './types'
@@ -149,6 +149,7 @@ export type CoachState = {
   /** Rest-day focus sessions, and their completed days keyed `session|date`. */
   focusSessions: Record<string, StoredFocusSession>
   focusDone: Record<string, FocusCompletion>
+  focusTarget: { perWeek: number; updatedAt: string }
   weekStart: { day: number; updatedAt: string }
 }
 
@@ -232,6 +233,7 @@ export function createDefaultCoach(): CoachState {
     quickSets: {},
     focusSessions: Object.fromEntries(SEED_FOCUS_SESSIONS.map((s) => [s.id, s])),
     focusDone: {},
+    focusTarget: { perWeek: DEFAULT_FOCUS_WEEKLY_TARGET, updatedAt: EPOCH },
     weekStart: { day: 0, updatedAt: EPOCH },
   }
 }
@@ -308,14 +310,16 @@ function parseFocusExercise(raw: unknown, index: number): FocusExercise | null {
 function parseFocusSession(o: Raw, key: string): StoredFocusSession | null {
   const title = str(o.title, 80).trim()
   if (!title) return null
+  const updatedAt = stamp(o.updatedAt)
+  const single = updatedAt < SINGLE_FOCUS_AT ? SINGLE_FOCUS[key] : undefined
   return {
     id: key,
     skillTrackId: str(o.skillTrackId, 80),
     title,
-    enabled: o.enabled !== false,
+    enabled: single ?? o.enabled !== false,
     exercises: (Array.isArray(o.exercises) ? o.exercises : []).flatMap((e, i) => parseFocusExercise(e, i) ?? []),
     ...(o.deleted === true ? { deleted: true } : {}),
-    updatedAt: stamp(o.updatedAt),
+    updatedAt,
   }
 }
 
@@ -336,6 +340,7 @@ export function normalizeCoach(raw: unknown): CoachState {
   const weightCycle = (at: string) => (byWaist && at < WEIGHT_CYCLE_AT ? WEIGHT_CYCLE_AT : at)
   const goalText = typeof g.text !== 'string' ? base.goal.text : old ? withUpdatedGoal(g.text) : g.text
   const w = obj(o.weekStart)
+  const f = obj(o.focusTarget)
   const day = Number(w.day)
   return {
     goal: {
@@ -425,6 +430,10 @@ export function normalizeCoach(raw: unknown): CoachState {
     }),
     focusSessions: { ...base.focusSessions, ...parseMap(o.focusSessions, parseFocusSession) },
     focusDone: parseMap(o.focusDone, (d) => ({ done: d.done === true, updatedAt: stamp(d.updatedAt) })),
+    focusTarget: {
+      perWeek: Math.min(7, Math.max(1, Math.round(positive(f.perWeek, base.focusTarget.perWeek)))),
+      updatedAt: stamp(f.updatedAt),
+    },
     weekStart: {
       day: Number.isInteger(day) && day >= 0 && day <= 6 ? day : 0,
       updatedAt: stamp(w.updatedAt),
@@ -461,6 +470,7 @@ export function mergeCoach(local: CoachState, remote: CoachState): CoachState {
     quickSets: mergeMap(local.quickSets, remote.quickSets),
     focusSessions: mergeMap(local.focusSessions, remote.focusSessions),
     focusDone: mergeMap(local.focusDone, remote.focusDone),
+    focusTarget: newer(local.focusTarget, remote.focusTarget),
     weekStart: newer(local.weekStart, remote.weekStart),
   }
 }

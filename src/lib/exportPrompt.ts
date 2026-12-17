@@ -915,7 +915,10 @@ function planSection(input: AiExportInput, days: WorkoutDay[], programName: stri
           .filter((l, i) => l !== '' || i === 6)
           .join('\n')
       : '',
-    formatFocusSessionsSection(focusSessions, input.skillTree),
+    formatFocusSessionsSection(focusSessions, input.skillTree, {
+      target: coach.focusTarget.perWeek,
+      weekStartsOn: input.weekStartsOn,
+    }),
     recent ? `## אימונים אחרונים (עד ${RECENT_WORKOUT_DAYS} ימים)\n${recent}` : '',
   ])
 }

@@ -2,6 +2,7 @@ import { PageHeader } from '../components/layout/PageHeader'
 import { SyncStatusBar } from '../components/layout/SyncStatusBar'
 import { MeasurementReminder } from '../components/dashboard/MeasurementReminder'
 import { WeeklyConsistencyTracker } from '../components/dashboard/WeeklyConsistencyTracker'
+import { FocusWeekCard } from '../components/dashboard/FocusWeekCard'
 import { SkillFocusRow } from '../components/dashboard/SkillFocusRow'
 import { CurrentFocusCard } from '../components/dashboard/CurrentFocusCard'
 import { WeightCard } from '../components/dashboard/WeightCard'
@@ -16,6 +17,7 @@ export function DashboardPage() {
         <SkillFocusRow />
         <WeightCard />
         <WeeklyConsistencyTracker />
+        <FocusWeekCard />
         <CurrentFocusCard />
         <SyncStatusBar />
       </div>

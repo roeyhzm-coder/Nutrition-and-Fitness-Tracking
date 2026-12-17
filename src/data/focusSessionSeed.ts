@@ -3,6 +3,16 @@
 /** Sessions still carrying this stamp were never edited. */
 export const FOCUS_SEED_AT = '1970-01-01T00:00:00.000Z'
 
+/**
+ * One focus at a time: an entry last saved before this moment gets the on / off
+ * state below. Anything the user saves later (or deleted) is never changed.
+ */
+export const SINGLE_FOCUS_AT = '2026-12-17T16:01:41.870Z'
+export const SINGLE_FOCUS: Readonly<Record<string, boolean>> = { 'focus-handstand': true, 'focus-splits': false }
+
+/** Rest-day focus sessions wanted per week. */
+export const DEFAULT_FOCUS_WEEKLY_TARGET = 2
+
 export type FocusExercise = {
   id: string
   name: string
@@ -14,6 +24,7 @@ export type FocusExercise = {
 /** As stored. `completedDates` is derived from the completion entries. */
 export type StoredFocusSession = {
   id: string
+  /** Linked skill-tree track; '' = not linked to any. */
   skillTrackId: string
   title: string
   enabled: boolean
@@ -50,7 +61,8 @@ export const SEED_FOCUS_SESSIONS: readonly StoredFocusSession[] = [
     id: 'focus-splits',
     skillTrackId: 'sk-splits',
     title: 'שפגאט רחב',
-    enabled: true,
+    // Trained in evening routine B already; the rest days belong to the handstand.
+    enabled: false,
     exercises: [
       {
         id: 'focus-splits-1',

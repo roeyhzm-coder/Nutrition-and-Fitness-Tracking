@@ -79,6 +79,9 @@ export const B3_REV8_AT = '2026-12-17T07:00:00.000Z'
 /*
  * Rev 9 (2026-12-17): every workout holds exactly six exercises. Lineups change
  * in place; rows that stay keep their id, sets, weights and notes.
+ *
+ * Rev 10 (2026-12-17): a pull workout of another block in slot 3 is put back to
+ * משיכה B3. Nothing else in the plan is touched.
  */
 
 const CHINUP_WEIGHTED_NAME = 'מתח בסופינציה עם משקל'
@@ -1185,7 +1188,7 @@ export function backfillProgramMedia(
  * (`rxRev`), so it runs once per account — the synced program carries the
  * marker to every other device. Logged workouts are never touched.
  */
-export const BLOCK3_RX_REV = 9
+export const BLOCK3_RX_REV = 10
 
 const BLOCK3_SEED_IDS = {
   pull: 'tpl-b3-pull',
@@ -1238,8 +1241,56 @@ export function applyBlock3Prescription(state: WorkoutPlanState): WorkoutPlanSta
   const program = state.programs.find((p) => p.id === DEFAULT_ACTIVE_PROGRAM_ID)
   const rev = program?.rxRev ?? 0
   if (!program || rev >= BLOCK3_RX_REV) return { ...state, changed: false }
-  const current = rev < 7 ? renameExercisesInPlan(rebuildBlock3(state, program)) : state
-  return { ...withSixExercises(rev < 8 ? withNumberedBlock3(current) : current), changed: true }
+  let current = rev < 7 ? renameExercisesInPlan(rebuildBlock3(state, program)) : state
+  if (rev < 8) current = withNumberedBlock3(current)
+  if (rev < 9) current = withSixExercises(current)
+  return { ...withPullBInSlot3(current), changed: true }
+}
+
+const BLOCK3_PULL_B_SLOT = 3
+
+/**
+ * Rev 10: slot 3 held a pull workout of another block ("משיכה 1"). The user's own
+ * Pull B3 rows come back from the library template; other slots, the templates and
+ * saved weights stay as they are. Ids are fixed, so every device builds the same plan.
+ */
+function withPullBInSlot3(state: WorkoutPlanState): WorkoutPlanState {
+  const ids = new Set<string>(Object.values(BLOCK3_SEED_IDS))
+  const names = new Set(SEED_WORKOUT_TEMPLATES.filter((t) => ids.has(t.id)).map((t) => t.name))
+  const isForeignPull = (s: DaySession) =>
+    !ids.has(s.sourceTemplateId ?? '') && !names.has(s.name.trim()) && /משיכה|pull/i.test(s.name)
+  const templateId = BLOCK3_SEED_IDS.pullB
+  const seed = SEED_WORKOUT_TEMPLATES.find((t) => t.id === templateId)!
+  const own = state.templates.find((t) => t.id === templateId) ?? seed
+  return {
+    ...state,
+    programs: state.programs.map((p) => {
+      if (p.id !== DEFAULT_ACTIVE_PROGRAM_ID) return p
+      const pool = p.days.flatMap((d) =>
+        (d.sessions ?? []).filter((s) => ids.has(s.sourceTemplateId ?? '')).flatMap((s) => s.exercises),
+      )
+      const days = p.days.map((d) => {
+        const sessions = d.sessions ?? []
+        if (d.dayNumber !== BLOCK3_PULL_B_SLOT || !sessions.some(isForeignPull)) return d
+        const kept = sessions.filter((s) => !isForeignPull(s))
+        if (kept.some((s) => s.sourceTemplateId === templateId || s.name.trim() === seed.name)) {
+          return { ...d, sessions: kept }
+        }
+        const restored: DaySession = {
+          id: `b3r10-${templateId}`,
+          name: seed.name,
+          sourceTemplateId: templateId,
+          ...(seed.sessionIntensity ? { sessionIntensity: seed.sessionIntensity } : {}),
+          exercises: sixExercises(own.exercises, templateId, pool).map((ex, i) => ({
+            ...structuredClone(ex),
+            id: `b3r10-${templateId}-${i + 1}`,
+          })),
+        }
+        return { ...d, isRest: false, focus: FOCUS_BY_KIND.pull, sessions: [restored, ...kept] }
+      })
+      return { ...p, days, rxRev: BLOCK3_RX_REV, updatedAt: new Date().toISOString() }
+    }),
+  }
 }
 
 /** Seed exercises whose place a focused skill stage may take (see skillSlots). */
@@ -1253,27 +1304,29 @@ const SKILL_SLOT_DEFAULTS = new Set([
 ])
 
 /**
- * Rev 9, in place: each Block 3 workout gets its six exercises. A row that stays
- * is the user's own row, untouched; an exercise new to this workout is copied
- * from the block's other workout when it was there (so its numbers move with
- * it). New ids are fixed, so every device builds the same plan.
+ * The six exercises of a Block 3 workout. A row that stays is the user's own row,
+ * untouched; an exercise new to this workout is copied from the block's other
+ * workout when it was there (so its numbers move with it). New ids are fixed, so
+ * every device builds the same plan.
  */
+function sixExercises(list: Exercise[], templateId: string, pool: Exercise[]): Exercise[] {
+  const key = (name: string) => canonicalName(resolveExerciseAlias(name))
+  const seed = SEED_WORKOUT_TEMPLATES.find((t) => t.id === templateId)!.exercises
+  const stages = list.filter((ex) => ex.skillStageId && !seed.some((s) => key(s.name) === key(ex.name)))
+  return seed.map((ex, i) => {
+    const own = list.find((e) => key(e.name) === key(ex.name))
+    if (own) return own
+    if (SKILL_SLOT_DEFAULTS.has(ex.name) && stages.length) return stages.shift()!
+    const other = ex.fixedPrescription
+      ? undefined
+      : pool.find((e) => key(e.name) === key(ex.name) && !e.fixedPrescription && !e.skillStageId)
+    return { ...structuredClone(other ?? ex), id: `b3r9-${templateId}-${i + 1}` }
+  })
+}
+
+/** Rev 9, in place: each Block 3 workout gets its six exercises. */
 function withSixExercises(state: WorkoutPlanState): WorkoutPlanState {
   const now = new Date().toISOString()
-  const key = (name: string) => canonicalName(resolveExerciseAlias(name))
-  const rebuild = (list: Exercise[], templateId: string, pool: Exercise[]): Exercise[] => {
-    const seed = SEED_WORKOUT_TEMPLATES.find((t) => t.id === templateId)!.exercises
-    const stages = list.filter((ex) => ex.skillStageId && !seed.some((s) => key(s.name) === key(ex.name)))
-    return seed.map((ex, i) => {
-      const own = list.find((e) => key(e.name) === key(ex.name))
-      if (own) return own
-      if (SKILL_SLOT_DEFAULTS.has(ex.name) && stages.length) return stages.shift()!
-      const other = ex.fixedPrescription
-        ? undefined
-        : pool.find((e) => key(e.name) === key(ex.name) && !e.fixedPrescription && !e.skillStageId)
-      return { ...structuredClone(other ?? ex), id: `b3r9-${templateId}-${i + 1}` }
-    })
-  }
   const ids = new Set<string>(Object.values(BLOCK3_SEED_IDS))
   const templatePool = state.templates.filter((t) => ids.has(t.id)).flatMap((t) => t.exercises)
   return {
@@ -1292,13 +1345,13 @@ function withSixExercises(state: WorkoutPlanState): WorkoutPlanState {
               s.sourceTemplateId && ids.has(s.sourceTemplateId)
                 ? s.sourceTemplateId
                 : SEED_WORKOUT_TEMPLATES.find((t) => ids.has(t.id) && t.name === s.name.trim())?.id
-            return templateId ? { ...s, exercises: rebuild(s.exercises, templateId, pool) } : s
+            return templateId ? { ...s, exercises: sixExercises(s.exercises, templateId, pool) } : s
           }),
         })),
       }
     }),
     templates: state.templates.map((t) =>
-      ids.has(t.id) ? { ...t, exercises: rebuild(t.exercises, t.id, templatePool), updatedAt: now } : t,
+      ids.has(t.id) ? { ...t, exercises: sixExercises(t.exercises, t.id, templatePool), updatedAt: now } : t,
     ),
   }
 }

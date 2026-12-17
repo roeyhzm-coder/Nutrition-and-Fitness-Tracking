@@ -38,7 +38,7 @@ export function FocusSwitch({ session }: { session: RestDayFocusSession }) {
 
 /** "בוצע היום": one tap checks, another one takes it back. */
 export function FocusDoneToggle({ session, label }: { session: RestDayFocusSession; label?: string }) {
-  const { today, toggleToday } = useFocusSessions()
+  const { today, toggleDay } = useFocusSessions()
   const done = session.completedDates.includes(today)
   const count = completionsInLastDays(session, today)
   return (
@@ -46,7 +46,7 @@ export function FocusDoneToggle({ session, label }: { session: RestDayFocusSessi
       <button
         type="button"
         aria-pressed={done}
-        onClick={() => toggleToday(session)}
+        onClick={() => toggleDay(session, today)}
         className={[
           'flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl px-3 text-sm font-bold transition active:scale-[0.99]',
           done
@@ -62,6 +62,25 @@ export function FocusDoneToggle({ session, label }: { session: RestDayFocusSessi
         בוצע {count === 1 ? 'פעם אחת' : `${count} פעמים`} ב-{FOCUS_COUNT_DAYS} ימים
       </p>
     </div>
+  )
+}
+
+/** Permanent delete, after one confirmation. Built-in sessions included. */
+export function DeleteFocusSession({ session, onDeleted }: { session: RestDayFocusSession; onDeleted?: () => void }) {
+  const { remove } = useFocusSessions()
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        if (!window.confirm(`למחוק לצמיתות את אימון הפוקוס "${session.title}"?`)) return
+        remove(session.id)
+        onDeleted?.()
+      }}
+      className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 text-xs font-semibold text-red-600"
+    >
+      <Trash2 className="size-3.5" strokeWidth={1.75} />
+      מחק אימון פוקוס
+    </button>
   )
 }
 
@@ -124,9 +143,11 @@ function ExerciseEditorRow({
 }
 
 function EditorForm({ session, onClose }: { session: RestDayFocusSession; onClose: () => void }) {
-  const { tracks, sessions, save, remove } = useFocusSessions()
+  const { tracks, sessions, save } = useFocusSessions()
   const [title, setTitle] = useState(session.title)
-  const [trackId, setTrackId] = useState(session.skillTrackId)
+  const [trackId, setTrackId] = useState(() =>
+    tracks.some((t) => t.id === session.skillTrackId) ? session.skillTrackId : '',
+  )
   const [exercises, setExercises] = useState<DraftExercise[]>(() =>
     session.exercises.map((e) => ({ ...e, sets: String(e.sets) })),
   )
@@ -167,21 +188,19 @@ function EditorForm({ session, onClose }: { session: RestDayFocusSession; onClos
     >
       <label className="block text-xs text-muted">
         שם האימון
-        <input value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} className="field mt-1" />
+        <input value={title} maxLength={80} placeholder="למשל: עמידת ידיים" onChange={(e) => setTitle(e.target.value)} className="field mt-1" />
       </label>
-      {tracks.length > 1 || !tracks.some((t) => t.id === trackId) ? (
-        <label className="block text-xs text-muted">
-          מסלול בעץ המיומנויות
-          <select value={trackId} onChange={(e) => setTrackId(e.target.value)} className="field mt-1">
-            {tracks.some((t) => t.id === trackId) ? null : <option value={trackId}>מסלול שלא בפוקוס</option>}
-            {tracks.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.title}
-              </option>
-            ))}
-          </select>
-        </label>
-      ) : null}
+      <label className="block text-xs text-muted">
+        קישור למסלול בעץ המיומנויות
+        <select value={trackId} onChange={(e) => setTrackId(e.target.value)} className="field mt-1">
+          <option value="">ללא קישור</option>
+          {tracks.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.title}
+            </option>
+          ))}
+        </select>
+      </label>
       <SortableList
         ids={exercises.map((e) => e.id)}
         onMove={(from, to) =>
@@ -222,19 +241,7 @@ function EditorForm({ session, onClose }: { session: RestDayFocusSession; onClos
       <Button type="submit" variant="accent" className="w-full">
         שמור
       </Button>
-      {exists ? (
-        <button
-          type="button"
-          onClick={() => {
-            if (!window.confirm(`למחוק את אימון הפוקוס "${session.title}"?`)) return
-            remove(session.id)
-            onClose()
-          }}
-          className="min-h-11 w-full text-xs font-semibold text-red-600"
-        >
-          מחיקת אימון הפוקוס
-        </button>
-      ) : null}
+      {exists ? <DeleteFocusSession session={session} onDeleted={onClose} /> : null}
     </form>
   )
 }

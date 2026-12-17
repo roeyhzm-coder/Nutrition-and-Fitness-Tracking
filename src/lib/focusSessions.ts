@@ -1,5 +1,6 @@
 /**
- * Rest-day focus sessions: one short, editable practice per skill-tree track.
+ * Rest-day focus sessions: short, editable practices the user can switch on and off.
+ * A session may be linked to a skill-tree track; only its own switch makes it active.
  * They ride in the synced coach state. Completions are separate entries (one per
  * session and day), so ticking a day on one device never collides with editing
  * the exercises on another, and nothing here counts as a strength workout.
@@ -10,7 +11,8 @@ import { workoutPerformedOn } from './caloriesBurned'
 import { FOCUS_SEED_AT, type StoredFocusSession } from '../data/focusSessionSeed'
 import type { CoachState } from './coach'
 import { liveBranches, type SkillTreeState } from './skillTree'
-import { localDateKey, uid, type WorkoutLog, type WorkoutTemplate } from './types'
+import { localDateKey, parseLocalDateKey, uid, type WorkoutLog, type WorkoutTemplate } from './types'
+import { startOfCalendarWeek, weekDates, type WeekStartDay } from './weeklyConsistency'
 
 export type FocusCompletion = { done: boolean; updatedAt: string }
 
@@ -23,6 +25,8 @@ const FORMER_MINI: Readonly<Record<string, { templateId: string; workoutName: st
   'focus-handstand': { templateId: 'tpl-b3-mini-handstand', workoutName: 'מיני-סשן: עמידת ידיים' },
   'focus-splits': { templateId: 'tpl-b3-mini-split', workoutName: 'מיני-סשן: שפגאט רחב' },
 }
+
+const WEEKDAY_SHORT = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'] as const
 
 const completionKey = (sessionId: string, date: string) => `${sessionId}|${date}`
 
@@ -65,18 +69,30 @@ export function restDayFocusSessions(
     .sort((a, b) => a.title.localeCompare(b.title, 'he'))
 }
 
-/** Sessions of the tracks in focus first; the rest wait until their track is back in focus. */
-export function splitByFocus(sessions: RestDayFocusSession[], tree: SkillTreeState) {
-  const inFocus = new Set(focusTracks(tree).map((b) => b.id))
-  return {
-    active: sessions.filter((s) => inFocus.has(s.skillTrackId)),
-    waiting: sessions.filter((s) => !inFocus.has(s.skillTrackId)),
-  }
+/** Sessions switched on: what rest days are for right now. */
+export function activeFocusSessions(sessions: RestDayFocusSession[]): RestDayFocusSession[] {
+  return sessions.filter((s) => s.enabled)
 }
 
-/** Skill-tree tracks in active focus. */
-export function focusTracks(tree: SkillTreeState) {
-  return liveBranches(tree).filter((b) => b.status === 'active_focus')
+/** "עמידת ידיים + שפגאט רחב", or null when everything is off. */
+export function activeFocusLabel(sessions: RestDayFocusSession[]): string | null {
+  return activeFocusSessions(sessions).map((s) => s.title).join(' + ') || null
+}
+
+export type FocusWeekDay = { date: string; weekday: string; done: RestDayFocusSession[] }
+
+/** The running week: which days had a focus session. Two sessions on one day are one day. */
+export function focusWeek(
+  sessions: RestDayFocusSession[],
+  weekStartsOn: WeekStartDay,
+  today = localDateKey(),
+): { days: FocusWeekDay[]; count: number } {
+  const days = weekDates(startOfCalendarWeek(parseLocalDateKey(today), weekStartsOn)).map((date) => ({
+    date,
+    weekday: WEEKDAY_SHORT[parseLocalDateKey(date).getDay()]!,
+    done: sessions.filter((s) => s.completedDates.includes(date)),
+  }))
+  return { days, count: days.filter((d) => d.done.length).length }
 }
 
 export function completionsInLastDays(session: RestDayFocusSession, today = localDateKey(), days = FOCUS_COUNT_DAYS): number {
@@ -105,6 +121,10 @@ export function removeFocusSession(state: CoachState, id: string): CoachState {
   }
 }
 
+export function setFocusTarget(state: CoachState, perWeek: number): CoachState {
+  return { ...state, focusTarget: { perWeek, updatedAt: new Date().toISOString() } }
+}
+
 export function setFocusDone(state: CoachState, id: string, date: string, done: boolean): CoachState {
   return {
     ...state,
@@ -112,22 +132,29 @@ export function setFocusDone(state: CoachState, id: string, date: string, done: 
   }
 }
 
-export function formatFocusSessionsSection(sessions: RestDayFocusSession[], tree: SkillTreeState, today = localDateKey()): string {
-  const { active } = splitByFocus(sessions, tree)
-  const tracks = focusTracks(tree)
+export function formatFocusSessionsSection(
+  sessions: RestDayFocusSession[],
+  tree: SkillTreeState,
+  week: { target: number; weekStartsOn: WeekStartDay },
+  today = localDateKey(),
+): string {
+  const { count } = focusWeek(sessions, week.weekStartsOn, today)
+  const tracks = liveBranches(tree)
   const lines = [
     '## אימוני פוקוס לימי מנוחה',
-    '- מקושרים למסלולים שבפוקוס בעץ המיומנויות. אינם נספרים ביעד האימונים השבועי ואינם מזיזים את רצף האימונים.',
+    `- יעד: ${week.target} בשבוע · השבוע: ${count}/${week.target}${count >= week.target ? ' (עמד ביעד)' : ''}`,
+    `- פוקוס פעיל כרגע: ${activeFocusLabel(sessions) ?? 'אין'}`,
+    '- אינם נספרים ביעד האימונים השבועי ואינם מזיזים את רצף האימונים.',
   ]
-  for (const s of active) {
+  for (const s of [...sessions].sort((a, b) => Number(b.enabled) - Number(a.enabled))) {
     const track = tracks.find((b) => b.id === s.skillTrackId)
     lines.push(
-      `### ${s.title} (מסלול: ${track?.title ?? s.title}) · ${s.enabled ? 'פעיל' : 'כבוי'} · בוצע ${completionsInLastDays(s, today)} פעמים ב-${FOCUS_COUNT_DAYS} הימים האחרונים`,
+      `### ${s.title}${track ? ` (מסלול: ${track.title})` : ''} · ${s.enabled ? 'פעיל' : 'כבוי'} · בוצע ${completionsInLastDays(s, today)} פעמים ב-${FOCUS_COUNT_DAYS} הימים האחרונים`,
       ...s.exercises.map(
         (e, i) => `${i + 1}. ${e.name} — ${e.sets} × ${e.repsOrDuration}${e.notes.trim() ? ` · ${e.notes.trim()}` : ''}`,
       ),
     )
   }
-  if (!active.length) lines.push('- אין אימון פוקוס למסלולים שבפוקוס כרגע.')
+  if (!sessions.length) lines.push('- אין אימוני פוקוס מוגדרים.')
   return lines.join('\n')
 }

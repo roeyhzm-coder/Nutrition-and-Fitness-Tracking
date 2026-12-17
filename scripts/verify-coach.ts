@@ -11,7 +11,7 @@ import { buildBenchmarkCandidates, withBlockBaseline } from '../src/lib/blockCyc
 import { blockWorkouts, copyAsNewBlock, logBlockNumber, nextBlockNumber, summarizeBlocks } from '../src/lib/blocks'
 import { blockNumberInName, currentWorkoutName, renumberWorkoutNames } from '../src/lib/workoutNames'
 import { blockMeasureDue, BODY_LOG_FIELDS, bodyLogHistory, measuresByBlock, normalizeBodyLog, shoulderWaistRatio, upsertBodyLogEntry, type BodyLogEntry, type BodyLogState } from '../src/lib/bodyLog'
-import { completionsInLastDays, focusTracks, removeFocusSession, restDayFocusSessions, setFocusDone, splitByFocus, withFocusSession } from '../src/lib/focusSessions'
+import { activeFocusLabel, completionsInLastDays, focusWeek, newFocusSession, removeFocusSession, restDayFocusSessions, setFocusDone, setFocusTarget, withFocusSession } from '../src/lib/focusSessions'
 import { groupTemplates } from '../src/lib/workoutLibrary'
 import { createDefaultCoach, cyclePace, cyclePhase, cycleProgress, paceLabel, mergeCoach, normalizeCoach, planProgress, outsideVolumeLine, liveHabits } from '../src/lib/coach'
 import { formatDeloadSection } from '../src/lib/deloadSchedule'
@@ -219,10 +219,25 @@ const hipEntry = upsertBodyLogEntry({}, { date: '2026-12-17', note: '', bodyFatP
 check('the hip measurement is stored and synced', Object.values(normalizeBodyLog(JSON.parse(JSON.stringify(hipEntry))))[0]?.hipCm === 95)
 
 // --- rest-day focus sessions
-const focusTree = createDefaultSkillTree('2026-12-17')
 const seeded = restDayFocusSessions(coach)
-check('handstand and split focus sessions are ready', seeded.length === 2 && seeded.every((s) => s.enabled && s.exercises.length === 2) && ['sk-handstand', 'sk-splits'].every((id) => seeded.some((s) => s.skillTrackId === id)))
-check('both belong to tracks in focus', splitByFocus(seeded, focusTree).active.length === 2, focusTracks(focusTree).map((b) => b.id).join())
+check('handstand and split focus sessions are ready', seeded.length === 2 && seeded.every((s) => s.exercises.length === 2) && ['sk-handstand', 'sk-splits'].every((id) => seeded.some((s) => s.skillTrackId === id)))
+check('only the handstand is active', activeFocusLabel(seeded) === 'עמידת ידיים', String(activeFocusLabel(seeded)))
+const storedBefore = JSON.parse(JSON.stringify(coach)) as { focusSessions: Record<string, { enabled: boolean; updatedAt: string; title: string }>; focusTarget?: unknown }
+storedBefore.focusSessions['focus-splits'] = { ...storedBefore.focusSessions['focus-splits']!, enabled: true, title: 'שם ששונה', updatedAt: '2026-12-17T13:00:00.000Z' }
+storedBefore.focusSessions['focus-handstand'] = { ...storedBefore.focusSessions['focus-handstand']!, enabled: false, updatedAt: '2026-12-17T13:00:00.000Z' }
+delete storedBefore.focusTarget
+const migratedCoach = normalizeCoach(storedBefore)
+check('saved state: handstand on, split off, the rest of the edit kept, target 2', activeFocusLabel(restDayFocusSessions(migratedCoach)) === 'עמידת ידיים' && migratedCoach.focusSessions['focus-splits']!.title === 'שם ששונה' && migratedCoach.focusTarget.perWeek === 2)
+const bothOn = withFocusSession(migratedCoach, { ...restDayFocusSessions(migratedCoach).find((s) => s.id === 'focus-splits')!, enabled: true })
+check('switching it on later sticks, also against an old copy', normalizeCoach(mergeCoach(normalizeCoach(JSON.parse(JSON.stringify(bothOn))), normalizeCoach(storedBefore))).focusSessions['focus-splits']!.enabled)
+const noFocus = removeFocusSession(removeFocusSession(coach, 'focus-handstand'), 'focus-splits')
+check('both built-in sessions can be deleted for good', restDayFocusSessions(normalizeCoach(mergeCoach(normalizeCoach(storedBefore), normalizeCoach(JSON.parse(JSON.stringify(noFocus)))))).length === 0)
+const own = withFocusSession(noFocus, { ...newFocusSession('', 'גשר'), exercises: seeded[0]!.exercises })
+check('an own session needs no skill track', activeFocusLabel(restDayFocusSessions(normalizeCoach(JSON.parse(JSON.stringify(own))))) === 'גשר')
+const marked = setFocusDone(setFocusDone(setFocusDone(coach, 'focus-handstand', '2026-12-14', true), 'focus-splits', '2026-12-14', true), 'focus-handstand', '2026-12-12', true)
+const marksWeek = focusWeek(restDayFocusSessions(marked), 0, '2026-12-17')
+check('the week counts days, from its own first day', marksWeek.count === 1 && marksWeek.days[0]!.date === '2026-12-13' && marksWeek.days[0]!.weekday === 'א׳' && focusWeek(restDayFocusSessions(marked), 6, '2026-12-17').count === 2)
+check('the weekly target is saved and merged', normalizeCoach(mergeCoach(coach, setFocusTarget(coach, 3))).focusTarget.perWeek === 3)
 const splitSession = seeded.find((s) => s.skillTrackId === 'sk-splits')!
 const phone = setFocusDone(coach, splitSession.id, '2026-12-17', true)
 const laptop = withFocusSession(coach, { ...splitSession, enabled: false, exercises: [{ ...splitSession.exercises[1]!, sets: 5, repsOrDuration: '30 שניות' }] })
@@ -306,7 +321,7 @@ const finished = createHistoryEntry(summarizePhase({
 }))
 check('a finished cycle keeps name, dates, 7-day weights and waist', finished.name === 'עלייה איטית' && finished.endDate === today && finished.startWeightKg === 71 && finished.endWeightKg === 76.1 && finished.startWaistCm === 77.5 && finished.endWaistCm === 79.5)
 check('a finished cycle survives the synced state', same0(normalizeCoach(JSON.parse(JSON.stringify({ ...coach, phases: { x: { entry: finished, updatedAt: '2026-12-17T10:00:00.000Z' } } }))).phases.x?.entry, finished))
-const exportCoach = setFocusDone(withFocusSession(coach, { ...splitSession, exercises: [{ ...splitSession.exercises[1]!, name: 'פנקייק ערוך', sets: 4 }] }), splitSession.id, today, true)
+const exportCoach = setFocusDone(withFocusSession(removeFocusSession(coach, 'focus-handstand'), { ...splitSession, exercises: [{ ...splitSession.exercises[1]!, name: 'פנקייק ערוך', sets: 4 }], enabled: true }), splitSession.id, today, true)
 const prompt = buildAiExportPrompt({
   setLogs, weightLogs: weights([71.4, 71.2, 71.0]), foodLogs: [], macroTargets: DEFAULT_MACRO_BULK, goal, phase: 'bulk',
   workoutDays: days, workoutTemplates: SEED_WORKOUT_TEMPLATES, profile: once, activityLogs: [], lifestyleLogs: {}, phaseHistory: [finished],
@@ -338,6 +353,7 @@ const exportPace = cyclePace(coach.cycle, goal.startDate, 71.4, today)
 check('hard end date, week, days left and pace are exported', prompt.includes('תאריך יעד קבוע: 2027-04-15') && prompt.includes(`- שבוע ${exportPace.week}/27 | נותרו ${exportPace.daysLeft} ימים`) && /קצב מול המסלול הליניארי: (בקצב|מקדים|מאחור)/.test(prompt))
 check('focus sessions are exported as edited, with their completions', prompt.includes('### שפגאט רחב (מסלול: ') && prompt.includes('פעיל · בוצע 1 פעמים ב-14 הימים האחרונים\n1. פנקייק ערוך — 4 × 45 שניות'))
 
+check('focus target, this week and no deleted session in the export', prompt.includes('- יעד: 2 בשבוע · השבוע: 1/2\n- פוקוס פעיל כרגע: שפגאט רחב') && !prompt.includes('### עמידת ידיים'))
 check('past cycles are exported, one line each', prompt.includes('## היסטוריית מחזורים קודמים\n- עלייה איטית (מסה): ') && prompt.includes('ממוצע 7 ימים: 71.0 ➔ 76.1 ק״ג (+5.1) | מותן (רקע): 77.5 ➔ 79.5 ס״מ'))
 check('fixed deload weeks and this week are exported', prompt.includes('דילואד קבוע בבלוק 3: שבועות 6 ו-11 · שבוע מבחנים: 12 · סטטוס השבוע הנוכחי: שבוע 5 מתוך 12') && !/סימני דילואד|לפי סימנים/.test(prompt))
 check('workout duration is ignored and never printed', prompt.includes('התעלם תמיד ממשך האימון (דקות) — הטיימר נשאר לעיתים פתוח ברקע ואין לו משמעות.') && !/^- \d{4}-\d\d-\d\d · .*\(\d+ דק/m.test(prompt))
@@ -431,6 +447,17 @@ check('the migration runs once', applyBlock3Prescription(migratedPlan).changed =
 check('two devices build the same plan', same0(applyBlock3Prescription({ programs: before, templates: SEED_WORKOUT_TEMPLATES, activeProgramId: 'program-block-3' }).programs.find((p) => p.id === b3.id)!.days, b3.days))
 const twist = listOf(b3, 'משיכה B3').at(-1)!
 check('Russian Twist 3 × 12 at 2.5 kg, never newer than a saved value', twist.name.includes('Russian Twist') && twist.sets === 3 && twist.defaultWeightKg === 2.5 && twist.defaultsUpdatedAt! < '2026-10-01')
+// slot 3 overwritten with a pull workout of Block 1
+const pull1 = SEED_WORKOUT_TEMPLATES.find((t) => t.id === 'tpl-b1-pull')!
+const ownTemplates = migratedPlan.templates.map((t) => (t.id === 'tpl-b3-pull-b' ? { ...t, exercises: t.exercises.map((e) => (/Archer/.test(e.name) ? { ...e, defaultReps: 5, notes: 'שלי' } : e)) } : t))
+const broken = { ...b3, rxRev: 9, days: b3.days.map((d) => (d.dayNumber === 3 ? { ...d, focus: 'משיכה 1', sessions: [{ id: 'x', name: 'משיכה 1', sourceTemplateId: 'tpl-b1-pull', exercises: pull1.exercises }] } : d)) }
+const repair = (p: typeof b3) => applyBlock3Prescription({ programs: [p], templates: ownTemplates, activeProgramId: b3.id })
+const repaired = repair(broken)
+const slot3 = repaired.programs[0]!.days.find((d) => d.dayNumber === 3)!
+check('slot 3 is משיכה B3 again, with its six exercises', dayWorkoutName(slot3) === 'משיכה B3' && same0(slot3.sessions[0]!.exercises.map((e) => e.name), SEED_WORKOUT_TEMPLATES.find((t) => t.id === 'tpl-b3-pull-b')!.exercises.map((e) => e.name)))
+check('the repair keeps own rows, other slots, day ids and templates', slot3.sessions[0]!.exercises.some((e) => e.defaultReps === 5 && e.notes === 'שלי') && slot3.id === b3.days[2]!.id && same0(repaired.programs[0]!.days.filter((d) => d !== slot3), broken.days.filter((d) => d.dayNumber !== 3)) && repaired.templates === ownTemplates)
+check('the repair runs once and is the same on every device', !applyBlock3Prescription(repaired).changed && same0(repair(broken).programs[0]!.days, repaired.programs[0]!.days))
+check('a healthy rev 9 plan is not touched', same0(repair({ ...b3, rxRev: 9 }).programs[0]!.days, b3.days))
 // the user's own numbers, a focused stage and a later swap
 const custom = { ...b3, rxRev: 8, days: b3.days.map((d) => ({ ...d, sessions: d.sessions.map((s) => ({ ...s, exercises: s.exercises.flatMap((e) => s.name === 'משיכה B3' && /RDL|Twist/.test(e.name) ? [] : s.name === 'משיכה B3' && e.name.startsWith('מתח בסופינציה') ? [{ ...e, id: 'stage', name: 'שלב בפוקוס', skillStageId: 'sk-x' }] : /RDL/.test(e.name) ? [{ ...e, defaultWeightKg: 23 }] : [e]) })) })) }
 const again9 = applyBlock3Prescription({ programs: [custom], templates: SEED_WORKOUT_TEMPLATES, activeProgramId: b3.id }).programs[0]!
