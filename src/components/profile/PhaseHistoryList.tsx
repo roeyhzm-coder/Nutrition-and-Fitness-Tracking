@@ -1,20 +1,21 @@
 import { Trash2 } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
 import { PHASE_LABELS } from '../../lib/types'
-import { Card } from '../ui/Card'
 import { IconButton } from '../ui/IconButton'
 
 function fmtDate(date: string) {
   return new Date(date).toLocaleDateString('he-IL')
 }
 
-export function PhaseHistoryCard() {
+/** Finished cycles, under the running one. */
+export function PhaseHistoryList() {
   const { phaseHistory, deletePhaseHistory } = useAppData()
 
   if (phaseHistory.length === 0) return null
 
   return (
-    <Card title={`היסטוריית מחזורים · ${phaseHistory.length}`}>
+    <div className="mt-4">
+      <p className="mb-2 text-xs font-semibold text-muted">מחזורים שהסתיימו · {phaseHistory.length}</p>
       <ul className="space-y-2">
         {[...phaseHistory].reverse().map((h) => {
           const delta =
@@ -61,6 +62,6 @@ export function PhaseHistoryCard() {
           )
         })}
       </ul>
-    </Card>
+    </div>
   )
 }

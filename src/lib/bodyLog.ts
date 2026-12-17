@@ -8,6 +8,7 @@
  * history without writing anything until the user edits an entry.
  */
 
+import { daysBetween, shiftDateKey } from './aiCheckin'
 import type { WeightEntry } from './types'
 import { localDateKey, uid } from './types'
 
@@ -58,16 +59,43 @@ export const BODY_LOG_FIELDS: readonly {
   /** Lower is the desired direction (fat, waist). */
   lowerIsBetter: boolean
   max: number
+  /** Body fat is calculated, never typed. */
+  cadence: 'calculated' | 'monthly' | 'quarterly'
+  howTo?: string
 }[] = [
-  { key: 'bodyFatPct', label: 'אחוז שומן (%)', short: 'שומן', unit: '%', lowerIsBetter: true, max: 70 },
-  { key: 'waistCm', label: 'היקף מותן (ס"מ)', short: 'מותן', unit: 'ס"מ', lowerIsBetter: true, max: 250 },
-  { key: 'neckCm', label: 'היקף צוואר (ס"מ)', short: 'צוואר', unit: 'ס"מ', lowerIsBetter: false, max: 80 },
-  { key: 'chestCm', label: 'היקף חזה (ס"מ)', short: 'חזה', unit: 'ס"מ', lowerIsBetter: false, max: 250 },
-  { key: 'armCm', label: 'היקף זרוע (ס"מ)', short: 'זרוע', unit: 'ס"מ', lowerIsBetter: false, max: 100 },
-  { key: 'shouldersCm', label: 'היקף כתפיים (ס"מ)', short: 'כתפיים', unit: 'ס"מ', lowerIsBetter: false, max: 250 },
-  { key: 'thighCm', label: 'היקף ירך (ס"מ)', short: 'ירך', unit: 'ס"מ', lowerIsBetter: false, max: 150 },
-  { key: 'calfCm', label: 'היקף שוק (ס"מ)', short: 'שוק', unit: 'ס"מ', lowerIsBetter: false, max: 100 },
+  { key: 'bodyFatPct', label: 'אחוז שומן (%)', short: 'שומן', unit: '%', lowerIsBetter: true, max: 70, cadence: 'calculated' },
+  { key: 'waistCm', label: 'היקף מותן (ס"מ)', short: 'מותן', unit: 'ס"מ', lowerIsBetter: true, max: 250, cadence: 'monthly', howTo: 'בגובה הטבור, בסוף נשיפה רגילה' },
+  { key: 'neckCm', label: 'היקף צוואר (ס"מ)', short: 'צוואר', unit: 'ס"מ', lowerIsBetter: false, max: 80, cadence: 'monthly', howTo: 'מתחת לגרוגרת' },
+  { key: 'chestCm', label: 'היקף חזה (ס"מ)', short: 'חזה', unit: 'ס"מ', lowerIsBetter: false, max: 250, cadence: 'quarterly', howTo: 'בגובה הפטמות' },
+  { key: 'armCm', label: 'היקף זרוע (ס"מ)', short: 'זרוע', unit: 'ס"מ', lowerIsBetter: false, max: 100, cadence: 'quarterly', howTo: 'בכיווץ, בנקודה העבה' },
+  { key: 'shouldersCm', label: 'היקף כתפיים (ס"מ)', short: 'כתפיים', unit: 'ס"מ', lowerIsBetter: false, max: 250, cadence: 'monthly', howTo: 'סביב החלק הרחב ביותר, ידיים רפויות' },
+  { key: 'thighCm', label: 'היקף ירך (ס"מ)', short: 'ירך', unit: 'ס"מ', lowerIsBetter: false, max: 150, cadence: 'quarterly', howTo: 'בנקודה העבה' },
+  { key: 'calfCm', label: 'היקף שוק (ס"מ)', short: 'שוק', unit: 'ס"מ', lowerIsBetter: false, max: 100, cadence: 'quarterly', howTo: 'בנקודה העבה' },
 ]
+
+const QUARTER_DAYS = 90
+/** Measuring a few days early must not push the quarterly set a whole month ahead. */
+const QUARTER_GRACE_DAYS = 5
+
+/**
+ * When chest, arm, thigh and calf are due again: three months after the oldest
+ * of their latest readings. Null = one of them was never measured.
+ */
+export function quarterlyDueDate(history: readonly BodyLogEntry[]): string | null {
+  const latest: string[] = []
+  for (const f of BODY_LOG_FIELDS) {
+    if (f.cadence !== 'quarterly') continue
+    const dates = history.filter((e) => e[f.key] != null).map((e) => e.date)
+    if (!dates.length) return null
+    latest.push(dates.sort().at(-1)!)
+  }
+  return shiftDateKey(latest.sort()[0]!, QUARTER_DAYS)
+}
+
+export function isQuarterlyDue(history: readonly BodyLogEntry[], date: string): boolean {
+  const due = quarterlyDueDate(history)
+  return due == null || daysBetween(date, due) <= QUARTER_GRACE_DAYS
+}
 
 /** Block-start baseline (13.5%) and the current reading (13.0%) seeded on every device. */
 export const BODY_LOG_SEED_BASELINE_ID = 'bodylog-seed-baseline'
@@ -496,6 +524,8 @@ export function formatBodyLogSection(history: BodyLogEntry[], weightLogs: Weight
   })
   return [
     '## היסטוריית מדידות גוף ואחוזי שומן (טבלה מאוחדת — מקור אמת יחיד)',
+    '- כל חודש: מותן, צוואר וכתפיים. כל 3 חודשים: חזה, זרוע, ירך ושוק, ולכן "—" בהם ברוב החודשים הוא תקין.',
+    '- אחוז השומן מחושב בשיטת חיל הים (מותן, צוואר וגובה). זו הערכה רועשת: להסתכל על המגמה ולא על מדידה בודדת.',
     fatTrend,
     '| תאריך | אחוז שומן (שינוי מהקודם) | משקל | מותן | צוואר | חזה | זרוע | כתפיים | ירך | שוק | יחס כתפיים:מותן | הערה |',
     '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',

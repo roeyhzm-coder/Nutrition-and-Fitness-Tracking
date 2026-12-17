@@ -16,12 +16,17 @@ import {
   type BodyLogEntry,
   type BodyLogField,
   type BodyLogInput,
+  isQuarterlyDue,
+  quarterlyDueDate,
 } from '../../lib/bodyLog'
 import { parsePositiveDecimal } from '../../lib/numericInput'
-import { todayKey } from '../../lib/types'
+import { calcMaleNavyBodyFatPct, navyBodyFatValidationMessage, todayKey } from '../../lib/types'
 import { Button } from '../ui/button'
 import { Modal } from '../ui/Modal'
 import { NumericInput } from '../ui/NumericInput'
+
+const MONTHLY_FIELDS = BODY_LOG_FIELDS.filter((f) => f.cadence === 'monthly')
+const QUARTERLY_FIELDS = BODY_LOG_FIELDS.filter((f) => f.cadence === 'quarterly')
 
 type Form = Record<BodyLogField, string> & { date: string; note: string }
 
@@ -50,46 +55,38 @@ export function deltaTone(value: number, lowerIsBetter: boolean): string {
 }
 
 /**
- * Single write path for the monthly body log: a new entry (or an edit by id).
- * A date never overwrites another date. The newest waist also updates the profile.
+ * Single write path for the body log. Body fat is always calculated here (Navy
+ * method); an edit that leaves waist and neck alone keeps the reading it has.
+ * A new measurement joins the entry of the same day; other days stay untouched.
+ * The newest waist and neck also update the profile.
  */
 export function useBodyLogSaver() {
   const { bodyLog, bodyLogHistory, updateBodyLog, profile, setProfile } = useAppData()
   return {
     save(input: BodyLogInput, id?: string | null) {
-      updateBodyLog((prev) => upsertBodyLogEntry(prev, id ? { ...input, id } : input))
-      const newerWaist = bodyLogHistory.some((e) => e.id !== id && e.waistCm != null && e.date > input.date)
-      if (input.waistCm != null && !newerWaist && input.waistCm !== profile.waistCircumferenceCm) {
-        setProfile({ ...profile, waistCircumferenceCm: input.waistCm })
+      const existing = id
+        ? bodyLogHistory.find((e) => e.id === id)
+        : [...bodyLogHistory].reverse().find((e) => e.date === input.date)
+      const next: BodyLogInput = { ...input, note: input.note.trim() || (id ? '' : (existing?.note ?? '')) }
+      if (existing && !id) for (const f of BODY_LOG_FIELDS) next[f.key] = input[f.key] ?? existing[f.key]
+      const girthsChanged = next.waistCm !== existing?.waistCm || next.neckCm !== existing?.neckCm
+      if (existing && !girthsChanged && existing.bodyFatPct != null) {
+        next.bodyFatPct = existing.bodyFatPct
+      } else {
+        const navy = calcMaleNavyBodyFatPct(next.waistCm, next.neckCm, profile.heightCm)
+        const typedEarlier = existing?.bodyFatPct !== existing?.navyFatPct ? (existing?.bodyFatPct ?? null) : null
+        next.navyFatPct = navy
+        next.bodyFatPct = navy ?? typedEarlier
       }
-    },
-    /** Merge fields into that day's entry (create it if missing); other days stay untouched. */
-    mergeDay(
-      date: string,
-      patch: Partial<Pick<BodyLogEntry, BodyLogField>>,
-      note: string,
-      extras: Partial<Pick<BodyLogEntry, 'navyFatPct' | 'weightKg'>> = {},
-    ) {
-      const sameDay = [...bodyLogHistory].reverse().find((e) => e.date === date) ?? null
-      const base = sameDay ? { ...sameDay } : null
-      const navy = extras.navyFatPct ?? base?.navyFatPct ?? null
-      const input: BodyLogInput = {
-        date,
-        note: base?.note || note,
-        // A measured reading wins; the Navy estimate only fills an empty day.
-        bodyFatPct: patch.bodyFatPct ?? base?.bodyFatPct ?? navy,
-        waistCm: patch.waistCm ?? base?.waistCm ?? null,
-        neckCm: patch.neckCm ?? base?.neckCm ?? null,
-        navyFatPct: navy,
-        weightKg: extras.weightKg ?? base?.weightKg ?? null,
-        chestCm: patch.chestCm ?? base?.chestCm ?? null,
-        armCm: patch.armCm ?? base?.armCm ?? null,
-        shouldersCm: patch.shouldersCm ?? base?.shouldersCm ?? null,
-        thighCm: patch.thighCm ?? base?.thighCm ?? null,
-        calfCm: patch.calfCm ?? base?.calfCm ?? null,
+      updateBodyLog((prev) => upsertBodyLogEntry(prev, existing ? { ...next, id: existing.id } : next))
+
+      const isNewest = (key: 'waistCm' | 'neckCm') =>
+        next[key] != null && !bodyLogHistory.some((e) => e.id !== existing?.id && e[key] != null && e.date > next.date)
+      const waist = isNewest('waistCm') ? next.waistCm : profile.waistCircumferenceCm
+      const neck = isNewest('neckCm') ? next.neckCm : profile.neckCircumferenceCm
+      if (waist !== profile.waistCircumferenceCm || neck !== profile.neckCircumferenceCm) {
+        setProfile({ ...profile, waistCircumferenceCm: waist, neckCircumferenceCm: neck })
       }
-      if (!hasAnyMeasure(input)) return
-      updateBodyLog((prev) => upsertBodyLogEntry(prev, sameDay ? { ...input, id: sameDay.id } : input))
     },
     remove(entry: BodyLogEntry) {
       updateBodyLog((prev) => deleteBodyLogEntry(prev, bodyLog[entry.id] ?? entry))
@@ -97,7 +94,10 @@ export function useBodyLogSaver() {
   }
 }
 
-/** Date + body fat % + circumferences + note. New entry, or edit when `entry` is given. */
+/**
+ * Monthly: waist, neck, shoulders. Chest, arm, thigh and calf join only when
+ * three months have passed. New entry, or edit when `entry` is given.
+ */
 export function BodyLogForm({
   entry,
   onDone,
@@ -108,9 +108,21 @@ export function BodyLogForm({
   onCancel?: () => void
 }) {
   const { save } = useBodyLogSaver()
+  const { profile, bodyLogHistory } = useAppData()
   const [form, setForm] = useState<Form>(() => (entry ? toForm(entry) : emptyForm()))
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
+
+  const others = entry ? bodyLogHistory.filter((e) => e.id !== entry.id) : bodyLogHistory
+  const earlier = others.filter((e) => e.date <= form.date)
+  const dueDate = quarterlyDueDate(earlier)
+  const quarterly =
+    isQuarterlyDue(earlier, form.date) || QUARTERLY_FIELDS.some((f) => form[f.key].trim() !== '')
+  const fields = quarterly ? [...MONTHLY_FIELDS, ...QUARTERLY_FIELDS] : MONTHLY_FIELDS
+  const waist = parsePositiveDecimal(form.waistCm)
+  const neck = parsePositiveDecimal(form.neckCm)
+  const fat = calcMaleNavyBodyFatPct(waist, neck, profile.heightCm)
+  const ratio = shoulderWaistRatio({ shouldersCm: parsePositiveDecimal(form.shouldersCm), waistCm: waist })
 
   function submit() {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date)) {
@@ -129,6 +141,11 @@ export function BodyLogForm({
     }
     if (!hasAnyMeasure(values)) {
       setError('הזן לפחות מדד אחד')
+      return
+    }
+    const navyError = values.waistCm != null && values.neckCm != null ? navyBodyFatValidationMessage(values.waistCm, values.neckCm, profile.heightCm) : null
+    if (navyError) {
+      setError(navyError)
       return
     }
     save({ ...values, date: form.date, note: form.note }, entry?.id)
@@ -160,11 +177,12 @@ export function BodyLogForm({
         />
       </label>
       <div className="grid grid-cols-2 gap-2">
-        {BODY_LOG_FIELDS.map((f) => (
-          <label key={f.key} className="block text-xs text-muted">
-            {f.label}
+        {fields.map((f) => (
+          <label key={f.key} className="flex flex-col text-xs text-muted">
+            <span className="font-semibold text-text">{f.label}</span>
+            <span className="mb-1 grow text-[11px] leading-snug">{f.howTo}</span>
             <NumericInput
-              decimals={f.key === 'bodyFatPct' ? 2 : 1}
+              decimals={1}
               value={form[f.key]}
               onChange={(v) => {
                 setError(null)
@@ -175,17 +193,19 @@ export function BodyLogForm({
           </label>
         ))}
       </div>
-      {(() => {
-        const ratio = shoulderWaistRatio({
-          shouldersCm: parsePositiveDecimal(form.shouldersCm),
-          waistCm: parsePositiveDecimal(form.waistCm),
-        })
-        return ratio != null ? (
-          <p className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-700">
-            יחס כתפיים:מותן <span className="font-bold tabular-nums">{ratio.toFixed(2)}</span>
-          </p>
-        ) : null
-      })()}
+      {!quarterly && dueDate ? (
+        <p className="text-[11px] text-muted">חזה, זרוע, ירך ושוק: המדידה הבאה ב-{formatDayHe(dueDate)}</p>
+      ) : null}
+      {fat != null || ratio != null ? (
+        <p className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-700">
+          {[
+            fat != null ? `אחוז שומן מחושב: ${formatMeasure(fat, '%')}` : '',
+            ratio != null ? `יחס כתפיים:מותן: ${ratio.toFixed(2)}` : '',
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </p>
+      ) : null}
       <label className="block text-xs text-muted">
         הערה
         <input
@@ -203,7 +223,7 @@ export function BodyLogForm({
       ) : null}
       <div className="flex gap-2">
         <Button type="submit" variant="accent" className="flex-1">
-          {saved ? 'נשמר ✓' : entry ? 'עדכן מדידה' : 'שמור מדידה חודשית'}
+          {saved ? 'נשמר ✓' : entry ? 'עדכן מדידה' : 'שמור מדידה'}
         </Button>
         {onCancel ? (
           <Button type="button" variant="surface" onClick={onCancel}>
@@ -303,7 +323,7 @@ function BodyLogHistoryTable({ onEdit }: { onEdit: (entry: BodyLogEntry) => void
   )
 }
 
-/** "📊 טבלת מדידות גוף ואחוזי שומן (מאוחדת)": button + modal (table ⇄ edit form). */
+/** "כל המדידות": button + modal (table ⇄ edit form). */
 export function BodyLogHistoryButton({ className = '' }: { className?: string }) {
   const { bodyLogHistory } = useAppData()
   const [open, setOpen] = useState(false)
@@ -315,7 +335,7 @@ export function BodyLogHistoryButton({ className = '' }: { className?: string })
   return (
     <>
       <Button type="button" variant="surface" className={`w-full ${className}`} onClick={() => setOpen(true)}>
-        📊 טבלת היסטוריית אחוזי שומן ומדדים
+        כל המדידות
         <span className="rounded-full bg-white px-1.5 text-[11px] tabular-nums text-muted">{bodyLogHistory.length}</span>
       </Button>
       {createPortal(

@@ -332,7 +332,7 @@ export function TemplateEditor({
             saveEx()
           }}
         >
-          <ExerciseFormFields form={exForm} setForm={setExForm} />
+          <ExerciseFormFields form={exForm} setForm={setExForm} originalName={editingEx?.name} />
           <Button type="submit" className="w-full" variant="accent">
             שמור תרגיל
           </Button>

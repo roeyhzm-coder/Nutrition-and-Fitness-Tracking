@@ -12,6 +12,7 @@ import type { DaySession, Exercise, SessionIntensity } from '../../lib/types'
 import { NumericInput } from '../ui/NumericInput'
 import { useAppData } from '../../context/AppDataContext'
 import { ExerciseNotesAccordion } from './ExerciseNotesAccordion'
+import { SimilarNameHint } from './SimilarNameHint'
 import { MetricToggle } from './MetricToggle'
 
 const inputClass = 'field'
@@ -19,9 +20,11 @@ const inputClass = 'field'
 type ExerciseFormFieldsProps = {
   form: ExerciseForm
   setForm: Dispatch<SetStateAction<ExerciseForm>>
+  /** Name of the exercise being edited; empty when adding. */
+  originalName?: string
 }
 
-export function ExerciseFormFields({ form, setForm }: ExerciseFormFieldsProps) {
+export function ExerciseFormFields({ form, setForm, originalName }: ExerciseFormFieldsProps) {
   const bind = (key: Exclude<keyof ExerciseForm, 'defaultSets' | 'metric'>) => ({
     value: form[key],
     onChange: (e: { target: { value: string } }) =>
@@ -34,6 +37,7 @@ export function ExerciseFormFields({ form, setForm }: ExerciseFormFieldsProps) {
   return (
     <>
       <input {...bind('name')} placeholder="שם התרגיל" className={inputClass} required />
+      <SimilarNameHint name={form.name} ignore={originalName} onPick={(name) => setForm((p) => ({ ...p, name }))} />
       <p className="text-[11px] text-muted">
         ברירות מחדל — ממלאות אוטומטית את הסטים באימון הפעיל (ניתן גם לשמור מהאימון עצמו)
       </p>

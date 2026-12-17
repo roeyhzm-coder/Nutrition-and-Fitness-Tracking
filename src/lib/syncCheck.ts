@@ -202,9 +202,9 @@ async function checkPhotos(): Promise<SyncCheckResult> {
   const bucket = supabase!.storage.from(PHOTO_BUCKET)
   const folder = currentUserId()
   if (!folder) return bad(check, 'כתיבה', 'צריך להתחבר')
-  const path = `${folder}/${SYNC_CHECK_ID}-${crypto.randomUUID()}.bin`
-  const body = new Blob([new Uint8Array([1, 2, 3])], { type: 'application/octet-stream' })
-  const up = await bucket.upload(path, body, { contentType: 'application/octet-stream' })
+  const path = `${folder}/${SYNC_CHECK_ID}-${crypto.randomUUID()}.jpg`
+  const body = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/jpeg' })
+  const up = await bucket.upload(path, body, { contentType: 'image/jpeg' })
   if (up.error) return bad(check, 'כתיבה', up.error.message)
   const down = await bucket.download(path)
   const removed = await bucket.remove([path])

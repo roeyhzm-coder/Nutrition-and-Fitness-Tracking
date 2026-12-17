@@ -155,6 +155,14 @@ function signed(value: number): string {
   return `${value > 0 ? '+' : ''}${value.toFixed(2)}`
 }
 
+/** The two dashboard numbers: this week's average and its change from the week before. */
+export function weeklyWeightChange(logs: WeightEntry[], today: string): { average: number | null; change: number | null } {
+  const byDay = latestPerDay(logs)
+  const average = weekAverage(byDay, today, 0).avg
+  const previous = weekAverage(byDay, today, 1).avg
+  return { average, change: average != null && previous != null ? average - previous : null }
+}
+
 export function computeWeightTrend(
   logs: WeightEntry[],
   ctx: WeightTrendContext,
@@ -208,18 +216,4 @@ export function computeWeightTrend(
     reason: reason[status],
     targetRateLabel: `${signed(min)} עד ${signed(max)} ק"ג בשבוע`,
   }
-}
-
-/** localStorage key for the dismissible Saturday weekly check-in banner. */
-export function saturdayCheckinDismissKey(weekSaturday: string) {
-  return `tn.weightSaturdayCheckin.dismissed.${weekSaturday}`
-}
-
-/** YYYY-MM-DD of the Saturday of the week containing `dateKey` (Sun-start week). */
-export function saturdayOfWeek(dateKey = localDateKey()): string {
-  const d = parseLocalDateKey(dateKey)
-  const day = d.getDay() // 0 Sun … 6 Sat
-  const toSat = (6 - day + 7) % 7
-  d.setDate(d.getDate() + toSat)
-  return localDateKey(d)
 }

@@ -3,13 +3,13 @@ import { Pencil, Trash2 } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
 import type { GoalDefinition } from '../../lib/coach'
 import { displayDecimal, formatKg, formatPct, parsePositiveDecimal } from '../../lib/numericInput'
-import { readPhotoPassword, removePhoto } from '../../lib/progressPhotos'
+import { removePhoto } from '../../lib/progressPhotos'
 import { Button } from '../ui/button'
 import { Card } from '../ui/Card'
 import { IconButton } from '../ui/IconButton'
 import { Modal } from '../ui/Modal'
 import { NumericInput } from '../ui/NumericInput'
-import { PhotoPasswordForm, PhotoUploadButton, StoredPhoto } from './ProgressPhotosCard'
+import { PhotoUploadButton, StoredPhoto } from './ProgressPhotosCard'
 
 function GoalForm({ onDone }: { onDone: () => void }) {
   const { goal, setGoal, coach, updateCoach } = useAppData()
@@ -82,7 +82,6 @@ export function GoalDefinitionCard() {
   const { goal, coach, updateCoach, latestBody } = useAppData()
   const [editing, setEditing] = useState(false)
   const [expanded, setExpanded] = useState(false)
-  const [unlocked, setUnlocked] = useState(() => readPhotoPassword() != null)
   const [photoError, setPhotoError] = useState('')
   const anchor = coach.goal.anchorPhoto
 
@@ -146,9 +145,7 @@ export function GoalDefinitionCard() {
         <summary className="min-h-9 cursor-pointer py-2 text-xs font-semibold text-muted">
           תמונת עוגן {anchor ? '(קיימת)' : '(רשות)'}
         </summary>
-        {!unlocked ? (
-          <PhotoPasswordForm existingPath={anchor} onReady={() => setUnlocked(true)} />
-        ) : anchor ? (
+        {anchor ? (
           <div className="flex items-end gap-3">
             <div className="w-36">
               <StoredPhoto path={anchor} alt="תמונת עוגן ליעד" />

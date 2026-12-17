@@ -21,7 +21,7 @@ export const DEFAULT_PHASE_DAYS = 210
 export const DEFAULT_MASTER_DAYS = 480
 export const DEFAULT_PHASE_TARGET_KG = 77
 export const DEFAULT_PHASE_START_KG = 71
-export const DEFAULT_PHASE_NAME = 'מחזור 1 — מסה נקייה איטית'
+export const DEFAULT_PHASE_NAME = 'מחזור 1: מסה נקייה'
 export const DEFAULT_MASTER_NAME = 'גוף אל יווני'
 export const DEFAULT_TOTAL_PHASES = 3
 /** Weekly base target; the bonus workout on top lives in the training cycle. */
@@ -727,7 +727,8 @@ function finitePositive(value: unknown, fallback: number): number {
  * fat target 10% instead of 9%, and the cycle name instead of the old 3-phase plan.
  */
 const GOAL_PLAN_REV = 2
-const PREVIOUS_PHASE_NAME = 'מסה נקייה ומואצת'
+/** Earlier seeded names of the first cycle; a name the user typed is never touched. */
+const PREVIOUS_PHASE_NAMES: readonly string[] = ['מסה נקייה ומואצת', 'מחזור 1 — מסה נקייה איטית']
 
 export function normalizeGoal(input: Partial<GoalSettings> | null | undefined): GoalSettings {
   const goal =
@@ -736,9 +737,9 @@ export function normalizeGoal(input: Partial<GoalSettings> | null | undefined): 
           ...input,
           weeklyWorkoutTarget: input.weeklyWorkoutTarget === 5 ? 4 : input.weeklyWorkoutTarget,
           masterTargetBodyFatPct: input.masterTargetBodyFatPct === 9 ? 10 : input.masterTargetBodyFatPct,
-          phaseName: input.phaseName?.trim() === PREVIOUS_PHASE_NAME ? DEFAULT_PHASE_NAME : input.phaseName,
         }
       : input
+  const phaseName = goal?.phaseName?.trim()
   const start = goal?.startDate || DEFAULT_GOAL_START_DATE
   const weekly = Number(goal?.weeklyWorkoutTarget)
   return {
@@ -753,7 +754,7 @@ export function normalizeGoal(input: Partial<GoalSettings> | null | undefined): 
     masterTargetWeightKg: goal?.masterTargetWeightKg ?? 80,
     masterTargetBodyFatPct: goal?.masterTargetBodyFatPct ?? 10,
     masterName: goal?.masterName?.trim() || DEFAULT_MASTER_NAME,
-    phaseName: goal?.phaseName?.trim() || DEFAULT_PHASE_NAME,
+    phaseName: !phaseName || PREVIOUS_PHASE_NAMES.includes(phaseName) ? DEFAULT_PHASE_NAME : phaseName,
     phaseNumber: Math.max(1, Math.round(finitePositive(goal?.phaseNumber, 1))),
     totalPhases: Math.max(1, Math.round(finitePositive(goal?.totalPhases, DEFAULT_TOTAL_PHASES))),
     startWeightKg: goal?.startWeightKg ?? DEFAULT_PHASE_START_KG,

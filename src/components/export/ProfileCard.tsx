@@ -1,19 +1,14 @@
-import { todayKey } from '../../lib/types'
-import { BodyLogHistoryButton, useBodyLogSaver } from '../profile/BodyLogHistory'
 import { useState } from 'react'
 import { useAppData } from '../../context/AppDataContext'
 import {
   displayDecimal,
   formatKg,
-  formatNiceNumber,
   parseInteger,
   parsePositiveDecimal,
 } from '../../lib/numericInput'
 import {
   calcBmi,
-  calcMaleNavyBodyFatPct,
   latestWeighInKg,
-  navyBodyFatValidationMessage,
   SEX_LABELS,
   type Sex,
   type UserProfile,
@@ -26,8 +21,6 @@ type NumericKey =
   | 'age'
   | 'heightCm'
   | 'startWeightKg'
-  | 'waistCircumferenceCm'
-  | 'neckCircumferenceCm'
   | 'wristCm'
 type TextKey = 'avoidFoods' | 'allergies' | 'supplements' | 'injuries'
 
@@ -35,8 +28,6 @@ const NUMERIC_FIELDS: ReadonlyArray<[NumericKey, string, number]> = [
   ['age', 'גיל', 0],
   ['heightCm', 'גובה (ס״מ)', 2],
   ['startWeightKg', 'משקל התחלתי (ק״ג)', 2],
-  ['waistCircumferenceCm', 'היקף מותניים (ס״מ)', 2],
-  ['neckCircumferenceCm', 'היקף צוואר (ס״מ)', 2],
   ['wristCm', 'פרק כף יד (ס״מ, פעם אחת)', 1],
 ]
 
@@ -56,8 +47,6 @@ function toForm(p: UserProfile): ProfileForm {
     age: displayDecimal(p.age),
     heightCm: displayDecimal(p.heightCm),
     startWeightKg: displayDecimal(p.startWeightKg),
-    waistCircumferenceCm: displayDecimal(p.waistCircumferenceCm),
-    neckCircumferenceCm: displayDecimal(p.neckCircumferenceCm),
     wristCm: displayDecimal(p.wristCm),
     sex: p.sex ?? '',
     avoidFoods: p.avoidFoods,
@@ -68,9 +57,7 @@ function toForm(p: UserProfile): ProfileForm {
 }
 
 export function ProfileCard() {
-  const { mergeDay } = useBodyLogSaver()
-  const { profile, setProfile, goal, weightLogs, recordBodyMeasurement, latestBody } =
-    useAppData()
+  const { profile, setProfile, goal, weightLogs } = useAppData()
   const latestWeight = latestWeighInKg(weightLogs, [], [
     goal.startWeightKg,
     profile.startWeightKg,
@@ -79,7 +66,6 @@ export function ProfileCard() {
   const [form, setForm] = useState<ProfileForm>(() => toForm(profile))
   const [source, setSource] = useState(profile)
   const [saved, setSaved] = useState(false)
-  const [error, setError] = useState<string | null>(null)
 
   if (source !== profile) {
     setSource(profile)
@@ -87,15 +73,6 @@ export function ProfileCard() {
   }
 
   const heightCm = parsePositiveDecimal(form.heightCm)
-  const waistCm = parsePositiveDecimal(form.waistCircumferenceCm)
-  const neckCm = parsePositiveDecimal(form.neckCircumferenceCm)
-  const estimatedBodyFatPct = calcMaleNavyBodyFatPct(waistCm, neckCm, heightCm)
-  const measurementError = navyBodyFatValidationMessage(
-    waistCm,
-    neckCm,
-    heightCm,
-  )
-
   const bmi = calcBmi(
     latestWeight ?? parsePositiveDecimal(form.startWeightKg),
     heightCm,
@@ -107,43 +84,17 @@ export function ProfileCard() {
         className="space-y-3"
         onSubmit={(e) => {
           e.preventDefault()
-          if (measurementError) {
-            setError(measurementError)
-            setSaved(false)
-            return
-          }
-          setError(null)
           setProfile({
             ...profile,
             age: parseInteger(form.age),
             heightCm,
             sex: form.sex || null,
             startWeightKg: parsePositiveDecimal(form.startWeightKg),
-            waistCircumferenceCm: waistCm,
-            neckCircumferenceCm: neckCm,
             wristCm: parsePositiveDecimal(form.wristCm),
-            estimatedBodyFatPct,
             avoidFoods: form.avoidFoods.trim(),
             allergies: form.allergies.trim(),
             supplements: form.supplements.trim(),
             injuries: form.injuries.trim(),
-          })
-          // A new waist / neck calculation lands in today's history entry (other dates untouched).
-          if (
-            estimatedBodyFatPct != null &&
-            (waistCm !== profile.waistCircumferenceCm || neckCm !== profile.neckCircumferenceCm)
-          ) {
-            mergeDay(todayKey(), { waistCm, neckCm }, 'חישוב נוסחת חיל הים', {
-              navyFatPct: Math.round(estimatedBodyFatPct * 100) / 100,
-              weightKg: latestWeight ?? null,
-            })
-          }
-          recordBodyMeasurement({
-            weightKg:
-              latestWeight ?? parsePositiveDecimal(form.startWeightKg),
-            waistCircumferenceCm: waistCm,
-            neckCircumferenceCm: neckCm,
-            bodyFatPercentage: estimatedBodyFatPct,
           })
           setSaved(true)
           window.setTimeout(() => setSaved(false), 2000)
@@ -157,7 +108,6 @@ export function ProfileCard() {
                 decimals={decimals}
                 value={form[key]}
                 onChange={(next) => {
-                  setError(null)
                   setForm((p) => ({ ...p, [key]: next }))
                 }}
                 placeholder="לא צוין"
@@ -206,38 +156,6 @@ export function ProfileCard() {
             {latestWeight != null ? ` (${formatKg(latestWeight)} ק״ג)` : ''} וגובה.
           </p>
         </div>
-
-        <div className="rounded-2xl bg-slate-50 px-4 py-3">
-          <p className="font-display text-lg font-extrabold tabular-nums text-text">
-            אחוז שומן מוערך:{' '}
-            {estimatedBodyFatPct != null
-              ? `${formatNiceNumber(estimatedBodyFatPct, 2)}%`
-              : '—'}
-          </p>
-          <p className="mt-1 text-[11px] text-muted">
-            מחושב בזמן אמת לפי נוסחת חיל הים לגברים (מותניים, צוואר וגובה
-            מהפרופיל). לא ניתן לעריכה ידנית.
-          </p>
-          {latestBody.bodyFatPct != null ? (
-            <p className="mt-2 text-sm font-semibold tabular-nums text-text">
-              <a href="#body-fat" className="underline-offset-2 hover:underline">
-                אחוז שומן מדוד (מעקב חודשי): {formatNiceNumber(latestBody.bodyFatPct, 2)}%
-              </a>
-              {latestBody.bodyFatDate ? (
-                <span className="ms-1 text-[11px] font-normal text-muted">
-                  ({new Date(latestBody.bodyFatDate).toLocaleDateString('he-IL')})
-                </span>
-              ) : null}
-            </p>
-          ) : null}
-          <BodyLogHistoryButton className="mt-3" />
-        </div>
-
-        {measurementError || error ? (
-          <p className="text-xs text-red-600" role="alert">
-            {measurementError || error}
-          </p>
-        ) : null}
 
         <p className="text-[10px] text-muted">
           מדדים נשמרים מיידית ב-localStorage וב-Supabase. משקל עדכני נשלף

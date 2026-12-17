@@ -126,7 +126,7 @@ export function AiReviewBadge({
   return (
     <>
       {showEditIcon ? (
-        <span className="flex min-w-0 flex-1 items-center gap-1">
+        <span className="flex min-w-0 flex-auto items-center gap-1">
           {pill}
           <button
             type="button"

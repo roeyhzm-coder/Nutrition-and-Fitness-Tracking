@@ -54,6 +54,9 @@ export type BlockTimeline = {
   due: boolean
   isBenchmark: boolean
   progress: number
+  /** 1-based day of the block, capped at its length. */
+  day: number
+  totalDays: number
 }
 
 export function blockTimeline(state: SkillTreeState, today = localDateKey()): BlockTimeline {
@@ -76,6 +79,8 @@ export function blockTimeline(state: SkillTreeState, today = localDateKey()): Bl
     due: daysLeft <= 0,
     isBenchmark: elapsed >= 0 && rawWeek === state.benchmarkWeek,
     progress: Math.max(0, Math.min(1, (elapsed + 1) / Math.max(1, total))),
+    day: Math.max(1, Math.min(total, elapsed + 1)),
+    totalDays: total,
   }
 }
 

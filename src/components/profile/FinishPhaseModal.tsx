@@ -129,7 +129,7 @@ export function FinishPhaseModal({ open, onClose }: FinishPhaseModalProps) {
               fats: parseDecimal(form.fats) ?? 0,
             },
           })
-          // A new bulk is measured from today's waist: it ends 2.5–3 cm above it.
+          // A new bulk is measured from today's waist: it ends 2.5 cm above it.
           const waist = latestBody.waistCm
           if (form.phase === 'bulk' && waist != null) {
             updateCoach((prev) => ({
@@ -137,8 +137,7 @@ export function FinishPhaseModal({ open, onClose }: FinishPhaseModalProps) {
               cycle: {
                 ...prev.cycle,
                 baseWaistCm: waist,
-                endWaistMinCm: waist + 2.5,
-                endWaistMaxCm: waist + 3,
+                endWaistCm: waist + 2.5,
                 updatedAt: new Date().toISOString(),
               },
             }))

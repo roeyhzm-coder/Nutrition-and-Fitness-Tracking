@@ -70,7 +70,6 @@ export function AiExportPanel() {
         savedMeals,
         recipes,
         workoutTemplates,
-        bodyMeasurements,
         morningRoutine,
         skillTree,
         bodyLogHistory,
@@ -99,7 +98,6 @@ export function AiExportPanel() {
       savedMeals,
       recipes,
       workoutTemplates,
-      bodyMeasurements,
       morningRoutine,
       skillTree,
       bodyLogHistory,
@@ -147,7 +145,7 @@ export function AiExportPanel() {
         workoutLogs,
         setLogs,
         weightLogs,
-        bodyMeasurements,
+        bodyLog: bodyLogHistory,
         morningRoutine,
         programDays: workoutDays,
       }),
@@ -212,9 +210,9 @@ export function AiExportPanel() {
   return (
     <Card title="ייצוא נתונים">
       <p className="mb-3 text-sm text-muted">
-        הפרומפט מתחיל בהגדרת היעד, ואחריה מדדים, מחזור, עקביות, תוכנית, כוח, מיומנויות, הרגלים
+        הפרומפט מתחיל בהגדרת היעד, ואחריה מדדים, התוכנית הגדולה, עקביות, תוכנית, כוח, מיומנויות, הרגלים
         וסימני דילואד. קובץ ה-JSON הוא גיבוי
-        מלא של כל הנתונים (בלי התמונות וסיסמת התמונות). ייבוא ממזג לפי מזהה ולא מוחק דבר.
+        מלא של כל הנתונים (בלי התמונות). ייבוא ממזג לפי מזהה ולא מוחק דבר.
       </p>
       <Button className="w-full" variant="accent" onClick={copy}>
         {copied ? 'הועתק ✓' : 'העתק פרומפט AI'}

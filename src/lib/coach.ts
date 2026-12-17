@@ -9,6 +9,7 @@
  */
 
 import { GOAL_DEFINITION_SEED } from '../data/goalDefinition'
+import { daysBetween } from './aiCheckin'
 import { localDateKey, uid, type PhaseHistoryEntry, type SetLog } from './types'
 
 export const COACH_STORAGE_KEY = 'tn.coach.v1'
@@ -26,10 +27,8 @@ export type GoalDefinition = {
 /** End conditions and pace of the active cycle; its name and start date live on GoalSettings. */
 export type TrainingCycle = {
   baseWaistCm: number
-  endWaistMinCm: number
-  endWaistMaxCm: number
-  endBodyFatMinPct: number
-  endBodyFatMaxPct: number
+  /** The cycle ends at this waist or above, in two measurements in a row. */
+  endWaistCm: number
   nextStep: string
   rateMinKg: number
   rateMaxKg: number
@@ -37,6 +36,19 @@ export type TrainingCycle = {
   weeklyBonusTarget: number
   updatedAt: string
 }
+
+/** The long road: from the start date, through station 1, to station 2. */
+export type BigPlan = {
+  startDate: string
+  station1Date: string
+  station2Date: string
+  updatedAt: string
+}
+
+export const STATIONS = [
+  ['station1Date', 'תחנה 1'],
+  ['station2Date', 'תחנה 2'],
+] as const
 
 export type HabitCategory = 'training' | 'recovery' | 'nutrition' | 'health'
 
@@ -110,6 +122,7 @@ export type ProgressPhoto = {
 
 export type CoachState = {
   goal: GoalDefinition
+  plan: BigPlan
   cycle: TrainingCycle
   habits: Record<string, LifeHabit>
   workoutMeta: Record<string, WorkoutMeta>
@@ -177,12 +190,10 @@ export function createDefaultCoach(): CoachState {
       anchorPhoto: null,
       updatedAt: EPOCH,
     },
+    plan: { startDate: '2026-10-08', station1Date: '2028-12-31', station2Date: '2029-12-31', updatedAt: EPOCH },
     cycle: {
       baseWaistCm: 77.5,
-      endWaistMinCm: 80,
-      endWaistMaxCm: 80.5,
-      endBodyFatMinPct: 14,
-      endBodyFatMaxPct: 15,
+      endWaistCm: 80,
       nextStep: 'חיטוב קצר 6–8 שבועות',
       rateMinKg: 0.1,
       rateMaxKg: 0.25,
@@ -263,6 +274,7 @@ export function normalizeCoach(raw: unknown): CoachState {
   const o = obj(raw)
   const g = obj(o.goal)
   const c = obj(o.cycle)
+  const p = obj(o.plan)
   const w = obj(o.weekStart)
   const day = Number(w.day)
   return {
@@ -273,12 +285,15 @@ export function normalizeCoach(raw: unknown): CoachState {
       anchorPhoto: typeof g.anchorPhoto === 'string' ? g.anchorPhoto : null,
       updatedAt: stamp(g.updatedAt),
     },
+    plan: {
+      startDate: dateKey(p.startDate, base.plan.startDate),
+      station1Date: dateKey(p.station1Date, base.plan.station1Date),
+      station2Date: dateKey(p.station2Date, base.plan.station2Date),
+      updatedAt: stamp(p.updatedAt),
+    },
     cycle: {
       baseWaistCm: positive(c.baseWaistCm, base.cycle.baseWaistCm),
-      endWaistMinCm: positive(c.endWaistMinCm, base.cycle.endWaistMinCm),
-      endWaistMaxCm: positive(c.endWaistMaxCm, base.cycle.endWaistMaxCm),
-      endBodyFatMinPct: positive(c.endBodyFatMinPct, base.cycle.endBodyFatMinPct),
-      endBodyFatMaxPct: positive(c.endBodyFatMaxPct, base.cycle.endBodyFatMaxPct),
+      endWaistCm: positive(c.endWaistCm ?? c.endWaistMinCm, base.cycle.endWaistCm),
       nextStep: str(c.nextStep, 160, base.cycle.nextStep),
       rateMinKg: positive(c.rateMinKg, base.cycle.rateMinKg),
       rateMaxKg: positive(c.rateMaxKg, base.cycle.rateMaxKg),
@@ -369,6 +384,7 @@ function mergeMap<T extends { updatedAt: string }>(a: Record<string, T>, b: Reco
 export function mergeCoach(local: CoachState, remote: CoachState): CoachState {
   return {
     goal: newer(local.goal, remote.goal),
+    plan: newer(local.plan, remote.plan),
     cycle: newer(local.cycle, remote.cycle),
     habits: mergeMap(local.habits, remote.habits),
     workoutMeta: mergeMap(local.workoutMeta, remote.workoutMeta),
@@ -381,6 +397,38 @@ export function mergeCoach(local: CoachState, remote: CoachState): CoachState {
     quickSets: mergeMap(local.quickSets, remote.quickSets),
     weekStart: newer(local.weekStart, remote.weekStart),
   }
+}
+
+// ---------------------------------------------------------------------------
+// Plan and cycle
+// ---------------------------------------------------------------------------
+
+/** "Day X of N" between the plan's start and station 2. */
+export function planProgress(plan: BigPlan, today: string): { day: number; total: number } {
+  const total = Math.max(1, daysBetween(plan.startDate, plan.station2Date))
+  return { day: Math.max(0, Math.min(total, daysBetween(plan.startDate, today) + 1)), total }
+}
+
+/**
+ * The only end condition of a cycle: waist at the target or above in two
+ * measurements in a row. The opening measurement cannot end the cycle it opens.
+ */
+export function cycleWaist(
+  history: readonly { date: string; waistCm: number | null }[],
+  cycleStart: string,
+  endWaistCm: number,
+): { latest: number | null; streak: number; reached: boolean } {
+  const byDate = new Map<string, number>()
+  for (const entry of [...history].sort((a, b) => a.date.localeCompare(b.date))) {
+    if (entry.waistCm != null) byDate.set(entry.date, entry.waistCm)
+  }
+  const readings = [...byDate].reverse()
+  let streak = 0
+  for (const [date, waist] of readings) {
+    if (date <= cycleStart || waist < endWaistCm) break
+    streak += 1
+  }
+  return { latest: readings[0]?.[1] ?? null, streak, reached: streak >= 2 }
 }
 
 // ---------------------------------------------------------------------------

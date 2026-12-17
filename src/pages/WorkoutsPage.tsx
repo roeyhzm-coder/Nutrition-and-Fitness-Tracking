@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import { CalendarRange, ChevronDown, ChevronLeft, GitBranch, Library, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { SkillTreePanel } from '../components/skills/SkillTreePanel'
 import { SegmentedTabs, type SegmentedOption } from '../components/ui/SegmentedTabs'
@@ -26,11 +26,10 @@ import { dayLineupWithSkills, focusSkillItems, skillItemSource, skillKindOfDay }
 import { StartWorkoutButton } from '../components/workouts/WeeklyPlanParts'
 import { DayActionsMenu } from '../components/workouts/DayActionsMenu'
 import { WorkoutHistoryCard } from '../components/workouts/WorkoutHistoryCard'
-import { WorkoutCompletedBadge } from '../components/workouts/WorkoutCompletedBadge'
+import { TodayWorkoutCard } from '../components/workouts/TodayWorkoutCard'
 import { WeeklyPlanEditor } from '../components/workouts/WeeklyPlanEditor'
 import { FocusTracksCard } from '../components/workouts/FocusTracksCard'
 import { DeloadCard } from '../components/workouts/DeloadCard'
-import { EquipmentNotice, LowEnergyRule, MiniSessions, SequenceWarnings, TodayChoice } from '../components/workouts/SequenceParts'
 import { useTrainingSequence } from '../hooks/useTrainingSequence'
 import { BlockStatusCard } from '../components/workouts/BlockStatusCard'
 import {
@@ -58,6 +57,10 @@ const VIEW_OPTIONS: readonly SegmentedOption<WorkoutsView>[] = [
 /** אימונים: workout plan (default) ⇄ skill tree, same sub-tab pattern as /tips. */
 export function WorkoutsPage() {
   const [params, setParams] = useSearchParams()
+  const { hash } = useLocation()
+  useEffect(() => {
+    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [hash])
   const view: WorkoutsView = params.get('view') === 'skills' ? 'skills' : 'plan'
 
   function select(next: WorkoutsView) {
@@ -145,7 +148,7 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
     )
   }
 
-  const { sequence, plan, warnings } = useTrainingSequence()
+  const { sequence, plan } = useTrainingSequence()
   /** Workout of today, else the one waiting next in the sequence. */
   const currentDayId = plan.day?.id ?? plan.next?.id ?? ''
   const [pickedDayId, setDayId] = useState<string | null>(null)
@@ -325,6 +328,7 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
 
       <div className="space-y-5 px-4 py-5">
         {tabs}
+        <TodayWorkoutCard />
         <button
           type="button"
           onClick={() => setLibraryOpen(true)}
@@ -339,17 +343,6 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
           </span>
           <ChevronLeft className="size-4 shrink-0 text-slate-400" strokeWidth={2} />
         </button>
-        <WorkoutCompletedBadge />
-        <section
-          aria-label="האימון של היום"
-          className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm shadow-slate-200/80"
-        >
-          <TodayChoice />
-          <SequenceWarnings warnings={warnings} />
-          {plan.type === 'rest' ? <MiniSessions /> : null}
-          <LowEnergyRule />
-          <EquipmentNotice />
-        </section>
         <WorkoutLibrary
           currentDayId={day.id}
           currentDayExercises={allExercises}
@@ -441,7 +434,8 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
             </div>
           </div>
 
-          {day.isRest ? null : (
+          {/* The next workout starts from the card on top. */}
+          {day.isRest || (plan.source !== 'done' && day.id === plan.day?.id) ? null : (
             <div className="flex flex-wrap gap-2 border-b border-slate-200 px-4 py-3">
               <StartWorkoutButton day={day} className="flex-1" />
               <StartWorkoutButton day={day} minimal />
@@ -586,7 +580,9 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
 
         <WorkoutHistoryCard collapseAfter={3} />
         <DeloadCard />
-        <BlockStatusCard />
+        <div id="block">
+          <BlockStatusCard />
+        </div>
         <ActivityLogCard />
         <WeeklyPlanEditor />
       </div>
@@ -653,7 +649,7 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
             setAddSessionId(null)
           }}
         >
-          <ExerciseFormFields form={exForm} setForm={setExForm} />
+          <ExerciseFormFields form={exForm} setForm={setExForm} originalName={editExercise?.name} />
           <Button type="submit" className="w-full" variant="accent">
             שמור תרגיל
           </Button>

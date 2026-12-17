@@ -10,7 +10,7 @@
  * (per-entity last-write-wins, tombstones on delete).
  */
 
-import type { BodyMeasurement } from './bodyMeasurements'
+import type { BodyLogEntry } from './bodyLog'
 import { normalizeBlockBaselines, normalizeBlockReports, type BlockBaseline, type BlockReport } from './blockReport'
 import type { MorningRoutineState } from './morningRoutine'
 import type { SetLog, WeightEntry, WorkoutDay, WorkoutLog } from './types'
@@ -1016,7 +1016,7 @@ export type SkillDataSources = {
   workoutLogs: WorkoutLog[]
   setLogs: SetLog[]
   weightLogs: WeightEntry[]
-  bodyMeasurements: BodyMeasurement[]
+  bodyLog: BodyLogEntry[]
   morningRoutine: MorningRoutineState
   programDays: WorkoutDay[]
 }
@@ -1196,12 +1196,9 @@ type BodyReading = { date: string; at: string; value: number }
 
 function bodyReadings(stat: SkillBodyStat, sources: SkillDataSources): BodyReading[] {
   const out: BodyReading[] = []
-  for (const m of sources.bodyMeasurements) {
-    const value =
-      stat === 'weight' ? m.weightKg : stat === 'waist' ? m.waistCircumferenceCm : m.bodyFatPercentage
-    if (value != null && Number.isFinite(value)) {
-      out.push({ date: dateOf(m.recordedAt), at: m.recordedAt, value })
-    }
+  for (const m of sources.bodyLog) {
+    const value = stat === 'weight' ? m.weightKg : stat === 'waist' ? m.waistCm : m.bodyFatPct
+    if (value != null) out.push({ date: m.date, at: m.date, value })
   }
   if (stat !== 'waist') {
     for (const w of sources.weightLogs) {

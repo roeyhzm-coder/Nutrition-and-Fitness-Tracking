@@ -2,9 +2,9 @@ import { useEffect } from 'react'
 import { useLocation } from 'react-router-dom'
 import { PageHeader } from '../components/layout/PageHeader'
 import { ProfileCard } from '../components/export/ProfileCard'
-import { BodyFatTrackerCard } from '../components/profile/BodyFatTrackerCard'
+import { BigPlanCard } from '../components/profile/BigPlanCard'
+import { MonthlyMeasurementsCard } from '../components/profile/MonthlyMeasurementsCard'
 import { GoalDefinitionCard } from '../components/profile/GoalDefinitionCard'
-import { NameMergeCard } from '../components/profile/NameMergeCard'
 import { ProgressPhotosCard } from '../components/profile/ProgressPhotosCard'
 import { AccountCard } from '../components/profile/AccountCard'
 import { SyncCheckCard } from '../components/profile/SyncCheckCard'
@@ -29,6 +29,9 @@ export function ProfilePage() {
         subtitle="נתונים אישיים, יעדים, אורח חיים וייצוא"
       />
       <div className="space-y-5 px-4 py-5">
+        <section id="plan">
+          <BigPlanCard />
+        </section>
         <section id="goal-definition">
           <GoalDefinitionCard />
         </section>
@@ -36,7 +39,7 @@ export function ProfilePage() {
           <ProfileCard />
         </section>
         <section id="body-fat">
-          <BodyFatTrackerCard />
+          <MonthlyMeasurementsCard />
         </section>
         <section id="photos">
           <ProgressPhotosCard />
@@ -46,9 +49,6 @@ export function ProfilePage() {
         </section>
         <section id="lifestyle">
           <LifestyleCard />
-        </section>
-        <section id="exercise-names">
-          <NameMergeCard />
         </section>
         <section id="account">
           <AccountCard />

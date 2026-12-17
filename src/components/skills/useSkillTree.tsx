@@ -33,7 +33,7 @@ export function useSkillTreeEvaluation(): {
   evaluations: BranchEvaluation[]
   sources: SkillDataSources
 } {
-  const { skillTree, setLogs, weightLogs, bodyMeasurements, morningRoutine, workoutDays } =
+  const { skillTree, setLogs, weightLogs, bodyLogHistory: bodyLog, morningRoutine, workoutDays } =
     useAppData()
   const { workoutLogs } = useWorkoutSession()
   const sources = useMemo<SkillDataSources>(
@@ -41,11 +41,11 @@ export function useSkillTreeEvaluation(): {
       workoutLogs,
       setLogs,
       weightLogs,
-      bodyMeasurements,
+      bodyLog,
       morningRoutine,
       programDays: workoutDays,
     }),
-    [workoutLogs, setLogs, weightLogs, bodyMeasurements, morningRoutine, workoutDays],
+    [workoutLogs, setLogs, weightLogs, bodyLog, morningRoutine, workoutDays],
   )
   const evaluations = useMemo(() => evaluateSkillTree(skillTree, sources), [skillTree, sources])
   return { evaluations, sources }
@@ -196,7 +196,7 @@ const TOAST_MS = 9000
  * slot. Shows a compact toast with a one-tap undo. Mounted once in the shell.
  */
 export function SkillAutoAdvance() {
-  const { skillTree, updateSkillTree, setLogs, weightLogs, bodyMeasurements, morningRoutine, workoutDays } =
+  const { skillTree, updateSkillTree, setLogs, weightLogs, bodyLogHistory: bodyLog, morningRoutine, workoutDays } =
     useAppData()
   const { workoutLogs, activeWorkout } = useWorkoutSession()
   const mountedAt = useRef(new Date().toISOString())
@@ -217,7 +217,7 @@ export function SkillAutoAdvance() {
   useEffect(() => {
     if (!trigger || trigger === handled.current || activeWorkout) return
     handled.current = trigger
-    const sources: SkillDataSources = { workoutLogs, setLogs, weightLogs, bodyMeasurements, morningRoutine, programDays: workoutDays }
+    const sources: SkillDataSources = { workoutLogs, setLogs, weightLogs, bodyLog, morningRoutine, programDays: workoutDays }
     const result = autoAdvanceSkillTree(skillTree, sources)
     if (!result.advances.length) return
     updateSkillTree((prev) => autoAdvanceSkillTree(prev, sources).tree)

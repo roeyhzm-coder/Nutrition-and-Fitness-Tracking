@@ -84,14 +84,13 @@ import {
   fetchRecipesFromSupabase,
   subscribeRecipesRealtime,
 } from '../lib/recipesApi'
-import { applyEditsToCloud, saveSyncBase, hasUnsyncedEdits, isOwnCloudVersion, rememberCloudVersion, setUnsyncedEdits } from '../lib/unsyncedEdits'
+import { applyEditsToCloud, saveSyncBase, hasSyncBase, hasUnsyncedEdits, isOwnCloudVersion, rememberCloudVersion, setUnsyncedEdits } from '../lib/unsyncedEdits'
 import { isCloudEmpty } from '../lib/appStateSync'
 import { addRestoredToRemote, clearImportPending, isImportPending } from '../lib/backup'
 import { uploadCustomIsraeliFoods } from '../lib/israeliFoods'
 import { explainSyncError } from '../lib/syncCheck'
 import { isRecipeBookConfigured } from '../lib/recipeBookSupabase'
 import {
-  createBodyMeasurement,
   pullBodyMeasurements,
   pushBodyMeasurements,
   sortBodyMeasurements,
@@ -296,12 +295,6 @@ type AppDataContextValue = {
   reportSyncError: (message: string) => void
   weightLogs: WeightEntry[]
   bodyMeasurements: BodyMeasurement[]
-  recordBodyMeasurement: (input: {
-    weightKg?: number | null
-    waistCircumferenceCm?: number | null
-    neckCircumferenceCm?: number | null
-    bodyFatPercentage?: number | null
-  }) => void
   importBodyMeasurementsHistory: (rows: BodyMeasurement[]) => number
   foodLogs: FoodLogEntry[]
   routines: Routine[]
@@ -942,6 +935,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   // Edits from an earlier visit, or whose upload failed: the cloud may have moved
   // on meanwhile, so it is read before this device writes again.
   const staleEditsRef = useRef(hasUnsyncedEdits())
+  /** Uploads finished in this visit: a read that started before one of them is out of date. */
+  const uploadsRef = useRef(0)
+  /** Only the newest of several overlapping cloud reads may be applied. */
+  const readsRef = useRef(0)
   const hydrateRef = useRef<((reason: 'load' | 'refetch') => Promise<void>) | null>(null)
   // Restored data was merged with the cloud state; the next good save ends the import.
   const importMergedRef = useRef(false)
@@ -1962,6 +1959,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       rememberCloudVersion(version)
       const result = await pushAppState(next, version)
       if (result.ok) {
+        uploadsRef.current += 1
         if (dirtyGenRef.current === gen) {
           localDirtyRef.current = false
           setUnsyncedEdits(false)
@@ -2443,6 +2441,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     const version = new Date().toISOString()
     rememberCloudVersion(version)
     const result = await pushAppState(merged, version)
+    if (result.ok) uploadsRef.current += 1
     if (!result.ok) {
       const message = result.error ?? 'ה-upsert לענן נכשל'
       markSyncFailed(message)
@@ -2474,15 +2473,25 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 
   const hydrateFromCloud = useCallback(
     async (reason: 'load' | 'refetch') => {
-      const importing = (isImportPending() || staleEditsRef.current) && !importMergedRef.current
+      let importing = (isImportPending() || staleEditsRef.current) && !importMergedRef.current
       // The cloud is read first: pushing now would replace newer cloud data.
       if (localDirtyRef.current && !importing) {
         await flushCloud(`before-${reason}`)
       }
+      const uploadsBefore = uploadsRef.current
+      const read = (readsRef.current += 1)
       const [remote, remoteDefaults] = await Promise.all([
         pullAppState(),
         pullExerciseDefaults(),
       ])
+      if (readsRef.current !== read) return
+      if (uploadsRef.current !== uploadsBefore) {
+        // This device saved while the read was on its way: read again, never go back.
+        await hydrateRef.current?.(reason)
+        return
+      }
+      // Something may have been entered while the first read was on its way.
+      if (staleEditsRef.current && !importMergedRef.current) importing = true
       if (importing && remoteDefaults) {
         const cloud = remoteDefaults
         const own = Object.values(exerciseDefaultsRef.current)
@@ -2599,6 +2608,53 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     }
   }, [hydrateFromCloud, syncRecipes])
 
+  // An entry typed before the first cloud read finished (slow network, offline)
+  // is an unsynced edit like any other: the read must be merged with it, not replace it.
+  const openedWithRef = useRef<readonly unknown[] | null>(null)
+  useEffect(() => {
+    const now = [
+      phase,
+      goal,
+      macroPresets,
+      activeProgramId,
+      workoutPrograms,
+      workoutTemplates,
+      consistencyDayMarks,
+      foodCategories,
+      savedMeals,
+      foodLogs,
+      weightLogs,
+      profile,
+      activityLogs,
+      lifestyleLogs,
+      routines,
+      focusTracks,
+    ]
+    const openedWith = (openedWithRef.current ??= now)
+    if (hydratedRef.current || !hasSyncBase()) return
+    // Startup clean-up may replace a value with an equal copy: only new content counts.
+    if (now.every((value, i) => value === openedWith[i] || JSON.stringify(value) === JSON.stringify(openedWith[i]))) return
+    staleEditsRef.current = true
+    setUnsyncedEdits(true)
+  }, [
+    phase,
+    goal,
+    macroPresets,
+    activeProgramId,
+    workoutPrograms,
+    workoutTemplates,
+    consistencyDayMarks,
+    foodCategories,
+    savedMeals,
+    foodLogs,
+    weightLogs,
+    profile,
+    activityLogs,
+    lifestyleLogs,
+    routines,
+    focusTracks,
+  ])
+
   useEffect(() => {
     if (!hydratedRef.current) return
     if (skipNextPush.current) {
@@ -2712,28 +2768,6 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       )
     },
     [commitWeightLogs],
-  )
-
-  const recordBodyMeasurement = useCallback(
-    (input: {
-      weightKg?: number | null
-      waistCircumferenceCm?: number | null
-      neckCircumferenceCm?: number | null
-      bodyFatPercentage?: number | null
-    }) => {
-      const entry = createBodyMeasurement(input)
-      if (!entry) return
-      setBodyMeasurements((prev) => {
-        const next = unionBodyMeasurements(prev, [entry])
-        snapshotRef.current = snapshotRef.current
-          ? { ...snapshotRef.current, bodyMeasurements: next }
-          : snapshotRef.current
-        scheduleFlush('bodyMeasurement', { bodyMeasurements: next })
-        return next
-      })
-      void pushBodyMeasurements([entry])
-    },
-    [setBodyMeasurements, scheduleFlush],
   )
 
   const importBodyMeasurementsHistory = useCallback(
@@ -3240,7 +3274,6 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       reportSyncError,
       weightLogs,
       bodyMeasurements,
-      recordBodyMeasurement,
       importBodyMeasurementsHistory,
       foodLogs,
       routines,
@@ -3365,7 +3398,6 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       reportSyncError,
       weightLogs,
       bodyMeasurements,
-      recordBodyMeasurement,
       importBodyMeasurementsHistory,
       foodLogs,
       routines,

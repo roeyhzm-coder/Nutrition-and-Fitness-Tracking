@@ -106,6 +106,11 @@ function readBase(): Base | null {
   }
 }
 
+/** True once this device and the cloud have agreed on a state at least once. */
+export function hasSyncBase(): boolean {
+  return readBase() != null
+}
+
 function mergeEntries(cloud: Entries, own: Entries, base: Record<string, string>): Entries {
   const out: Entries = {}
   for (const [id, value] of Object.entries(cloud)) {

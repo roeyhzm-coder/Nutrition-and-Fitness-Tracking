@@ -62,7 +62,7 @@ import {
 } from './blockCycle'
 import { focusSkillItems } from './skillWorkout'
 import { buildStrengthRowsFromLogs, formatStrengthDelta } from './blockStrength'
-import { formatHabitsSection, livePhotos, type CoachState } from './coach'
+import { cycleWaist, formatHabitsSection, livePhotos, planProgress, STATIONS, type CoachState } from './coach'
 import { formatDeloadSection } from './deloadSignals'
 import { LOW_ENERGY_RULE } from './sequenceRules'
 import {
@@ -96,7 +96,7 @@ export const COACH_LINEAGE_SECTION = `## רקע מתודולוגי והשראה 
 function calibrationDirective({ coach, macroTargets }: AiExportInput): string {
   return `## הנחיית כיול ל-AI
 1. "הגדרת היעד" שבראש המסמך היא מקור האמת. אם נתון אחר סותר אותה, היא קובעת. שתי המטרות, הגוף והתנועה, חשובות באותה מידה.
-2. העבודה היא במחזורים: מסה נקייה איטית עד תנאי הסיום של המחזור הנוכחי, ואז חיטוב קצר. אל תציע יעד משקל או לוח זמנים מחוץ למחזורים ולתחנות.
+2. העבודה היא במחזורים: מסה נקייה איטית עד תנאי הסיום של המחזור הנוכחי (מותן בלבד, בשתי מדידות רצופות), ואז חיטוב קצר. אחוז השומן אינו תנאי סיום. אל תציע יעד משקל או לוח זמנים מחוץ למחזורים ולתחנות.
 3. אין ספירת קלוריות. התאמת תזונה נעשית רק לפי מגמת המשקל: ${WEIGHT_DECISION_RULE} חלבון נשאר ${fmtNum(macroTargets.protein)} ג׳. אל תמליץ על שינוי אחרי שבוע חריג אחד.
 4. בניתוח או בבנייה של בלוק, שמור על שיטת המאמן (פירמידה הפוכה, עבודה מתפרצת, החזקות איזומטריות וסקילים) ועל הסדר סקיל ← כוח ← היפרטרופיה. עומס של תרגיל קיים לעולם לא יורד מתחת לשיא שבטבלת ההתקדמות. הסט העליון האחרון יכול להיות נמוך מהשיא, וזה לא השיא.
 5. סקילים: לכל היותר 2 מסלולים בפוקוס, והמשתמש בוחר אותם. המסלולים האחרים בתור. אל תוסיף עותק שני של תרגיל שכבר קיים באימון או בשגרה. החלפה היא רק בין תרגילים שונים.
@@ -628,7 +628,6 @@ export type AiExportInput = {
   weekStartsOn: WeekStartDay
   savedMeals: SavedMeal[]
   recipes: Recipe[]
-  bodyMeasurements: BodyMeasurement[]
   morningRoutine: MorningRoutineState
   skillTree: SkillTreeState
   /** Monthly body-fat & circumference log (chronological). */
@@ -728,10 +727,12 @@ function bodySection(input: AiExportInput): string {
   ])
 }
 
-/** 3. Active cycle with its end conditions, then finished cycles and blocks. */
+/** 3. The long plan, the active cycle with its end condition, then finished cycles and blocks. */
 function cycleSection(input: AiExportInput): string {
   const { goal, coach, phase, phaseHistory } = input
   const c = coach.cycle
+  const plan = planProgress(coach.plan, localDateKey())
+  const waist = cycleWaist(input.bodyLogHistory, goal.startDate, c.endWaistCm)
   const week = currentWeekNumber(goal.startDate, input.weekStartsOn)
   const history = phaseHistory.map((h) => {
     const name = h.name?.trim() || PHASE_LABELS[h.phase]
@@ -740,10 +741,15 @@ function cycleSection(input: AiExportInput): string {
   })
   return joinSections([
     [
+      '## התוכנית הגדולה',
+      `- יום ${plan.day} מתוך ${plan.total} | ${coach.plan.startDate} עד ${coach.plan.station2Date}`,
+      `- תחנות: ${STATIONS.map(([key, label]) => `${label} עד ${coach.plan[key]}`).join(' | ')}`,
+    ].join('\n'),
+    [
       '## המחזור הנוכחי',
       `- ${goal.phaseName || DEFAULT_PHASE_NAME} (${PHASE_LABELS[phase]}) | התחלה: ${goal.startDate} | שבוע ${week}`,
       phase === 'bulk'
-        ? `- תנאי סיום: מותן ${c.endWaistMinCm}–${c.endWaistMaxCm} ס״מ (בסיס ${c.baseWaistCm}) או שומן ${c.endBodyFatMinPct}–${c.endBodyFatMaxPct}%, מה שמגיע קודם`
+        ? `- תנאי סיום יחיד: מותן ${c.endWaistCm} ס״מ ומעלה בשתי מדידות רצופות (בסיס ${c.baseWaistCm}) | מותן אחרון: ${waist.latest ?? NA} | ${waist.reached ? 'התנאי התקיים' : waist.streak ? 'מדידה אחת הגיעה, צריך עוד אחת' : 'עוד לא הגיע'}`
         : '',
       phase === 'bulk' && c.nextStep.trim() ? `- אחריו: ${c.nextStep.trim()}` : '',
     ]
@@ -883,7 +889,7 @@ export function buildAiExportPrompt(input: AiExportInput): string {
       workoutLogs,
       setLogs,
       weightLogs: input.weightLogs,
-      bodyMeasurements: input.bodyMeasurements,
+      bodyLog: input.bodyLogHistory,
       morningRoutine,
       programDays: days,
     }),

@@ -152,25 +152,6 @@ export function extractBodyMeasurementsHistory(data: unknown): BodyMeasurement[]
   return unionBodyMeasurements(rows)
 }
 
-export function createBodyMeasurement(input: {
-  weightKg?: number | null
-  waistCircumferenceCm?: number | null
-  neckCircumferenceCm?: number | null
-  bodyFatPercentage?: number | null
-  recordedAt?: string
-  userId?: string
-}): BodyMeasurement | null {
-  return normalizeBodyMeasurement({
-    id: uid(),
-    userId: input.userId ?? SHARED_OWNER_ID,
-    recordedAt: input.recordedAt ?? new Date().toISOString(),
-    weightKg: input.weightKg ?? null,
-    waistCircumferenceCm: input.waistCircumferenceCm ?? null,
-    neckCircumferenceCm: input.neckCircumferenceCm ?? null,
-    bodyFatPercentage: input.bodyFatPercentage ?? null,
-  })
-}
-
 type BodyMeasurementRow = {
   id: string
   user_id: string

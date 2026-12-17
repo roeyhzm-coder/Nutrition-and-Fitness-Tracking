@@ -1,4 +1,3 @@
-import { Link } from 'react-router-dom'
 import { useAppData } from '../../context/AppDataContext'
 import { useWorkoutSession } from '../../context/WorkoutSessionContext'
 import { useTrainingSequence } from '../../hooks/useTrainingSequence'
@@ -8,9 +7,9 @@ import { dayWorkoutName, isMiniSession } from '../../lib/trainingSequence'
 import { dayAllExercises, type WorkoutDay } from '../../lib/types'
 import { parseDayMark } from '../../lib/weeklyConsistency'
 import { Card } from '../ui/Card'
-import { LowEnergyRule, MiniSessions, SequenceWarnings, TodayChoice } from '../workouts/SequenceParts'
-import { StartWorkoutButton } from '../workouts/WeeklyPlanParts'
-import { WorkoutCompletedBadge } from '../workouts/WorkoutCompletedBadge'
+import { EquipmentNotice, LowEnergyRule, MiniSessions, SequenceWarnings, TodayChoice } from './SequenceParts'
+import { StartWorkoutButton } from './WeeklyPlanParts'
+import { WorkoutCompletedBadge } from './WorkoutCompletedBadge'
 
 function WorkoutSummary({ day, position, total }: { day: WorkoutDay; position: number; total: number }) {
   const meta = getSessionIntensityMeta(day.sessions?.[0])
@@ -45,14 +44,7 @@ export function TodayWorkoutCard() {
   const positionOf = (day: WorkoutDay) => sequence.findIndex((d) => d.id === day.id) + 1
 
   return (
-    <Card
-      title={done ? 'האימון של היום' : rest ? 'היום מנוחה' : 'האימון הבא'}
-      action={
-        <Link to="/workouts" className="text-xs font-semibold text-blue-600 hover:underline">
-          כל האימונים
-        </Link>
-      }
-    >
+    <Card title={done ? 'האימון של היום' : rest ? 'היום מנוחה' : 'האימון הבא'}>
       {done ? (
         <div className="space-y-2">
           <WorkoutCompletedBadge />
@@ -89,6 +81,7 @@ export function TodayWorkoutCard() {
           )}
           <TodayChoice />
           {rest ? null : <LowEnergyRule />}
+          <EquipmentNotice />
         </div>
       )}
     </Card>

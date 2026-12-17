@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { ArrowLeftRight, Check, Library, Plus, Search, Sparkles, Trash2, X } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
 import { ExerciseStickmanSvg } from '../ExerciseStickmanSvg'
+import { SimilarNameHint } from './SimilarNameHint'
 import {
   EXERCISE_LIBRARY,
   LIBRARY_EQUIPMENT,
@@ -471,7 +472,15 @@ function formToInput(f: FormState): CustomExerciseInput {
   }
 }
 
-function CustomExerciseForm({ onDone, onCancel }: { onDone: (name: string) => void; onCancel: () => void }) {
+function CustomExerciseForm({
+  onDone,
+  onCancel,
+  onUseExisting,
+}: {
+  onDone: (name: string) => void
+  onCancel: () => void
+  onUseExisting: (name: string) => void
+}) {
   const { saveCustomExercise } = useAppData()
   const library = useExerciseLibrary()
   const [form, setForm] = useState<FormState>(EMPTY_FORM)
@@ -500,7 +509,8 @@ function CustomExerciseForm({ onDone, onCancel }: { onDone: (name: string) => vo
       <Field label="שם התרגיל">
         <input className={inputClass} value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="לדוגמה: מתח באחיזה ניטרלית" autoFocus />
       </Field>
-      {duplicate ? <p className="text-xs font-semibold text-rose-600">תרגיל בשם הזה כבר קיים במאגר</p> : null}
+      {duplicate ? <p className="text-xs font-semibold text-rose-600">התרגיל הזה כבר קיים במאגר</p> : null}
+      <SimilarNameHint name={form.name} onPick={onUseExisting} />
       <Field label="שם באנגלית (רשות)">
         <input className={inputClass} dir="ltr" value={form.englishName} onChange={(e) => set('englishName', e.target.value)} placeholder="Neutral-Grip Pull-ups" />
       </Field>
@@ -635,6 +645,16 @@ export function ExerciseLibrarySheet({ open, onClose, onToast }: { open: boolean
       {view === 'form' ? (
         <CustomExerciseForm
           onCancel={() => setView('browse')}
+          onUseExisting={(name) => {
+            const item = library.find((i) => i.name === name)
+            if (item) {
+              setGroup('all')
+              setQuery(name)
+              setExpanded(item.id)
+            }
+            onToast(`משתמשים ב"${name}"`)
+            setView('browse')
+          }}
           onDone={(name) => {
             onToast(`"${name}" נוסף למאגר ✓`)
             setView('browse')

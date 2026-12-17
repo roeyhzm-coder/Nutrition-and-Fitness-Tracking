@@ -6,8 +6,8 @@ import { BodyLogForm, BodyLogHistoryButton, deltaTone, formatDayHe } from './Bod
 
 const RECENT = 3
 
-/** "מעקב אחוזי שומן והיקפים חודשי": trend, monthly entry form, latest readings + full history table. */
-export function BodyFatTrackerCard() {
+/** Trend, the monthly form, latest readings and the full history table. */
+export function MonthlyMeasurementsCard() {
   const { bodyLogHistory, latestBody, coach } = useAppData()
   const ratios = useMemo(() => shoulderWaistTrend(bodyLogHistory), [bodyLogHistory])
   const deltas = useMemo(() => bodyLogDeltas(bodyLogHistory), [bodyLogHistory])
@@ -18,7 +18,7 @@ export function BodyFatTrackerCard() {
       : null
 
   return (
-    <Card title="מעקב אחוזי שומן והיקפים חודשי">
+    <Card title="מדידות חודשיות">
       <div className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl bg-slate-50 px-3 py-2.5">
         <p className="font-display text-lg font-extrabold tabular-nums text-text" dir="ltr">
           {latestBody.baselineFatPct != null && latestBody.bodyFatPct != null

@@ -8,8 +8,8 @@ import { createOfficialPrograms, SEED_WORKOUT_TEMPLATES } from '../src/data/work
 import { DEFAULT_GOAL, DEFAULT_PROFILE, DEFAULT_MACRO_BULK } from '../src/data/defaults'
 import { exerciseFigureKind } from '../src/components/ExerciseStickmanSvg'
 import { buildBenchmarkCandidates, withBlockBaseline } from '../src/lib/blockCycle'
-import { bodyLogHistory, shoulderWaistRatio, type BodyLogState } from '../src/lib/bodyLog'
-import { createDefaultCoach, mergeCoach, normalizeCoach, outsideVolumeLine, liveHabits } from '../src/lib/coach'
+import { bodyLogHistory, isQuarterlyDue, quarterlyDueDate, shoulderWaistRatio, type BodyLogState } from '../src/lib/bodyLog'
+import { createDefaultCoach, cycleWaist, mergeCoach, normalizeCoach, planProgress, outsideVolumeLine, liveHabits } from '../src/lib/coach'
 import { deloadStatus } from '../src/lib/deloadSignals'
 import { applyEditsToCloud, saveSyncBase } from '../src/lib/unsyncedEdits'
 import { addRestoredToRemote, backupDataFromFile, mergeBackup, type BackupData } from '../src/lib/backup'
@@ -17,12 +17,12 @@ import { computeWeightTrend as trendOf } from '../src/lib/weightAnalytics'
 import { buildAiExportPrompt, buildWeeklyCountRows } from '../src/lib/exportPrompt'
 import { buildExportJson } from '../src/lib/dynamicExport'
 import { createDefaultMorningState } from '../src/lib/morningRoutine'
-import { answerMerge, mergeCandidates } from '../src/lib/nameMerge'
-import { setApprovedMerges, resolveExerciseAlias } from '../src/lib/exerciseAliases'
+import { similarNames } from '../src/lib/similarNames'
+import { resolveExerciseAlias } from '../src/lib/exerciseAliases'
 import { createDefaultSkillTree } from '../src/lib/skillTree'
 import { dayWorkoutName, planForDate, sequenceDays, sequenceWarnings } from '../src/lib/trainingSequence'
 import { localDateKey, normalizeProfile, type WeightEntry, type WorkoutLog } from '../src/lib/types'
-import { computeWeightTrend } from '../src/lib/weightAnalytics'
+import { computeWeightTrend, weeklyWeightChange } from '../src/lib/weightAnalytics'
 import { workoutDurationMin } from '../src/lib/workoutDuration'
 
 let failures = 0
@@ -131,20 +131,32 @@ const opened = buildBenchmarkCandidates({ days, workoutLogs: stale, setLogs: [],
 )
 check('a prefilled 12 kg before weeks of 5.5 is not the opening', opened?.baseline?.weightKg === 5.5 && opened.peak?.weightKg === 9)
 
-// --- merges: offered, never applied alone
-const dup = [
-  log(daysAgo(50), 'משיכה 1', [['מתח אוסטרלי בפרונציה', [[20, 5]]]]),
-  log(daysAgo(45), 'משיכה 1', [['מתח אוסטרלי פרונציה', [[20, 5]]]]),
-]
-const offers = mergeCandidates(dup, days, {})
-check('similar names are offered', offers.length > 0, offers.map((o) => `${o.from} → ${o.to}`).join(' | '))
-check('nothing is merged before approval', resolveExerciseAlias(dup[0]!.exercises[0]!.name) === dup[0]!.exercises[0]!.name)
-if (offers[0]) {
-  const merged = answerMerge(coach, offers[0], 'merged')
-  setApprovedMerges(Object.values(merged.merges))
-  check('approved merge resolves to one name', resolveExerciseAlias(offers[0].from) === offers[0].to)
-  setApprovedMerges([])
+// --- one name per exercise
+for (const [from, to] of [
+  ['מתח פרונציה', 'מתח בנים'],
+  ['שכיבות סמיכה מתפרצות בשיפוע שלילי', 'שכיבות סמיכה מתפרצות בשיפוע שלילי (ניתוק מלא)'],
+  ['שכיבות שמיכה מתפרצות בשיפוע שלילי', 'שכיבות סמיכה מתפרצות בשיפוע שלילי (ניתוק מלא)'],
+  ["ג'אמפ סקוואט", "ג'אמפ סקוואט עם משקולות יד (Dumbbell Jump Squat)"],
+] as const) {
+  check(`"${from}" is one exercise with "${to}"`, resolveExerciseAlias(from) === to && resolveExerciseAlias(to) === to)
 }
+check('other names stay separate', ['מתח חזה פרונציה', 'שכיבות סמיכה מתפרצות', 'מתח אוסטרלי פרונציה'].every((n) => resolveExerciseAlias(n) === n))
+const known = ['מתח אוסטרלי בפרונציה', 'מתח בנים', 'לחיצת חזה עם משקולות']
+check('a similar new name suggests the existing one', similarNames('מתח אוסטרלי פרונציה', known)[0] === 'מתח אוסטרלי בפרונציה')
+check('a merged name suggests the name that replaced it', similarNames('מתח פרונציה', known)[0] === 'מתח בנים')
+check('an existing or a truly new name gets no suggestion', !similarNames('מתח בנים', known).length && !similarNames('הליכת איכר', known).length)
+
+// --- plan, cycle, measurement rhythm
+check('plan day', planProgress(coach.plan, '2026-12-17').day === 71 && planProgress(coach.plan, '2026-12-17').total === 1180 && planProgress(coach.plan, '2031-01-01').day === 1180)
+check('an older stored cycle keeps its waist limit', normalizeCoach({ cycle: { endWaistMinCm: 81, endBodyFatMinPct: 14 } }).cycle.endWaistCm === 81 && normalizeCoach({ cycle: {} }).plan.station2Date === '2029-12-31')
+const waists = (...list: [string, number][]) => cycleWaist(list.map(([date, waistCm]) => ({ date, waistCm })), '2026-10-08', 80)
+check('one measurement at 80 does not end the cycle', !waists(['2026-12-17', 78.5], ['2027-01-17', 80]).reached)
+check('two in a row do', waists(['2027-01-17', 80], ['2027-02-17', 80.4]).reached)
+check('two that are not in a row do not', !waists(['2027-01-17', 80], ['2027-02-17', 79.5], ['2027-03-17', 80]).reached)
+const measured = (date: string) => [{ date, chestCm: 89, armCm: 33, thighCm: 60, calfCm: 34 }] as unknown as Parameters<typeof isQuarterlyDue>[0]
+check('quarterly fields wait three months', isQuarterlyDue([], '2026-12-17') && quarterlyDueDate(measured('2026-12-17')) === '2027-03-17' && !isQuarterlyDue(measured('2026-12-17'), '2027-02-17') && isQuarterlyDue(measured('2026-12-17'), '2027-03-15'))
+const two = weeklyWeightChange(weights([71.4, 71.2, 71.0]), today)
+check('dashboard weight numbers', two.average?.toFixed(2) === '71.40' && two.change?.toFixed(2) === '0.20')
 
 check('the heavy pronated pull-up is מתח בנים, the neutral / wide one is not', resolveExerciseAlias('מתח כבד בפרונציה (פירמידה הפוכה)') === 'מתח בנים' && resolveExerciseAlias('מתח באחיזה ניטרלית או רחבה (נפח מבוקר)') !== 'מתח בנים')
 
@@ -197,18 +209,20 @@ const prompt = buildAiExportPrompt({
   setLogs, weightLogs: weights([71.4, 71.2, 71.0]), foodLogs: [], macroTargets: DEFAULT_MACRO_BULK, goal, phase: 'bulk',
   workoutDays: days, workoutTemplates: SEED_WORKOUT_TEMPLATES, profile: once, activityLogs: [], lifestyleLogs: {}, phaseHistory: [],
   workoutLogs: logs, activeProgramId: 'program-block-3', activeProgramName: 'בלוק 3', routines: [], focusTracks: [],
-  consistencyDayMarks: {}, consistencyWeekNotes: {}, weekStartsOn: 0, savedMeals: [], recipes: [], bodyMeasurements: [],
+  consistencyDayMarks: {}, consistencyWeekNotes: {}, weekStartsOn: 0, savedMeals: [], recipes: [],
   morningRoutine: createDefaultMorningState(), skillTree: tree,
   bodyLogHistory: bodyLogHistory(bodyLog, { weightLogs: [], blockStartDate: tree.blockStartDate }), coach,
 })
 const order = [
-  coach.goal.text.trim().split('\n')[0]!, '## מדדי גוף', '## מגמת משקל', '## המחזור הנוכחי', '## רקע מתודולוגי', '## עקביות אימונים',
+  coach.goal.text.trim().split('\n')[0]!, '## מדדי גוף', '## מגמת משקל', '## התוכנית הגדולה', '## המחזור הנוכחי', '## רקע מתודולוגי', '## עקביות אימונים',
   '## התוכנית הפעילה', '## מיני-סשנים', '=== התקדמות כוח', '=== עץ מיומנויות', '## שגרת בוקר', '## הרגלי אורח חיים קבועים',
   '## סימני דילואד', '## הנחיית כיול ל-AI',
 ]
 const at = order.map((s) => prompt.indexOf(s))
 check('export sections exist, in the agreed order', at.every((n, i) => n >= 0 && (i === 0 ? n === 0 : n > at[i - 1]!)), at.join(','))
 check('goal text is exported word for word', prompt.includes(coach.goal.text.trim()))
+check('cycle ends by waist only, in two measurements', prompt.includes('תנאי סיום יחיד: מותן 80 ס״מ ומעלה בשתי מדידות רצופות') && !/שומן 14/.test(prompt))
+check('plan and measurement rhythm are exported', /- יום \d+ מתוך 1180 \| 2026-10-08 עד 2029-12-31/.test(prompt) && prompt.includes('כל 3 חודשים: חזה, זרוע, ירך ושוק'))
 check('no posing, no 3-phase skeleton', !/פוזינג|Blueprint|210 ימים|פריצה למשקל שיא/.test(prompt))
 check('body fat carries date and weight', /13\.0?% · נמדד \d+\.\d+\.\d{4} ב-71\.3 ק"ג/.test(prompt))
 const current = buildWeeklyCountRows({ setLogs, phaseStart: goal.startDate, target: 4, dayMarks: {}, weekNotes: {}, weekStartsOn: 0 }).find((r) => r.inProgress)!

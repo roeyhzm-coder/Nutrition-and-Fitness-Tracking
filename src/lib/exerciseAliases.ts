@@ -6,6 +6,10 @@
 export const EXERCISE_RENAMES: readonly { from: RegExp; to: string }[] = [
   // Approved by the user on 2026-12-16. The neutral / wide grip pull-up stays a separate exercise.
   { from: /^מתח כבד בפרונציה(\s*\(פירמידה הפוכה\))?$/, to: 'מתח בנים' },
+  // Approved by the user on 2026-12-17.
+  { from: /^מתח פרונציה$/, to: 'מתח בנים' },
+  { from: /^שכיבות [סש]מיכה מתפרצות בשיפוע שלילי$/, to: 'שכיבות סמיכה מתפרצות בשיפוע שלילי (ניתוק מלא)' },
+  { from: /^ג['׳’]אמפ סקוואט$/, to: "ג'אמפ סקוואט עם משקולות יד (Dumbbell Jump Squat)" },
 ]
 
 function cleanName(name: string): string {
@@ -28,7 +32,7 @@ export function resolveExerciseAlias(name: string): string {
     const text = cleanName(current)
     if (seen.has(text)) return current
     seen.add(text)
-    const next = approvedMerges.get(text) ?? EXERCISE_RENAMES.find((r) => r.from.test(text))?.to
+    const next = EXERCISE_RENAMES.find((r) => r.from.test(text))?.to ?? approvedMerges.get(text)
     if (!next) return current
     current = next
   }

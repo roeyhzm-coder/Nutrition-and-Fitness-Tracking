@@ -124,7 +124,7 @@ function parse(raw: string | null): unknown {
   }
 }
 
-/** Stored value of every backup key that exists. The photo password is never included. */
+/** Stored value of every backup key that exists. */
 export function readBackupData(read: Read): BackupData {
   const out: BackupData = {}
   for (const key of Object.keys(BACKUP_ENTRIES)) {
