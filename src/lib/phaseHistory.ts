@@ -10,6 +10,7 @@ import type {
   WeightEntry,
 } from './types'
 import { isPhase, todayKey, uid } from './types'
+import { sevenDayAverage } from './weightAnalytics'
 
 function dayStart(date: string) {
   const d = new Date(`${date}T00:00:00`)
@@ -33,6 +34,10 @@ export function summarizePhase(input: {
   macroTargets: MacroTargets
   weightLogs: WeightEntry[]
   foodLogs: FoodLogEntry[]
+  /** 7-day average the cycle opened with. */
+  cycleTargetWeightKg?: number
+  cycleStartWeightKg?: number | null
+  bodyLog?: readonly { date: string; waistCm: number | null }[]
   endDate?: string
 }): PhaseSummary {
   const startDate = input.goal.startDate
@@ -49,12 +54,19 @@ export function summarizePhase(input: {
   const lastBefore = weights
     .filter((w) => w.loggedAt.slice(0, 10) < startDate)
     .at(-1)
+  const round = (kg: number | null) => (kg == null ? null : Math.round(kg * 100) / 100)
   const startWeightKg =
+    input.cycleStartWeightKg ??
     weightsInRange[0]?.weightKg ??
     lastBefore?.weightKg ??
     input.goal.startWeightKg ??
     null
-  const endWeightKg = weightsInRange.at(-1)?.weightKg ?? null
+  const endWeightKg = weightsInRange.length ? round(sevenDayAverage(weightsInRange, endDate).avg) : null
+  const waists = [...(input.bodyLog ?? [])]
+    .filter((e) => e.waistCm != null && e.date <= endDate)
+    .sort((a, b) => a.date.localeCompare(b.date))
+  const startWaist = waists.filter((e) => e.date <= startDate).at(-1) ?? waists[0]
+  const endWaist = waists.at(-1)
   const fatsInRange = weightsInRange.filter((w) => w.bodyFatPct != null)
   const lastFatBefore = weights
     .filter((w) => w.loggedAt.slice(0, 10) < startDate && w.bodyFatPct != null)
@@ -83,10 +95,12 @@ export function summarizePhase(input: {
     name: input.goal.phaseName,
     startWeightKg,
     endWeightKg,
+    startWaistCm: startWaist?.waistCm ?? null,
+    endWaistCm: endWaist && endWaist !== startWaist ? endWaist.waistCm : null,
     startBodyFatPct,
     endBodyFatPct,
     avgCalories,
-    targetWeightKg: input.goal.targetWeightKg,
+    targetWeightKg: input.cycleTargetWeightKg ?? input.goal.targetWeightKg,
     macroTargets: input.macroTargets,
     result: 'completed',
   }

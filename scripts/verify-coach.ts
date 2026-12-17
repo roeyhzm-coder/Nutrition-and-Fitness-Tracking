@@ -11,8 +11,15 @@ import { buildBenchmarkCandidates, withBlockBaseline } from '../src/lib/blockCyc
 import { blockWorkouts, copyAsNewBlock, logBlockNumber, nextBlockNumber, summarizeBlocks } from '../src/lib/blocks'
 import { blockNumberInName, currentWorkoutName, renumberWorkoutNames } from '../src/lib/workoutNames'
 import { bodyLogHistory, isQuarterlyDue, quarterlyDueDate, shoulderWaistRatio, type BodyLogState } from '../src/lib/bodyLog'
-import { createDefaultCoach, cycleWaist, mergeCoach, normalizeCoach, planProgress, outsideVolumeLine, liveHabits } from '../src/lib/coach'
-import { deloadStatus } from '../src/lib/deloadSignals'
+import { createDefaultCoach, cycleProgress, mergeCoach, normalizeCoach, planProgress, outsideVolumeLine, liveHabits } from '../src/lib/coach'
+import { formatDeloadSection } from '../src/lib/deloadSchedule'
+import { antagonistCue, ANTAGONIST_CUES } from '../src/lib/antagonistPosing'
+import { blockTimeline } from '../src/lib/blockCycle'
+import { createHistoryEntry, summarizePhase } from '../src/lib/phaseHistory'
+import { swapExerciseInList } from '../src/lib/exerciseSwap'
+import { reconcileSlotDays } from '../src/lib/skillSlots'
+import { defaultDeloadWeeks, mergeSkillTree, normalizeSkillTree } from '../src/lib/skillTree'
+import { sevenDayAverage } from '../src/lib/weightAnalytics'
 import { applyEditsToCloud, saveSyncBase } from '../src/lib/unsyncedEdits'
 import { addRestoredToRemote, backupDataFromFile, mergeBackup, type BackupData } from '../src/lib/backup'
 import { computeWeightTrend as trendOf } from '../src/lib/weightAnalytics'
@@ -33,6 +40,7 @@ function check(label: string, ok: boolean, detail = '') {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${detail ? ` — ${detail}` : ''}`)
 }
 
+const same0 = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const today = localDateKey()
 function daysAgo(n: number): string {
   const d = new Date()
@@ -158,13 +166,21 @@ const savedBefore = {
 }
 const revised = normalizeCoach(savedBefore)
 check('the saved goal gets the new target and equipment, the rest stays', revised.goal.text.startsWith('שורה שלי\nיעד סופי: 80 ק"ג · 8% שומן') && revised.goal.text.includes('\nתזונה: שלי\n') && revised.goal.text.endsWith('גומיית התנגדות') && !/תחנ|80–83|6–8 שב|0\.25|2029|ציוד ישן/.test(revised.goal.text))
-check('the saved plan and cycle are revised', revised.plan.targetDate === '2030-06-30' && revised.plan.milestoneDate === '2028-12-31' && revised.cycle.rateMaxKg === 0.2 && revised.cycle.endWaistCm === 80 && revised.cycle.baseWaistCm === 77.5)
+check('the saved plan and cycle are revised', revised.plan.targetDate === '2030-06-30' && revised.plan.milestoneDate === '2028-12-31' && revised.cycle.rateMaxKg === 0.2 && revised.cycle.startWeightKg === 71 && revised.cycle.targetWeightKg === 76 && !revised.cycle.nextStep.includes('מותן'))
 const later = normalizeCoach({ ...revised, plan: { ...revised.plan, targetDate: '2030-09-30' }, cycle: { ...revised.cycle, rateMaxKg: 0.3 } })
 check('later edits stay', later.plan.targetDate === '2030-09-30' && later.cycle.rateMaxKg === 0.3 && later.goal.text === revised.goal.text)
-const waists = (...list: [string, number][]) => cycleWaist(list.map(([date, waistCm]) => ({ date, waistCm })), '2026-10-08', 80)
-check('one measurement at 80 does not end the cycle', !waists(['2026-12-17', 78.5], ['2027-01-17', 80]).reached)
-check('two in a row do', waists(['2027-01-17', 80], ['2027-02-17', 80.4]).reached)
-check('two that are not in a row do not', !waists(['2027-01-17', 80], ['2027-02-17', 79.5], ['2027-03-17', 80]).reached)
+const cycle = { startWeightKg: 71, targetWeightKg: 76 }
+check('73.6 of 76: 2.4 kg to go', cycleProgress(cycle, { avg: 73.6, count: 7 }).remaining === 2.4 && !cycleProgress(cycle, { avg: 73.6, count: 7 }).reached)
+check('the average at the target ends the cycle, one weigh-in does not', cycleProgress(cycle, { avg: 76, count: 4 }).reached && !cycleProgress(cycle, { avg: 76.5, count: 1 }).reached)
+check('a cut counts down', cycleProgress({ startWeightKg: 76, targetWeightKg: 73.5 }, { avg: 75, count: 7 }).remaining === 1.5 && cycleProgress({ startWeightKg: 76, targetWeightKg: 73.5 }, { avg: 73.4, count: 7 }).reached)
+check('no weigh-in this week → the last 7-day average', sevenDayAverage(weights([0, 73, 72]), today).avg === 73)
+const byWaist = JSON.parse(JSON.stringify(createDefaultCoach()))
+byWaist.goal = { ...byWaist.goal, updatedAt: '2026-12-17T08:00:00.000Z', text: 'שלי\nשיטה — התקרבות הדרגתית: חלון קבוע של מותן 76–80 ס"מ. כשהמותן מגיע ל-80 ס"מ בשתי מדידות רצופות: חיטוב.\nסוף' }
+byWaist.cycle = { baseWaistCm: 77.5, endWaistCm: 80, nextStep: 'חיטוב קצר של 4–6 שבועות, עד מותן 76–77 ס"מ', rateMinKg: 0.1, rateMaxKg: 0.2, weeklyBonusTarget: 5, updatedAt: '2026-12-17T08:00:00.000Z' }
+const toWeight = normalizeCoach(byWaist)
+check('a saved waist cycle becomes a weight cycle', toWeight.cycle.targetWeightKg === 76 && !/מותן/.test(toWeight.cycle.nextStep) && toWeight.goal.text.startsWith('שלי\nשיטת המדרגות') && toWeight.goal.text.endsWith('\nסוף') && !/רצופות/.test(toWeight.goal.text))
+const userTarget = normalizeCoach(JSON.parse(JSON.stringify({ ...toWeight, cycle: { ...toWeight.cycle, targetWeightKg: 77.5, updatedAt: '2026-12-18T08:00:00.000Z' } })))
+check('an edited target weight is kept and wins the merge', userTarget.cycle.targetWeightKg === 77.5 && mergeCoach(toWeight, userTarget).cycle.targetWeightKg === 77.5)
 const measured = (date: string) => [{ date, chestCm: 89, armCm: 33, thighCm: 60, calfCm: 34 }] as unknown as Parameters<typeof isQuarterlyDue>[0]
 check('quarterly fields wait three months', isQuarterlyDue([], '2026-12-17') && quarterlyDueDate(measured('2026-12-17')) === '2027-03-17' && !isQuarterlyDue(measured('2026-12-17'), '2027-02-17') && isQuarterlyDue(measured('2026-12-17'), '2027-03-15'))
 const two = weeklyWeightChange(weights([71.4, 71.2, 71.0]), today)
@@ -177,8 +193,20 @@ const pains = [log(daysAgo(4), names[0]!, []), log(daysAgo(1), names[1]!, [])]
 const meta = Object.fromEntries(
   pains.map((l) => [l.id, { minimal: false, jointPain: true, jointArea: 'מרפק', durationMin: null, updatedAt: '' }]),
 )
-const deload = deloadStatus({ logs: pains, meta, weekSignals: {}, weekStartsOn: 0, blockStart: daysAgo(40) })
-check('joint pain over 48 hours = one signal, no deload yet', deload.painSignal && deload.signals === 1 && !deload.recommend)
+const blockTree = { ...createDefaultSkillTree('2026-12-17'), blockStartDate: '2026-11-15' }
+const kindOn = (date: string) => blockTimeline(blockTree, date).kind
+check('week 5 is regular, 51 days left', kindOn('2026-12-17') === 'training' && blockTimeline(blockTree, '2026-12-17').week === 5 && blockTimeline(blockTree, '2026-12-17').daysLeft === 51)
+check('weeks 6 and 11 are deloads, 12 is tests', kindOn('2026-12-20') === 'deload' && kindOn('2027-01-24') === 'deload' && kindOn('2027-01-31') === 'benchmark' && kindOn('2027-01-03') === 'training' && kindOn('2027-02-07') === null)
+check('saved trees get the default deload weeks, edits sync', same0(normalizeSkillTree({ ...blockTree, deloadWeeks: undefined }).deloadWeeks, [6, 11]) && same0(defaultDeloadWeeks(8), [4, 7]) && same0(mergeSkillTree(blockTree, normalizeSkillTree({ ...blockTree, deloadWeeks: [5, 10], settingsUpdatedAt: '2026-12-18T00:00:00.000Z' })).deloadWeeks, [5, 10]))
+check('reported joint pain stays in the export', formatDeloadSection({ tree: blockTree, logs: pains, meta }).includes('מרפק'))
+
+// --- posing and figures of every Block 3 exercise
+const b3Exercises = [...new Map(days.flatMap((d) => d.sessions.flatMap((s) => s.exercises)).map((e) => [e.name, e])).values()]
+const none = /RDL|סקוואט|תלייה|וישרים|הרחקות|Toes|טוויסט/
+for (const e of b3Exercises) {
+  const want = none.test(e.name) ? null : /מתח|חתירה/.test(e.name) ? ANTAGONIST_CUES.pull : /כפיפ/.test(e.name) ? ANTAGONIST_CUES.biceps : /פשיטת/.test(e.name) ? ANTAGONIST_CUES.triceps : ANTAGONIST_CUES.push
+  check(`posing and figure: ${e.name}`, antagonistCue(e.name) === want && exerciseFigureKind(e.name) !== 'generic', `${exerciseFigureKind(e.name)} · ${antagonistCue(e.name)}`)
+}
 
 // --- new stickmen
 for (const [name, kind] of [
@@ -207,7 +235,7 @@ const bodyLog: BodyLogState = {
   },
 }
 check('shoulder:waist ratio', shoulderWaistRatio(bodyLog.a!) === 1.52)
-const tree = { ...createDefaultSkillTree(today), blockStartDate: daysAgo(60) }
+const tree = { ...createDefaultSkillTree(today), blockStartDate: daysAgo(32) }
 const minimalLog = log(daysAgo(2), names[0]!, [['מתח בנים', [[25, 2]]]], 25)
 coach.workoutMeta[minimalLog.id] = { minimal: true, jointPain: false, jointArea: '', durationMin: null, updatedAt: new Date().toISOString() }
 const logs = [...history, minimalLog]
@@ -217,9 +245,15 @@ const setLogs = logs.flatMap((l) =>
   ),
 )
 const goal = { ...DEFAULT_GOAL, startDate: '2026-10-08' }
+const finished = createHistoryEntry(summarizePhase({
+  phase: 'bulk', goal: { ...goal, startDate: daysAgo(60), phaseName: 'עלייה איטית' }, macroTargets: DEFAULT_MACRO_BULK, weightLogs: weights([76.1, 75.8, 75.6]), foodLogs: [],
+  cycleStartWeightKg: 71, bodyLog: [{ date: daysAgo(61), waistCm: 77.5 }, { date: daysAgo(3), waistCm: 79.5 }],
+}))
+check('a finished cycle keeps name, dates, 7-day weights and waist', finished.name === 'עלייה איטית' && finished.endDate === today && finished.startWeightKg === 71 && finished.endWeightKg === 76.1 && finished.startWaistCm === 77.5 && finished.endWaistCm === 79.5)
+check('a finished cycle survives the synced state', same0(normalizeCoach(JSON.parse(JSON.stringify({ ...coach, phases: { x: { entry: finished, updatedAt: '2026-12-17T10:00:00.000Z' } } }))).phases.x?.entry, finished))
 const prompt = buildAiExportPrompt({
   setLogs, weightLogs: weights([71.4, 71.2, 71.0]), foodLogs: [], macroTargets: DEFAULT_MACRO_BULK, goal, phase: 'bulk',
-  workoutDays: days, workoutTemplates: SEED_WORKOUT_TEMPLATES, profile: once, activityLogs: [], lifestyleLogs: {}, phaseHistory: [],
+  workoutDays: days, workoutTemplates: SEED_WORKOUT_TEMPLATES, profile: once, activityLogs: [], lifestyleLogs: {}, phaseHistory: [finished],
   workoutLogs: logs, activeProgramId: 'program-block-3', activeProgramName: 'בלוק 3', routines: [], focusTracks: [],
   consistencyDayMarks: {}, consistencyWeekNotes: {}, weekStartsOn: 0, savedMeals: [], recipes: [],
   morningRoutine: createDefaultMorningState(), skillTree: tree,
@@ -228,21 +262,27 @@ const prompt = buildAiExportPrompt({
 const order = [
   coach.goal.text.trim().split('\n')[0]!, '## מדדי גוף', '## מגמת משקל', '## התוכנית הגדולה', '## המחזור הנוכחי', '## רקע מתודולוגי', '## עקביות אימונים',
   '## התוכנית הפעילה', '## מיני-סשנים', '=== התקדמות כוח', '=== עץ מיומנויות', '## שגרת בוקר', '## הרגלי אורח חיים קבועים',
-  '## סימני דילואד', '## הנחיית כיול ל-AI',
+  '## דילואד ומבחנים', '## הנחיית כיול ל-AI',
 ]
 const at = order.map((s) => prompt.indexOf(s))
 check('export sections exist, in the agreed order', at.every((n, i) => n >= 0 && (i === 0 ? n === 0 : n > at[i - 1]!)), at.join(','))
 check('goal text is exported word for word', prompt.includes(coach.goal.text.trim()))
-check('cycle ends by waist only, in two measurements', prompt.includes('תנאי סיום יחיד: מותן 80 ס״מ ומעלה בשתי מדידות רצופות') && !/שומן 14/.test(prompt))
+check('cycle ends by the 7-day average weight only', prompt.includes('תנאי סיום יחיד: ממוצע 7 ימים של 76.0 ק"ג') && prompt.includes('71.0 ➔ 71.4 / 76.0 ק"ג') && !/תנאי סיום יחיד: מותן|מדידות רצופות|מתוך 80 ס/.test(prompt))
 check('plan and measurement rhythm are exported', /- יום \d+ מתוך 1361 \| 2026-10-08 עד 2030-06-30/.test(prompt) && prompt.includes('כל 3 חודשים: חזה, זרוע, ירך ושוק'))
 check('pace, policy and equipment are exported', prompt.includes('קצב תקין בעלייה: 0.10–0.20 ק"ג בשבוע') && prompt.split('לא להציע להחליף אימון שלם באמצע בלוק.').length === 3 && prompt.includes('אין מקום לתרגילים עם רגליים ישרות קדימה'))
 check('no old values anywhere', !/תחנ|80–83|8–9%|2029|1,?180|0\.25|6–8 שבועות/.test(prompt), prompt.match(/.*(תחנ|80–83|8–9%|2029|1,?180|0\.25|6–8 שבועות).*/g)?.join(' || '))
 check('short workout names with the block number', prompt.includes('משיכה A3 ← דחיפה A3 ← משיכה B3 ← דחיפה B3 ← משולב 3') && !/דחיפה ורגליים [AB]|משיכה [AB](?!\d)/.test(prompt))
-check('no posing, no 3-phase skeleton', !/פוזינג|Blueprint|210 ימים|פריצה למשקל שיא/.test(prompt))
+check('no 3-phase skeleton', !/Blueprint|210 ימים|פריצה למשקל שיא/.test(prompt))
 check('body fat carries date and weight', /13\.0?% · נמדד \d+\.\d+\.\d{4} ב-71\.3 ק"ג/.test(prompt))
 const current = buildWeeklyCountRows({ setLogs, phaseStart: goal.startDate, target: 4, dayMarks: {}, weekNotes: {}, weekStartsOn: 0 }).find((r) => r.inProgress)!
 check('the running week is neutral', prompt.includes(`השבוע הנוכחי (שבוע ${current.week}): ${current.completed}/4, בתהליך`))
 check('minimum versions are listed', prompt.includes('גרסאות מינימום (נספרות כאימון): 1'))
+
+check('past cycles are exported, one line each', prompt.includes('## היסטוריית מחזורים קודמים\n- עלייה איטית (מסה): ') && prompt.includes('ממוצע 7 ימים: 71.0 ➔ 76.1 ק״ג (+5.1) | מותן (רקע): 77.5 ➔ 79.5 ס״מ'))
+check('fixed deload weeks and this week are exported', prompt.includes('דילואד קבוע בבלוק 3: שבועות 6 ו-11 · שבוע מבחנים: 12 · סטטוס השבוע הנוכחי: שבוע 5 מתוך 12') && !/סימני דילואד|לפי סימנים/.test(prompt))
+check('workout duration is ignored and never printed', prompt.includes('התעלם תמיד ממשך האימון (דקות) — הטיימר נשאר לעיתים פתוח ברקע ואין לו משמעות.') && !/^- \d{4}-\d\d-\d\d · .*\(\d+ דק/m.test(prompt))
+check('posing rule and RIR', prompt.includes(ANTAGONIST_CUES.push) && prompt.includes('RIR 1-2') && !/RIR 2[-–]3/.test(prompt))
+check('milestones carry weight, fat and date', prompt.includes('אבן דרך: 77 ק"ג · 10% שומן · עד 2028-12-31') && prompt.includes('יעד סופי: 80 ק"ג · 8% שומן · עד 2030-06-30'))
 
 // --- JSON round trip
 const stored: BackupData = {
@@ -322,9 +362,25 @@ const before = fresh.map((p) =>
 const migratedPlan = applyBlock3Prescription({ programs: before, templates: SEED_WORKOUT_TEMPLATES, activeProgramId: 'program-block-3' })
 const b3 = migratedPlan.programs.find((p) => p.id === 'program-block-3')!
 const was = before.find((p) => p.id === 'program-block-3')!
-check('rev 8 renames the workouts', b3.days.flatMap((d) => d.sessions.map((s) => s.name)).join() === 'משיכה A3,דחיפה A3,משיכה B3,דחיפה B3,משולב 3')
-check('rev 8 swaps only L-Sit for Archer 3 × 4–6, in place', b3.days.every((d, i) => d.sessions.every((s, j) => s.exercises.every((e, k) => { const old = was.days[i]!.sessions[j]!.exercises[k]!; return old.id === 'lsit' ? e.name === 'מתח קשת (Archer Pull-ups)' && e.sets === 3 && e.reps === '4–6' && e.rest === '2 דקות' && e.defaultSets?.every((x) => x.reps === 4 && x.weightKg === null) : same(e, old) }))))
-check('rev 8 runs once', applyBlock3Prescription(migratedPlan).changed === false)
+check('workouts are renamed', b3.days.flatMap((d) => d.sessions.map((s) => s.name)).join() === 'משיכה A3,דחיפה A3,משיכה B3,דחיפה B3,משולב 3')
+const listOf = (p: typeof b3, name: string) => p.days.flatMap((d) => d.sessions).find((s) => s.name === name)!.exercises
+check('six exercises in each workout, with the agreed set counts', same0(b3.days.flatMap((d) => d.sessions.map((s) => [s.name, s.exercises.length, s.exercises.reduce((n, e) => n + e.sets, 0)])), [['משיכה A3', 6, 15], ['דחיפה A3', 6, 19], ['משיכה B3', 6, 16], ['דחיפה B3', 6, 19], ['משולב 3', 6, 17]]))
+check('the templates hold the same six', b3.days.flatMap((d) => d.sessions).every((s) => same0(migratedPlan.templates.find((t) => t.id === s.sourceTemplateId)!.exercises.map((e) => e.name), s.exercises.map((e) => e.name))))
+check('rows that stay are the user\'s own, untouched', b3.days.every((d, i) => d.sessions.every((s, j) => s.exercises.every((e) => { const old = was.days[i]!.sessions[j]!.exercises.find((x) => x.name === e.name); return !old || same0(old, e) }))))
+check('the migration runs once', applyBlock3Prescription(migratedPlan).changed === false)
+check('two devices build the same plan', same0(applyBlock3Prescription({ programs: before, templates: SEED_WORKOUT_TEMPLATES, activeProgramId: 'program-block-3' }).programs.find((p) => p.id === b3.id)!.days, b3.days))
+const twist = listOf(b3, 'משיכה B3').at(-1)!
+check('Russian Twist 3 × 12 at 2.5 kg, never newer than a saved value', twist.name.includes('Russian Twist') && twist.sets === 3 && twist.defaultWeightKg === 2.5 && twist.defaultsUpdatedAt! < '2026-10-01')
+// the user's own numbers, a focused stage and a later swap
+const custom = { ...b3, rxRev: 8, days: b3.days.map((d) => ({ ...d, sessions: d.sessions.map((s) => ({ ...s, exercises: s.exercises.flatMap((e) => s.name === 'משיכה B3' && /RDL|Twist/.test(e.name) ? [] : s.name === 'משיכה B3' && e.name.startsWith('מתח בסופינציה') ? [{ ...e, id: 'stage', name: 'שלב בפוקוס', skillStageId: 'sk-x' }] : /RDL/.test(e.name) ? [{ ...e, defaultWeightKg: 23 }] : [e]) })) })) }
+const again9 = applyBlock3Prescription({ programs: [custom], templates: SEED_WORKOUT_TEMPLATES, activeProgramId: b3.id }).programs[0]!
+check('the block\'s own weight moves with an exercise, a focused stage keeps its place', listOf(again9, 'משיכה B3').find((e) => /RDL/.test(e.name))?.defaultWeightKg === 23 && listOf(again9, 'משיכה B3')[0]?.id === 'stage' && listOf(again9, 'משיכה B3').length === 6)
+const userSwap = (from: RegExp, to: string) => b3.days.map((d) => ({ ...d, sessions: d.sessions.map((s) => ({ ...s, exercises: s.name === 'משיכה A3' ? swapExerciseInList(s.exercises, s.exercises.find((e) => from.test(e.name))!.name, { name: to, sets: 3, reps: '6' }, { keepId: true }).list : s.exercises })) }))
+for (const to of ['טוויסט רוסי עם משקולת (Russian Twist)', 'Dragon Flag']) {
+  const swapped = userSwap(/Wipers/, to)
+  const after = reconcileSlotDays(swapped, createDefaultSkillTree('2026-12-17')).days
+  check(`a swap to ${to} stays, same place and id`, same0(listOf({ ...b3, days: after }, 'משיכה A3'), listOf({ ...b3, days: swapped }, 'משיכה A3')) && listOf({ ...b3, days: after }, 'משיכה A3')[5]?.name === to && listOf({ ...b3, days: after }, 'משיכה A3')[5]?.id === listOf(b3, 'משיכה A3')[5]?.id)
+}
 check('a deleted block is not recreated, the open block stays active', !isStalePlan({ programs: [b3], templates: SEED_WORKOUT_TEMPLATES }) && ensureOfficialPlan({ programs: [b3], templates: [], activeProgramId: b3.id }).programs.length === 1 && resolveActiveProgramId({ programs: [b3, { ...b3, id: 'new' }], templates: [], activeProgramId: 'new' }) === 'new')
 const blockLogs = [
   { ...log('2026-09-27', 'משיכה 2', [['מתח בנים', [[10, 5]]]]), programId: 'program-block-1', programName: 'בלוק 1' },

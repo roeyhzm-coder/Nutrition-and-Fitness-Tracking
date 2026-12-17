@@ -8,14 +8,16 @@
  * `updatedAt` and is merged last-write-wins; deletions are tombstones.
  */
 
-import { GOAL_DEFINITION_SEED, withUpdatedGoal } from '../data/goalDefinition'
+import { GOAL_DEFINITION_SEED, withStairStepMethod, withUpdatedGoal } from '../data/goalDefinition'
 import { daysBetween } from './aiCheckin'
-import { localDateKey, uid, type PhaseHistoryEntry, type SetLog } from './types'
+import { localDateKey, uid, type Phase, type PhaseHistoryEntry, type SetLog } from './types'
 
 export const COACH_STORAGE_KEY = 'tn.coach.v1'
 const EPOCH = '1970-01-01T00:00:00.000Z'
 /** The user's revised target and method (2026-12-17) replace values stored before them, once. */
 const GOAL_REVISED_AT = '2026-12-17T07:00:00.000Z'
+/** Cycles saved before this ended by waist; they become weight cycles, once. */
+const WEIGHT_CYCLE_AT = '2026-12-17T12:00:00.000Z'
 
 export type GoalDefinition = {
   text: string
@@ -25,11 +27,11 @@ export type GoalDefinition = {
   updatedAt: string
 }
 
-/** End conditions and pace of the active cycle; its name and start date live on GoalSettings. */
+/** Weights and pace of the active cycle; its name and start date live on GoalSettings. */
 export type TrainingCycle = {
-  baseWaistCm: number
-  /** The cycle ends at this waist or above, in two measurements in a row. */
-  endWaistCm: number
+  startWeightKg: number
+  /** The cycle ends when the 7-day average weight reaches this. */
+  targetWeightKg: number
   nextStep: string
   rateMinKg: number
   rateMaxKg: number
@@ -50,6 +52,9 @@ export const PLAN_POINTS = [
   ['milestoneDate', 'אבן דרך'],
   ['targetDate', 'יעד סופי'],
 ] as const
+
+/** What the milestone stands for; the final target's numbers are part of the goal settings. */
+export const PLAN_MILESTONE = { weightKg: 77, bodyFatPct: 10 } as const
 
 export type HabitCategory = 'training' | 'recovery' | 'nutrition' | 'health'
 
@@ -182,6 +187,14 @@ const SEED_HABITS: readonly LifeHabit[] = [
   }),
 ]
 
+/** Name and follow-up of a cycle by its type, used when the user types nothing else. */
+export const CYCLE_NAME: Record<Phase, string> = { bulk: 'עלייה איטית', cut: 'חיטוב קצר', maintain: 'שימור' }
+export const CYCLE_NEXT_STEP: Record<Phase, string> = {
+  bulk: 'חיטוב קצר (4–6 שבועות), ירידה של 2–2.5 ק"ג',
+  cut: 'עלייה איטית חדשה, מדרגה אחת גבוה יותר',
+  maintain: 'עלייה איטית חדשה',
+}
+
 export function createDefaultCoach(): CoachState {
   return {
     goal: {
@@ -192,9 +205,9 @@ export function createDefaultCoach(): CoachState {
     },
     plan: { startDate: '2026-10-08', milestoneDate: '2028-12-31', targetDate: '2030-06-30', updatedAt: EPOCH },
     cycle: {
-      baseWaistCm: 77.5,
-      endWaistCm: 80,
-      nextStep: 'חיטוב קצר של 4–6 שבועות, עד מותן 76–77 ס"מ',
+      startWeightKg: 71,
+      targetWeightKg: 76,
+      nextStep: CYCLE_NEXT_STEP.bulk,
       rateMinKg: 0.1,
       rateMaxKg: 0.2,
       weeklyBonusTarget: 5,
@@ -281,14 +294,18 @@ export function normalizeCoach(raw: unknown): CoachState {
     const at = stamp(entry.updatedAt)
     return old && at < GOAL_REVISED_AT ? GOAL_REVISED_AT : at
   }
+  // Only weight cycles have a target weight.
+  const byWaist = c.targetWeightKg == null && Boolean(o.goal ?? o.plan ?? o.cycle)
+  const weightCycle = (at: string) => (byWaist && at < WEIGHT_CYCLE_AT ? WEIGHT_CYCLE_AT : at)
+  const goalText = typeof g.text !== 'string' ? base.goal.text : old ? withUpdatedGoal(g.text) : g.text
   const w = obj(o.weekStart)
   const day = Number(w.day)
   return {
     goal: {
-      text: typeof g.text !== 'string' ? base.goal.text : old ? withUpdatedGoal(g.text).slice(0, 20_000) : g.text.slice(0, 20_000),
+      text: (byWaist ? withStairStepMethod(goalText) : goalText).slice(0, 20_000),
       shoulderWaistTarget: positive(g.shoulderWaistTarget, base.goal.shoulderWaistTarget),
       anchorPhoto: typeof g.anchorPhoto === 'string' ? g.anchorPhoto : null,
-      updatedAt: revised(g),
+      updatedAt: weightCycle(revised(g)),
     },
     plan: old
       ? { ...base.plan, updatedAt: revised(p) }
@@ -299,13 +316,13 @@ export function normalizeCoach(raw: unknown): CoachState {
           updatedAt: stamp(p.updatedAt),
         },
     cycle: {
-      baseWaistCm: positive(c.baseWaistCm, base.cycle.baseWaistCm),
-      endWaistCm: old ? base.cycle.endWaistCm : positive(c.endWaistCm, base.cycle.endWaistCm),
-      nextStep: old ? base.cycle.nextStep : str(c.nextStep, 160, base.cycle.nextStep),
+      startWeightKg: positive(c.startWeightKg, base.cycle.startWeightKg),
+      targetWeightKg: positive(c.targetWeightKg, base.cycle.targetWeightKg),
+      nextStep: old || (byWaist && str(c.nextStep, 160).includes('מותן')) ? base.cycle.nextStep : str(c.nextStep, 160, base.cycle.nextStep),
       rateMinKg: old ? base.cycle.rateMinKg : positive(c.rateMinKg, base.cycle.rateMinKg),
       rateMaxKg: old ? base.cycle.rateMaxKg : positive(c.rateMaxKg, base.cycle.rateMaxKg),
       weeklyBonusTarget: Math.min(7, Math.round(positive(c.weeklyBonusTarget, base.cycle.weeklyBonusTarget))),
-      updatedAt: revised(c),
+      updatedAt: weightCycle(revised(c)),
     },
     habits: { ...base.habits, ...parseMap(o.habits, parseHabit) },
     workoutMeta: parseMap(o.workoutMeta, (m) => ({
@@ -416,26 +433,35 @@ export function planProgress(plan: BigPlan, today: string): { day: number; total
   return { day: Math.max(0, Math.min(total, daysBetween(plan.startDate, today) + 1)), total }
 }
 
-/**
- * The only end condition of a cycle: waist at the target or above in two
- * measurements in a row. The opening measurement cannot end the cycle it opens.
- */
-export function cycleWaist(
-  history: readonly { date: string; waistCm: number | null }[],
-  cycleStart: string,
-  endWaistCm: number,
-): { latest: number | null; streak: number; reached: boolean } {
-  const byDate = new Map<string, number>()
-  for (const entry of [...history].sort((a, b) => a.date.localeCompare(b.date))) {
-    if (entry.waistCm != null) byDate.set(entry.date, entry.waistCm)
+/** Weigh-ins a 7-day average needs before it can end a cycle. */
+export const CYCLE_MIN_WEIGH_INS = 4
+
+export type CycleProgress = {
+  current: number | null
+  /** Kg still to go, in the direction of the target; 0 once it is reached. */
+  remaining: number | null
+  /** Share of the way from the start weight to the target, 0–1. */
+  fraction: number
+  reached: boolean
+}
+
+/** Where the cycle stands, by the 7-day average weight alone. */
+export function cycleProgress(
+  cycle: Pick<TrainingCycle, 'startWeightKg' | 'targetWeightKg'>,
+  average: { avg: number | null; count: number },
+): CycleProgress {
+  if (average.avg == null) return { current: null, remaining: null, fraction: 0, reached: false }
+  const span = cycle.targetWeightKg - cycle.startWeightKg
+  const up = span >= 0
+  // Compared as shown, to one decimal, so "76.0 / 76.0" always counts as reached.
+  const current = Math.round(average.avg * 10) / 10
+  const remaining = Math.max(0, Math.round((up ? cycle.targetWeightKg - current : current - cycle.targetWeightKg) * 10) / 10)
+  return {
+    current: average.avg,
+    remaining,
+    fraction: remaining === 0 ? 1 : span ? Math.max(0, Math.min(1, (average.avg - cycle.startWeightKg) / span)) : 0,
+    reached: remaining === 0 && average.count >= CYCLE_MIN_WEIGH_INS,
   }
-  const readings = [...byDate].reverse()
-  let streak = 0
-  for (const [date, waist] of readings) {
-    if (date <= cycleStart || waist < endWaistCm) break
-    streak += 1
-  }
-  return { latest: readings[0]?.[1] ?? null, streak, reached: streak >= 2 }
 }
 
 // ---------------------------------------------------------------------------

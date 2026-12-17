@@ -20,6 +20,7 @@ import {
   type SkillSourceType,
   type SkillTreeState,
   type SkillValue,
+  defaultDeloadWeeks,
 } from '../../lib/skillTree'
 import { Button } from '../ui/button'
 import { Modal } from '../ui/Modal'
@@ -887,12 +888,13 @@ export type BlockSettingsPatch = {
   blockTitle: string
   blockStartDate: string
   blockWeeks: number
+  deloadWeeks: number[]
   benchmarkWeek: number
 }
 
 const WEEK_PRESETS = [8, 10, 12] as const
 
-/** Block name, dates (start + duration ⇄ end date), and the benchmark week. */
+/** Block name, dates (start + duration ⇄ end date), planned deload weeks and the benchmark week. */
 export function SkillBlockSettingsModal({
   open,
   state,
@@ -911,9 +913,11 @@ export function SkillBlockSettingsModal({
   const [start, setStart] = useState(state.blockStartDate)
   const [weeks, setWeeks] = useState(String(state.blockWeeks))
   const [benchmark, setBenchmark] = useState(String(state.benchmarkWeek))
+  const [deloads, setDeloads] = useState<number[]>(state.deloadWeeks)
   const [custom, setCustom] = useState(false)
   useEffect(() => {
     if (!open) return
+    setDeloads(state.deloadWeeks)
     setLabel(state.blockLabel)
     setTheme(state.blockTitle)
     setStart(state.blockStartDate)
@@ -928,6 +932,8 @@ export function SkillBlockSettingsModal({
   function pickWeeks(n: number) {
     setCustom(false)
     setWeeks(String(n))
+    // Untouched planned weeks follow the new length.
+    if (deloads.join() === defaultDeloadWeeks(totalWeeks).join()) setDeloads(defaultDeloadWeeks(n))
     // Keep the benchmark in the last week when it was there before.
     if (Math.round(parseDecimal(benchmark) ?? 0) === totalWeeks) setBenchmark(String(n))
   }
@@ -945,6 +951,7 @@ export function SkillBlockSettingsModal({
             blockTitle: theme.trim(),
             blockStartDate: start,
             blockWeeks: totalWeeks,
+            deloadWeeks: deloads.filter((w) => w <= totalWeeks),
             benchmarkWeek: Math.min(totalWeeks, Math.max(1, Math.round(parseDecimal(benchmark) ?? totalWeeks))),
           })
         }}
@@ -1024,6 +1031,31 @@ export function SkillBlockSettingsModal({
             <NumericInput decimals={0} value={benchmark} onChange={setBenchmark} />
           </label>
         </div>
+        <fieldset>
+          <legend className="text-xs text-muted">שבועות דילואד קבועים</legend>
+          <div className="mt-1 grid grid-cols-6 gap-1.5">
+            {Array.from({ length: totalWeeks }, (_, i) => i + 1).map((w) => {
+              const active = deloads.includes(w)
+              return (
+                <button
+                  key={w}
+                  type="button"
+                  aria-pressed={active}
+                  aria-label={`דילואד בשבוע ${w}`}
+                  onClick={() =>
+                    setDeloads((prev) => (active ? prev.filter((x) => x !== w) : [...prev, w].sort((a, b) => a - b)))
+                  }
+                  className={[
+                    'min-h-10 rounded-xl text-sm font-bold tabular-nums transition',
+                    active ? 'bg-cyan-600 text-white shadow-sm' : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50',
+                  ].join(' ')}
+                >
+                  {w}
+                </button>
+              )
+            })}
+          </div>
+        </fieldset>
         {validStart ? (
           <p className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600">
             {formatDateHe(start)} ➔ {formatDateHe(end)} · {totalWeeks} שבועות

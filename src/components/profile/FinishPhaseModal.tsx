@@ -5,6 +5,9 @@ import {
   parseInteger,
   parsePositiveDecimal,
 } from '../../lib/numericInput'
+import { useTodayKey } from '../../hooks/useTodayKey'
+import { CYCLE_NAME } from '../../lib/coach'
+import { sevenDayAverage } from '../../lib/weightAnalytics'
 import { summarizePhase } from '../../lib/phaseHistory'
 import type { MacroTargets, Phase } from '../../lib/types'
 import { PHASE_LABELS, PHASES } from '../../lib/types'
@@ -53,23 +56,42 @@ export function FinishPhaseModal({ open, onClose }: FinishPhaseModalProps) {
     weightLogs,
     foodLogs,
     finishPhase,
-    latestBody,
-    updateCoach,
+    coach,
+    bodyLogHistory,
   } = useAppData()
+  const today = useTodayKey()
+  const average = useMemo(() => sevenDayAverage(weightLogs, today).avg, [weightLogs, today])
+  const [error, setError] = useState('')
 
   const summary = useMemo(
-    () => summarizePhase({ phase, goal, macroTargets, weightLogs, foodLogs }),
-    [phase, goal, macroTargets, weightLogs, foodLogs],
+    () =>
+      summarizePhase({
+        phase,
+        goal,
+        macroTargets,
+        weightLogs,
+        foodLogs,
+        cycleStartWeightKg: coach.cycle.startWeightKg,
+        bodyLog: bodyLogHistory,
+      }),
+    [phase, goal, macroTargets, weightLogs, foodLogs, coach.cycle.startWeightKg, bodyLogHistory],
   )
+
+  /** A cut takes off 2–2.5 kg; the next bulk is one 5 kg step, up to the final goal. */
+  function suggestedTarget(next: Phase): string {
+    if (average == null || next === 'maintain') return ''
+    const kg = next === 'cut' ? average - 2.5 : Math.min(average + 5, goal.masterTargetWeightKg ?? Infinity)
+    return kg > average || next === 'cut' ? String(Math.round(kg * 10) / 10) : ''
+  }
 
   const initialForm = (next: Phase): Form => {
     const m = macroPresets[next]
     return {
       phase: next,
       phaseName: '',
-      // A cut is short (4–6 weeks); a bulk runs until the waist condition.
+      // A cut is short (4–6 weeks); a bulk runs until its target weight.
       totalDays: next === 'cut' ? '35' : String(goal.totalDays || 210),
-      targetWeightKg: '',
+      targetWeightKg: suggestedTarget(next),
       targetBodyFatPct: '',
       calories: String(m.calories),
       protein: String(m.protein),
@@ -84,7 +106,10 @@ export function FinishPhaseModal({ open, onClose }: FinishPhaseModalProps) {
   const [wasOpen, setWasOpen] = useState(open)
   if (open !== wasOpen) {
     setWasOpen(open)
-    if (open) setForm(initialForm(phase === 'bulk' ? 'cut' : 'bulk'))
+    if (open) {
+      setError('')
+      setForm(initialForm(phase === 'bulk' ? 'cut' : 'bulk'))
+    }
   }
 
   function selectPhase(next: Phase) {
@@ -92,6 +117,7 @@ export function FinishPhaseModal({ open, onClose }: FinishPhaseModalProps) {
     setForm((p) => ({
       ...p,
       phase: next,
+      targetWeightKg: suggestedTarget(next),
       totalDays: next === 'cut' ? '35' : String(goal.totalDays || 210),
       calories: String(m.calories),
       protein: String(m.protein),
@@ -116,11 +142,19 @@ export function FinishPhaseModal({ open, onClose }: FinishPhaseModalProps) {
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault()
+          const target = parseOptional(form.targetWeightKg)
+          if (form.phase !== 'maintain' && target == null) return setError('חסר משקל יעד למחזור החדש.')
+          if (average != null && target != null && form.phase === 'bulk' && target <= average) {
+            return setError('בעלייה, משקל היעד חייב להיות גבוה מהממוצע הנוכחי.')
+          }
+          if (average != null && target != null && form.phase === 'cut' && target >= average) {
+            return setError('בחיטוב, משקל היעד חייב להיות נמוך מהממוצע הנוכחי.')
+          }
           finishPhase({
             phase: form.phase,
             phaseName: form.phaseName.trim() || undefined,
             totalDays: parseInteger(form.totalDays) || 210,
-            targetWeightKg: parseOptional(form.targetWeightKg),
+            targetWeightKg: target,
             targetBodyFatPct: parseOptional(form.targetBodyFatPct),
             macros: {
               calories: parseDecimal(form.calories) ?? 0,
@@ -129,18 +163,6 @@ export function FinishPhaseModal({ open, onClose }: FinishPhaseModalProps) {
               fats: parseDecimal(form.fats) ?? 0,
             },
           })
-          // A new bulk starts from today's waist; it still ends at the fixed top of the window.
-          const waist = latestBody.waistCm
-          if (form.phase === 'bulk' && waist != null) {
-            updateCoach((prev) => ({
-              ...prev,
-              cycle: {
-                ...prev.cycle,
-                baseWaistCm: waist,
-                updatedAt: new Date().toISOString(),
-              },
-            }))
-          }
           onClose()
         }}
       >
@@ -149,7 +171,7 @@ export function FinishPhaseModal({ open, onClose }: FinishPhaseModalProps) {
             סיכום המחזור שמסתיים (יישמר להיסטוריה)
           </p>
           <p className="font-display text-lg font-bold text-text">
-            {PHASE_LABELS[summary.phase]}
+            {[summary.name?.trim(), PHASE_LABELS[summary.phase]].filter(Boolean).join(' · ')}
           </p>
           <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
             <dt className="text-muted">תאריכים</dt>
@@ -161,13 +183,18 @@ export function FinishPhaseModal({ open, onClose }: FinishPhaseModalProps) {
             <dd className="text-text">
               {summary.actualDays} (מתוכנן {summary.plannedDays})
             </dd>
-            <dt className="text-muted">משקל התחלה → סיום</dt>
+            <dt className="text-muted">ממוצע 7 ימים, התחלה וסיום</dt>
             <dd className="text-text">
-              {fmt(summary.startWeightKg, ' ק״ג')} →{' '}
-              {fmt(summary.endWeightKg, ' ק״ג')}
-              {weightChange != null
-                ? ` (${weightChange > 0 ? '+' : ''}${weightChange.toFixed(1)})`
-                : ''}
+              <bdi dir="ltr" className="tabular-nums">
+                {summary.startWeightKg?.toFixed(1) ?? '—'} ➔ {summary.endWeightKg?.toFixed(1) ?? '—'}
+              </bdi>{' '}
+              ק״ג
+              {weightChange != null ? (
+                <>
+                  {' '}
+                  (<bdi dir="ltr">{`${weightChange > 0 ? '+' : ''}${weightChange.toFixed(1)}`}</bdi>)
+                </>
+              ) : null}
             </dd>
             <dt className="text-muted">ממוצע קלוריות</dt>
             <dd className="text-text">{fmt(summary.avgCalories, ' קק״ל')}</dd>
@@ -201,7 +228,7 @@ export function FinishPhaseModal({ open, onClose }: FinishPhaseModalProps) {
               onChange={(e) =>
                 setForm((p) => ({ ...p, phaseName: e.target.value }))
               }
-              placeholder={PHASE_LABELS[form.phase]}
+              placeholder={CYCLE_NAME[form.phase]}
               className={inputClass}
             />
           </label>
@@ -276,6 +303,12 @@ export function FinishPhaseModal({ open, onClose }: FinishPhaseModalProps) {
         <p className="text-[11px] text-muted">
           המחזור החדש מתחיל היום. הגדרת היעד נשארת כמו שהיא, ויעדי המאקרו מתעדכנים.
         </p>
+
+        {error ? (
+          <p role="alert" className="text-xs text-red-600">
+            {error}
+          </p>
+        ) : null}
 
         <Button type="submit" className="w-full" variant="accent">
           התחל מחזור {PHASE_LABELS[form.phase]}

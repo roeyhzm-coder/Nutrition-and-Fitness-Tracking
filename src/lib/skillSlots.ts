@@ -69,10 +69,21 @@ const TEMPLATE_TARGET: Record<string, ProgramTarget> = {
   'tpl-b3-combo': 'combo',
 }
 
-/** Pull A has no primary skill slot: its heavy pronated pull-up always stays. */
+/**
+ * Slots that live in one of the two pull / push workouts only, so a focused
+ * stage always replaces one exercise and never adds a seventh. Pull A keeps its
+ * heavy pronated pull-up; the core and horizontal-push defaults are in the A workouts.
+ */
+const SINGLE_WORKOUT_SLOTS: Partial<Record<SkillSlotKey, { excludes: string; name: RegExp }>> = {
+  'pull|primary_strength_slot': { excludes: 'tpl-b3-pull', name: /משיכה\s*A/i },
+  'pull|accessory_core_slot': { excludes: 'tpl-b3-pull-b', name: /משיכה\s*B/i },
+  'push|horizontal_secondary_slot': { excludes: 'tpl-b3-push-b', name: /דחיפה.*B/i },
+}
+
 export function slotAppliesTo(key: SkillSlotKey | null, name: string, sourceTemplateId?: string | null): boolean {
-  if (key !== 'pull|primary_strength_slot') return true
-  return sourceTemplateId ? sourceTemplateId !== 'tpl-b3-pull' : !/משיכה\s*A/i.test(name)
+  const rule = key ? SINGLE_WORKOUT_SLOTS[key] : undefined
+  if (!rule) return true
+  return sourceTemplateId ? sourceTemplateId !== rule.excludes : !rule.name.test(name)
 }
 
 export function slotKeyOf(slot: Pick<SkillSlotRecipe, 'target' | 'role'>): SkillSlotKey | null {
@@ -255,7 +266,10 @@ export function reconcileSlotList(
     const occupants = next.filter(
       (e) =>
         (want.stageId != null && e.skillStageId === want.stageId) ||
-        matchesLink(e.name, family),
+        // Out of focus only the tree's own rows are cleaned up: an exercise the
+        // user swapped in stays, even when a skill stage has the same name.
+        (matchesLink(e.name, family) &&
+          (want.stageId != null || !!e.skillStageId || !want.exercise || sameName(e.name, want.exercise.name))),
     )
     // Slot back on its Block 3 default but the user swapped that default out
     // (Exercise Library "החלף"): their choice stands; nothing is re-inserted.

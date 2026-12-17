@@ -156,6 +156,18 @@ function signed(value: number): string {
   return `${value > 0 ? '+' : ''}${value.toFixed(2)}`
 }
 
+/**
+ * 7-day average ending at `asOf`. Without a weigh-in in those days, the last
+ * 7-day average that exists before it.
+ */
+export function sevenDayAverage(logs: WeightEntry[], asOf: string): { avg: number | null; count: number } {
+  const byDay = latestPerDay(logs)
+  const now = averageEnding(byDay, asOf, 0)
+  if (now.count) return now
+  const last = [...byDay.keys()].filter((day) => day <= asOf).sort().at(-1)
+  return last ? averageEnding(byDay, last, 0) : now
+}
+
 /** The two dashboard numbers: this week's average and its change from the week before. */
 export function weeklyWeightChange(logs: WeightEntry[], today: string): { average: number | null; change: number | null } {
   const byDay = latestPerDay(logs)

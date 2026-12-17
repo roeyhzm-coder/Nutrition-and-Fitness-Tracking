@@ -291,18 +291,11 @@ type SwapSheetProps = {
   existingNames: string[]
   /** Called once per tap; the caller swaps in place, toasts and closes. */
   onPick: (item: LibraryExercise) => void
-  /** Active workout only: swap for this session vs. save into the plan. */
-  scope?: { value: SwapScope; onChange: (value: SwapScope) => void }
+  /** Active workout only: also save the swap in the workout's template and plan. */
+  permanent?: { value: boolean; onChange: (value: boolean) => void }
 }
 
-export type SwapScope = 'workout' | 'plan'
-
-const SCOPE_OPTIONS: readonly { id: SwapScope; label: string }[] = [
-  { id: 'workout', label: 'לאימון זה' },
-  { id: 'plan', label: 'שמור בתוכנית' },
-]
-
-export function ExerciseSwapSheet({ open, onClose, oldName, existingNames, onPick, scope }: SwapSheetProps) {
+export function ExerciseSwapSheet({ open, onClose, oldName, existingNames, onPick, permanent }: SwapSheetProps) {
   const library = useExerciseLibrary()
   const [query, setQuery] = useState('')
   const [group, setGroup] = useState<GroupFilter>('all')
@@ -343,27 +336,16 @@ export function ExerciseSwapSheet({ open, onClose, oldName, existingNames, onPic
         <span className="min-w-0 truncate font-bold text-slate-900">{oldName}</span>
         {contextGroup ? <span className="shrink-0 text-slate-400">· {contextGroup}</span> : null}
       </p>
-      {scope ? (
-        <div className="mt-2 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1" role="radiogroup" aria-label="היקף ההחלפה">
-          {SCOPE_OPTIONS.map((o) => {
-            const active = scope.value === o.id
-            return (
-              <button
-                key={o.id}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                onClick={() => scope.onChange(o.id)}
-                className={[
-                  'h-9 rounded-lg text-xs font-bold transition active:scale-[0.98]',
-                  active ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500 hover:text-slate-700',
-                ].join(' ')}
-              >
-                {o.label}
-              </button>
-            )
-          })}
-        </div>
+      {permanent ? (
+        <label className="mt-1 flex min-h-11 cursor-pointer items-center gap-2 px-1 text-xs font-semibold text-slate-600">
+          <input
+            type="checkbox"
+            checked={permanent.value}
+            onChange={(e) => permanent.onChange(e.target.checked)}
+            className="size-4 accent-indigo-600"
+          />
+          שמור קבוע בתבנית האימון
+        </label>
       ) : null}
       <SearchBox value={query} onChange={setQuery} />
     </>

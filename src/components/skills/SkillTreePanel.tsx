@@ -51,21 +51,24 @@ function BlockWeeksStrip({
   week,
   total,
   benchmark,
+  deloads,
 }: {
   week: number
   total: number
   benchmark: number
+  deloads: readonly number[]
 }) {
   return (
     <ol className="flex gap-1" aria-label="שבועות הבלוק">
       {Array.from({ length: total }, (_, i) => i + 1).map((w) => {
         const isBench = w === benchmark
+        const isDeload = deloads.includes(w)
         const past = w < week
         const current = w === week
         return (
           <li
             key={w}
-            title={`שבוע ${w}${isBench ? ' · מבחנים' : ''}`}
+            title={`שבוע ${w}${isBench ? ' · מבחנים' : isDeload ? ' · דילואד' : ''}`}
             className={[
               'flex h-6 min-w-0 flex-1 items-center justify-center rounded-md text-[9px] font-bold tabular-nums',
               current
@@ -74,7 +77,9 @@ function BlockWeeksStrip({
                   ? 'bg-white/45 text-blue-900'
                   : isBench
                     ? 'bg-amber-300/90 text-amber-950'
-                    : 'bg-white/15 text-white/80',
+                    : isDeload
+                      ? 'bg-cyan-200/90 text-cyan-950'
+                      : 'bg-white/15 text-white/80',
             ].join(' ')}
           >
             {isBench ? '★' : w}
@@ -305,6 +310,7 @@ export function SkillTreePanel() {
           week={week.started ? week.week : 0}
           total={skillTree.blockWeeks}
           benchmark={skillTree.benchmarkWeek}
+          deloads={skillTree.deloadWeeks}
         />
         <FocusMeter count={counts.active} />
       </section>

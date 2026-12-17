@@ -173,6 +173,8 @@ export type SkillTreeState = {
   blockTitle: string
   blockStartDate: string
   blockWeeks: number
+  /** Fixed, planned deload weeks of the block (1-based). */
+  deloadWeeks: number[]
   benchmarkWeek: number
   settingsUpdatedAt: string
   branches: Record<string, SkillBranch>
@@ -280,12 +282,31 @@ function weekStartOf(today: string): string {
   return localDateKey(d)
 }
 
+/** Planned deloads: mid-block and the week before the tests (12 weeks → 6 and 11). */
+export function defaultDeloadWeeks(blockWeeks: number): number[] {
+  return blockWeeks < 6 ? [] : [Math.floor(blockWeeks / 2), blockWeeks - 1]
+}
+
+function parseDeloadWeeks(raw: unknown, blockWeeks: number): number[] {
+  if (!Array.isArray(raw)) return defaultDeloadWeeks(blockWeeks)
+  const weeks = raw.map(num).filter((n): n is number => n != null && Number.isInteger(n) && n >= 1 && n <= blockWeeks)
+  return [...new Set(weeks)].sort((a, b) => a - b)
+}
+
+export function blockWeekKind(
+  state: Pick<SkillTreeState, 'deloadWeeks' | 'benchmarkWeek'>,
+  week: number,
+): 'training' | 'deload' | 'benchmark' {
+  return week === state.benchmarkWeek ? 'benchmark' : state.deloadWeeks.includes(week) ? 'deload' : 'training'
+}
+
 export function createDefaultSkillTree(today = localDateKey()): SkillTreeState {
   return {
     blockLabel: 'בלוק 3',
     blockTitle: DEFAULT_BLOCK_TITLE,
     blockStartDate: weekStartOf(today),
     blockWeeks: 12,
+    deloadWeeks: defaultDeloadWeeks(12),
     benchmarkWeek: 12,
     settingsUpdatedAt: EPOCH,
     branches: Object.fromEntries(seedSkillBranches().map((b) => [b.id, b])),
@@ -593,11 +614,13 @@ export function normalizeSkillTree(raw: unknown, today = localDateKey()): SkillT
         }
   }
   enforceSingleFocusTier(branches, nodes)
+  const blockWeeks = Math.min(52, Math.max(1, num(o.blockWeeks) ?? base.blockWeeks))
   return {
     blockLabel: str(o.blockLabel, 60) || base.blockLabel,
     blockTitle: typeof o.blockTitle === 'string' ? str(o.blockTitle, 120) : base.blockTitle,
     blockStartDate: /^\d{4}-\d{2}-\d{2}$/.test(start) ? start : base.blockStartDate,
-    blockWeeks: Math.min(52, Math.max(1, num(o.blockWeeks) ?? base.blockWeeks)),
+    blockWeeks,
+    deloadWeeks: parseDeloadWeeks(o.deloadWeeks, blockWeeks),
     benchmarkWeek: num(o.benchmarkWeek) ?? base.benchmarkWeek,
     settingsUpdatedAt: iso(o.settingsUpdatedAt),
     branches,
@@ -633,6 +656,7 @@ export function mergeSkillTree(local: SkillTreeState, remote: SkillTreeState): S
           : remote.blockStartDate
         : settings.blockStartDate,
     blockWeeks: settings.blockWeeks,
+    deloadWeeks: settings.deloadWeeks,
     benchmarkWeek: settings.benchmarkWeek,
     settingsUpdatedAt: settings.settingsUpdatedAt,
     branches: lww(local.branches, remote.branches),
@@ -773,7 +797,7 @@ export function setMeasureManual(
 export function setBlockSettings(
   state: SkillTreeState,
   patch: Partial<
-    Pick<SkillTreeState, 'blockLabel' | 'blockTitle' | 'blockStartDate' | 'blockWeeks' | 'benchmarkWeek'>
+    Pick<SkillTreeState, 'blockLabel' | 'blockTitle' | 'blockStartDate' | 'blockWeeks' | 'deloadWeeks' | 'benchmarkWeek'>
   >,
 ): SkillTreeState {
   return { ...state, ...patch, settingsUpdatedAt: now() }
@@ -1584,7 +1608,7 @@ export type BlockWeekInfo = {
   totalWeeks: number
   started: boolean
   finished: boolean
-  kind: 'training' | 'benchmark'
+  kind: 'training' | 'deload' | 'benchmark'
   label: string
 }
 
@@ -1595,13 +1619,13 @@ export function blockWeekInfo(state: SkillTreeState, today = localDateKey()): Bl
   const week = Math.floor(days / 7) + 1
   const started = days >= 0
   const finished = week > state.blockWeeks
-  const kind = week === state.benchmarkWeek ? 'benchmark' : 'training'
+  const kind = blockWeekKind(state, week)
   const label = !started
     ? `${state.blockLabel} מתחיל ב-${state.blockStartDate}`
     : finished
       ? `${state.blockLabel} הסתיים`
       : `${state.blockLabel} · שבוע ${week}/${state.blockWeeks}${
-          kind === 'benchmark' ? ' · שבוע מבחנים' : ''
+          kind === 'benchmark' ? ' · שבוע מבחנים' : kind === 'deload' ? ' · שבוע דילואד' : ''
         }`
   return { week, totalWeeks: state.blockWeeks, started, finished, kind, label }
 }

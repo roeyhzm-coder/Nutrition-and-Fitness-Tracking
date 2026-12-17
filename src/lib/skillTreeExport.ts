@@ -99,7 +99,7 @@ export function formatSkillTreeSection(
     )
   return [
     `=== עץ מיומנויות ואבני דרך (${state.blockLabel}) ===`,
-    `- ${week.label} | התחלה: ${state.blockStartDate} | ${state.blockWeeks} שבועות | דילואד: לפי סימנים | מבחנים: שבוע ${state.benchmarkWeek}`,
+    `- ${week.label} | התחלה: ${state.blockStartDate} | ${state.blockWeeks} שבועות | דילואד קבוע: ${state.deloadWeeks.length ? `שבועות ${state.deloadWeeks.join(', ')}` : 'אין'} | מבחנים: שבוע ${state.benchmarkWeek}`,
     `- פוקוס פעיל: ${focus.length}/${SKILL_FOCUS_LIMIT} מסלולים (${focus.map((e) => e.branch.title).join(', ') || '—'}) · מקסימום ${SKILL_FOCUS_LIMIT}, המשתמש בוחר אילו`,
     queued.length ? `- בתור: ${queued.map((e) => e.branch.title).join(', ')}` : '',
     ...(['pull', 'push'] as const).map((kind) => {

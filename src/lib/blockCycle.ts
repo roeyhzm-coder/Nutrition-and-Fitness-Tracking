@@ -11,7 +11,7 @@
 import { collectProgramExerciseSlots, estimated1Rm, isHoldExercise, strengthKey } from './blockStrength'
 import type { BaselineSource, BenchmarkKind, BenchmarkLoad, BenchmarkRow, BlockBaseline, BlockReport } from './blockReport'
 import { baselineForBlock, liveBlockReports } from './blockReport'
-import type { SkillTreeState } from './skillTree'
+import { blockWeekKind, type SkillTreeState } from './skillTree'
 import { isMiniSession } from './trainingSequence'
 import { localDateKey, parseLocalDateKey } from './types'
 import type { Exercise, ExerciseDefaultSet, SetLog, WorkoutDay, WorkoutLog } from './types'
@@ -53,6 +53,11 @@ export type BlockTimeline = {
   /** Time to run the benchmarks and build the next block. */
   due: boolean
   isBenchmark: boolean
+  /** Kind of the current week; null before the block starts or after it ends. */
+  kind: 'training' | 'deload' | 'benchmark' | null
+  finished: boolean
+  deloadWeeks: number[]
+  benchmarkWeek: number
   progress: number
   /** 1-based day of the block, capped at its length. */
   day: number
@@ -78,6 +83,10 @@ export function blockTimeline(state: SkillTreeState, today = localDateKey()): Bl
     daysLeft,
     due: daysLeft <= 0,
     isBenchmark: elapsed >= 0 && rawWeek === state.benchmarkWeek,
+    kind: elapsed < 0 || daysLeft < 0 ? null : blockWeekKind(state, rawWeek),
+    finished: daysLeft < 0,
+    deloadWeeks: state.deloadWeeks,
+    benchmarkWeek: state.benchmarkWeek,
     progress: Math.max(0, Math.min(1, (elapsed + 1) / Math.max(1, total))),
     day: Math.max(1, Math.min(total, elapsed + 1)),
     totalDays: total,

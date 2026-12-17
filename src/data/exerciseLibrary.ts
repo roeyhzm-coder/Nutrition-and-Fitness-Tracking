@@ -239,7 +239,7 @@ const SEED: readonly Seed[] = [
   // core · flexion
   { id: 'lib-hanging-knee', name: 'הרמות ברכיים בתלייה (Hanging Knee Raises)', englishName: 'Hanging Knee Raises', muscleGroup: 'core_flexion', muscleLabel: 'בטן תחתונה', equipment: BW, defaultSets: 3, defaultReps: '10-12', defaultRest: '1-1.5 דקות', cue: 'גלגול אגן למעלה, ירידה בשליטה' },
   // core · rotation
-  { id: 'lib-russian-twist', name: 'טוויסט רוסי עם משקולת (Russian Twist)', englishName: 'Russian Twist', muscleGroup: 'core_rotation', muscleLabel: 'אלכסונים', equipment: DB, defaultSets: 3, defaultReps: '12-16', defaultRest: '1 דקה', defaultWeight: '8 ק"ג', defaultWeightKg: 8, cue: 'רגליים באוויר, הסיבוב מגיע מהחזה' },
+  { id: 'lib-russian-twist', name: 'טוויסט רוסי עם משקולת (Russian Twist)', englishName: 'Russian Twist', muscleGroup: 'core_rotation', muscleLabel: 'אלכסונים', equipment: DB, defaultSets: 3, defaultReps: '12', defaultRest: '1.5 דקות', defaultWeight: '2.5 ק"ג', defaultWeightKg: 2.5, cue: 'רגליים באוויר, הסיבוב מגיע מהחזה' },
   { id: 'lib-side-plank', name: 'פלאנק צידי (Side Plank)', englishName: 'Side Plank', muscleGroup: 'core_rotation', muscleLabel: 'אלכסונים', equipment: BW, defaultSets: 3, defaultReps: '30-45 שניות לכל צד', defaultRest: '1 דקה', metric: 'seconds', cue: 'אגן גבוה, גוף בקו ישר' },
   { id: 'lib-oblique-knee', name: 'הרמות ברכיים אלכסוניות בתלייה (Oblique Knee Raises)', englishName: 'Oblique Hanging Knee Raises', muscleGroup: 'core_rotation', muscleLabel: 'אלכסונים ובטן תחתונה', equipment: BW, defaultSets: 3, defaultReps: '8-10 לכל צד', defaultRest: '1-1.5 דקות', cue: 'ברכיים לכיוון המרפק, בלי תנופה' },
   // core · skill & balance

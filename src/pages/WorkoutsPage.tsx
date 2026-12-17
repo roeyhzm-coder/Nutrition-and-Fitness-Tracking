@@ -30,7 +30,7 @@ import { WorkoutHistoryCard } from '../components/workouts/WorkoutHistoryCard'
 import { TodayWorkoutCard } from '../components/workouts/TodayWorkoutCard'
 import { WeeklyPlanEditor } from '../components/workouts/WeeklyPlanEditor'
 import { FocusTracksCard } from '../components/workouts/FocusTracksCard'
-import { DeloadCard } from '../components/workouts/DeloadCard'
+import { BlockWeekBanner } from '../components/workouts/BlockWeekBanner'
 import { useTrainingSequence } from '../hooks/useTrainingSequence'
 import { BlockStatusCard } from '../components/workouts/BlockStatusCard'
 import {
@@ -147,7 +147,7 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
       sourceTemplateId: swapTarget.sourceTemplateId,
       oldName: swapTarget.name,
       next: swapMemory.incoming(item),
-      snapshot: swapMemory.snapshot(swapTarget.exercise),
+      snapshot: swapTarget.exercise.fixedPrescription ? undefined : swapMemory.snapshot(swapTarget.exercise),
     })
     setSwapTarget(null)
     flash.show(
@@ -303,6 +303,7 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
         <PageHeader title="אימונים" subtitle="אין ימי אימון" />
         <div className="space-y-5 px-4 py-5">
           {tabs}
+          <BlockWeekBanner />
           <BlockStatusCard />
           <ActivityLogCard />
           <WeeklyPlanEditor />
@@ -338,6 +339,7 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
 
       <div className="space-y-5 px-4 py-5">
         {tabs}
+        <BlockWeekBanner />
         <TodayWorkoutCard />
         <button
           type="button"
@@ -593,7 +595,6 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
         ) : null}
 
         <WorkoutHistoryCard collapseAfter={3} />
-        <DeloadCard />
         <div id="block">
           <BlockStatusCard />
         </div>

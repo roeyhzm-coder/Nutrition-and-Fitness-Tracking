@@ -28,7 +28,7 @@ import {
 } from '../../lib/blockReport'
 import { parseDecimal } from '../../lib/numericInput'
 import { nextBlockNumber } from '../../lib/blocks'
-import { activateTier, liveNodes, masterTier, setBlockSettings, type SkillSlotRecipe } from '../../lib/skillTree'
+import { activateTier, defaultDeloadWeeks, liveNodes, masterTier, setBlockSettings, type SkillSlotRecipe } from '../../lib/skillTree'
 import { focusSkillItems } from '../../lib/skillWorkout'
 import { localDateKey, uid } from '../../lib/types'
 import { useSkillStageActions, useSkillTreeEvaluation } from '../skills/useSkillTree'
@@ -312,6 +312,7 @@ export function BlockAssessmentModal({
         blockTitle: nextTitle.trim(),
         blockStartDate: nextStart,
         blockWeeks: weeks,
+        deloadWeeks: defaultDeloadWeeks(weeks),
         benchmarkWeek: weeks,
       })
     })

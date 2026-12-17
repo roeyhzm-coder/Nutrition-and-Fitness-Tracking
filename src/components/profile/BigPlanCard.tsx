@@ -2,10 +2,10 @@ import { useState } from 'react'
 import { Flag, Pencil } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
 import { useTodayKey } from '../../hooks/useTodayKey'
-import { cycleWaist, planProgress, PLAN_POINTS, type BigPlan, type TrainingCycle } from '../../lib/coach'
+import { useCycleProgress } from '../../hooks/useCycleProgress'
+import { PLAN_MILESTONE, planProgress, PLAN_POINTS, type BigPlan, type TrainingCycle } from '../../lib/coach'
 import { displayDecimal, formatKg, formatPct, parsePositiveDecimal } from '../../lib/numericInput'
 import { parseLocalDateKey, PHASE_LABELS } from '../../lib/types'
-import { currentWeekNumber } from '../../lib/weeklyConsistency'
 import { Button } from '../ui/button'
 import { Card } from '../ui/Card'
 import { IconButton } from '../ui/IconButton'
@@ -19,8 +19,8 @@ type NumberKey = Exclude<keyof TrainingCycle, 'nextStep' | 'updatedAt'>
 type PlanDate = Exclude<keyof BigPlan, 'updatedAt'>
 
 const NUMBER_FIELDS: readonly [NumberKey, string][] = [
-  ['baseWaistCm', 'מותן בסיס (ס״מ)'],
-  ['endWaistCm', 'מותן סיום (ס״מ)'],
+  ['startWeightKg', 'משקל התחלה (ק״ג)'],
+  ['targetWeightKg', 'משקל יעד (ק״ג)'],
   ['rateMinKg', 'קצב שבועי (ק״ג), מ-'],
   ['rateMaxKg', 'קצב שבועי (ק״ג), עד'],
   ['weeklyBonusTarget', 'בונוס אימונים בשבוע'],
@@ -36,7 +36,7 @@ function dateHe(key: string) {
 }
 
 function PlanForm({ onDone }: { onDone: () => void }) {
-  const { goal, setGoal, coach, updateCoach } = useAppData()
+  const { goal, setGoal, phase, coach, updateCoach } = useAppData()
   const [plan, setPlan] = useState(coach.plan)
   const [name, setName] = useState(goal.phaseName)
   const [startDate, setStartDate] = useState(goal.startDate)
@@ -57,7 +57,12 @@ function PlanForm({ onDone }: { onDone: () => void }) {
       return setError('התאריכים צריכים להיות לפי הסדר: התחלה, אבן דרך, יעד סופי.')
     }
     if (numbers.rateMinKg >= numbers.rateMaxKg) return setError('הקצב התחתון חייב להיות קטן מהעליון.')
-    if (numbers.baseWaistCm >= numbers.endWaistCm) return setError('מותן הסיום חייב להיות גדול ממותן הבסיס.')
+    if (phase === 'bulk' && numbers.startWeightKg >= numbers.targetWeightKg) {
+      return setError('בעלייה, משקל היעד חייב להיות גבוה ממשקל ההתחלה.')
+    }
+    if (phase === 'cut' && numbers.startWeightKg <= numbers.targetWeightKg) {
+      return setError('בחיטוב, משקל היעד חייב להיות נמוך ממשקל ההתחלה.')
+    }
     const updatedAt = new Date().toISOString()
     setGoal({ ...goal, phaseName: name.trim() || goal.phaseName, startDate })
     updateCoach((prev) => ({
@@ -135,14 +140,17 @@ function Row({ label, value, date }: { label: string; value: string | null; date
 
 /** The whole road: days, milestone, target, and one line on the cycle that runs now. */
 export function BigPlanCard() {
-  const { goal, phase, coach, latestBody, bodyLogHistory, weightLogs, weekStartsOn } = useAppData()
+  const { goal, phase, coach, latestBody, weightLogs } = useAppData()
   const today = useTodayKey()
   const [editing, setEditing] = useState(false)
   const [finishing, setFinishing] = useState(false)
   const { cycle, plan } = coach
   const progress = planProgress(plan, today)
-  const bulk = phase === 'bulk'
-  const waist = cycleWaist(bodyLogHistory, goal.startDate, cycle.endWaistCm)
+  const { progress: weight, name, week, hasTarget } = useCycleProgress()
+  const targets: Record<(typeof PLAN_POINTS)[number][0], [number | null, number | null]> = {
+    milestoneDate: [PLAN_MILESTONE.weightKg, PLAN_MILESTONE.bodyFatPct],
+    targetDate: [goal.masterTargetWeightKg, goal.masterTargetBodyFatPct],
+  }
   const latestWeight = [...weightLogs].sort((a, b) => a.loggedAt.localeCompare(b.loggedAt)).at(-1)
 
   return (
@@ -161,40 +169,43 @@ export function BigPlanCard() {
         <ProgressBar value={progress.day} max={progress.total} />
       </div>
       <ul className="mt-3 space-y-1.5 text-sm">
-        {PLAN_POINTS.map(([key, label]) => (
-          <li key={key} className="flex justify-between gap-3">
-            <span className="font-semibold text-text">{label}</span>
-            <span className="tabular-nums text-muted">
-              {dateHe(plan[key])}
-              {plan[key] <= today ? ' ✓' : ''}
-            </span>
-          </li>
-        ))}
+        {PLAN_POINTS.map(([key, label]) => {
+          const [kg, fat] = targets[key]
+          return (
+            <li key={key} className="flex flex-wrap justify-between gap-x-3">
+              <span className="font-semibold text-text">{label}</span>
+              <span className="tabular-nums text-muted">
+                {[
+                  kg != null ? `${formatKg(kg)} ק״ג` : '',
+                  fat != null ? `${formatPct(fat)}% שומן` : '',
+                  `עד ${dateHe(plan[key])}`,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+                {plan[key] <= today ? ' ✓' : ''}
+              </span>
+            </li>
+          )
+        })}
       </ul>
 
       <p className="mt-3 border-t border-slate-200 pt-3 text-sm font-semibold tabular-nums text-text">
-        {goal.phaseName}
-        {bulk ? ` · מותן ${waist.latest != null ? formatKg(waist.latest) : '—'} מתוך ${formatKg(cycle.endWaistCm)} ס״מ` : ''}
+        {name} · {weight.current?.toFixed(1) ?? '—'}
+        {hasTarget ? ` מתוך ${cycle.targetWeightKg.toFixed(1)}` : ''} ק״ג (ממוצע 7 ימים)
       </p>
-      {bulk && waist.streak > 0 ? (
+      {hasTarget && weight.reached ? (
         <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900">
-          {waist.reached
-            ? `הגעת לתנאי הסיום בשתי מדידות רצופות. השלב הבא: ${cycle.nextStep}.`
-            : 'מדידה אחת הגיעה ליעד. אם גם המדידה הבאה תגיע, המחזור מסתיים.'}
+          ממוצע 7 הימים הגיע ליעד המחזור. השלב הבא: {cycle.nextStep}.
         </p>
       ) : null}
 
       <details className="mt-1">
         <summary className="min-h-11 cursor-pointer py-3 text-xs font-semibold text-blue-600">פרטי המחזור</summary>
         <dl className="space-y-1.5 text-sm">
-          <Row label={PHASE_LABELS[phase]} value={`שבוע ${currentWeekNumber(goal.startDate, weekStartsOn)}`} />
+          <Row label={PHASE_LABELS[phase]} value={`שבוע ${week}`} />
           <Row label="התחלה" value={dateHe(goal.startDate)} />
-          {bulk ? <Row label="מותן בסיס" value={`${formatKg(cycle.baseWaistCm)} ס״מ`} /> : null}
-          <Row
-            label="מותן אחרון"
-            value={latestBody.waistCm != null ? `${formatKg(latestBody.waistCm)} ס״מ` : null}
-            date={latestBody.waistDate}
-          />
+          <Row label="משקל התחלה" value={`${cycle.startWeightKg.toFixed(1)} ק״ג`} />
+          {hasTarget ? <Row label="משקל יעד" value={`${cycle.targetWeightKg.toFixed(1)} ק״ג`} /> : null}
           <Row
             label="אחוז שומן אחרון"
             value={latestBody.bodyFatPct != null ? `${formatPct(latestBody.bodyFatPct)}%` : null}
@@ -206,11 +217,15 @@ export function BigPlanCard() {
             date={latestWeight?.loggedAt.slice(0, 10)}
           />
         </dl>
-        {bulk ? (
+        {hasTarget ? (
           <p className="mt-3 text-sm text-slate-700">
-            המחזור מסתיים כשהמותן {formatKg(cycle.endWaistCm)} ס״מ ומעלה בשתי מדידות רצופות. אחריו: {cycle.nextStep}.
+            המחזור מסתיים כשממוצע 7 הימים מגיע ל-{cycle.targetWeightKg.toFixed(1)} ק״ג. אחריו: {cycle.nextStep}.
           </p>
         ) : null}
+        <Button className="mt-3 w-full" variant="surface" onClick={() => setEditing(true)}>
+          <Pencil className="size-4" strokeWidth={1.75} />
+          עריכת משקל היעד ופרטי המחזור
+        </Button>
         <Button className="mt-3 w-full" variant="surface" onClick={() => setFinishing(true)}>
           <Flag className="size-4" strokeWidth={1.75} />
           סיום המחזור והתחלת חדש

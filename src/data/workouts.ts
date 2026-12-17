@@ -76,6 +76,10 @@ export const B3_REV7_AT = '2026-12-16T00:00:00.000Z'
  * gets Archer Pull-ups instead of L-Sit Pull-ups (no room on the rack). In place.
  */
 export const B3_REV8_AT = '2026-12-17T07:00:00.000Z'
+/*
+ * Rev 9 (2026-12-17): every workout holds exactly six exercises. Lineups change
+ * in place; rows that stay keep their id, sets, weights and notes.
+ */
 
 const CHINUP_WEIGHTED_NAME = 'מתח בסופינציה עם משקל'
 const ARCHER_NAME = 'מתח קשת (Archer Pull-ups)'
@@ -174,8 +178,53 @@ const INCLINE_DB_PRESS: SeedExercise = b3(
   B3_REV7_AT,
 )
 
-/** Push A and Push B differ only in exercise 6. */
-function pushLineup(sixth: SeedExercise): SeedExercise[] {
+const B_STANCE_RDL: SeedExercise = b3(
+  {
+    name: 'דדליפט רומני בעמידת B עם 2 משקולות (B-Stance RDL)',
+    sets: 3,
+    reps: '8 לכל רגל',
+    rest: '2 דקות',
+    weight: '20 ק"ג בכל יד',
+    metric: 'reps',
+    progression: '24 ק"ג ← חזרות',
+    notes: `רוב המשקל על הרגל הקדמית, האחורית רק מייצבת. ${CALIBRATE}`,
+  },
+  repeatSet(3, 20, 8),
+  B3_REV7_AT,
+)
+
+const PSEUDO_PLANCHE: SeedExercise = b3(
+  {
+    name: 'שכיבות סמיכה פסאודו-פלאנש (Pseudo Planche Push-ups)',
+    sets: 3,
+    reps: '10-12',
+    rest: '2 דקות',
+    weight: BW,
+    metric: 'reps',
+    progression: '3×12 ← הישענות עמוקה יותר',
+  },
+  repeatSet(3, null, 10),
+  B3_REV7_AT,
+)
+
+/** Stamped at the seed date: anything the user saved or logged for it wins. */
+const RUSSIAN_TWIST: SeedExercise = b3(
+  {
+    name: 'טוויסט רוסי עם משקולת (Russian Twist)',
+    sets: 3,
+    reps: '12',
+    rest: '1.5 דקות',
+    weight: '2.5 ק"ג',
+    metric: 'reps',
+    progression: '3×15 ← 5 ק"ג',
+    notes: 'הסיבוב מגיע מהחזה, בשליטה לשני הצדדים.',
+  },
+  repeatSet(3, 2.5, 12),
+  SEED_UPDATED_AT,
+)
+
+/** Push A and Push B differ only in exercise 4. */
+function pushLineup(fourth: SeedExercise): SeedExercise[] {
   return [
     b3(
       {
@@ -226,34 +275,7 @@ function pushLineup(sixth: SeedExercise): SeedExercise[] {
       repeatSet(3, 11.5, 6),
       B3_REV7_AT,
     ),
-    b3(
-      {
-        name: 'דדליפט רומני בעמידת B עם 2 משקולות (B-Stance RDL)',
-        sets: 3,
-        reps: '8 לכל רגל',
-        rest: '2 דקות',
-        weight: '20 ק"ג בכל יד',
-        metric: 'reps',
-        progression: '24 ק"ג ← חזרות',
-        notes: `רוב המשקל על הרגל הקדמית, האחורית רק מייצבת. ${CALIBRATE}`,
-      },
-      repeatSet(3, 20, 8),
-      B3_REV7_AT,
-    ),
-    b3(
-      {
-        name: 'שכיבות סמיכה פסאודו-פלאנש (Pseudo Planche Push-ups)',
-        sets: 3,
-        reps: '10-12',
-        rest: '2 דקות',
-        weight: BW,
-        metric: 'reps',
-        progression: '3×12 ← הישענות עמוקה יותר',
-      },
-      repeatSet(3, null, 10),
-      B3_REV7_AT,
-    ),
-    sixth,
+    fourth,
     b3(
       {
         name: LATERAL_RAISES_NAME,
@@ -321,6 +343,7 @@ const BLOCK_3_TEMPLATES: WorkoutTemplate[] = [
         repeatSet(3, 20.5, 8),
         B3_REV7_AT,
       ),
+      B_STANCE_RDL,
       ONE_ARM_HANG,
       b3(
         {
@@ -341,7 +364,7 @@ const BLOCK_3_TEMPLATES: WorkoutTemplate[] = [
     sessionIntensity: 'heavy',
   },
   {
-    ...template('tpl-b3-push', 'דחיפה A3', pushLineup(EXPLOSIVE_DECLINE)),
+    ...template('tpl-b3-push', 'דחיפה A3', pushLineup(PSEUDO_PLANCHE)),
     sessionIntensity: 'heavy',
   },
   {
@@ -379,6 +402,7 @@ const BLOCK_3_TEMPLATES: WorkoutTemplate[] = [
         repeatSet(3, null, 4),
         B3_REV8_AT,
       ),
+      B_STANCE_RDL,
       b3(
         {
           name: 'כפיפת מרפקים בישיבה בשיפוע + החזקה ב-90°',
@@ -394,7 +418,7 @@ const BLOCK_3_TEMPLATES: WorkoutTemplate[] = [
         B3_REV7_AT,
       ),
       ONE_ARM_HANG,
-      WIPERS,
+      RUSSIAN_TWIST,
     ]),
     sessionIntensity: 'heavy',
   },
@@ -403,7 +427,7 @@ const BLOCK_3_TEMPLATES: WorkoutTemplate[] = [
     sessionIntensity: 'heavy',
   },
   {
-    // Light loads here are intentional (RIR 2-3), never a regression.
+    // Light loads here are intentional (RIR 1-2), never a regression.
     ...template('tpl-b3-combo', 'משולב 3', [
       b3(
         {
@@ -433,6 +457,7 @@ const BLOCK_3_TEMPLATES: WorkoutTemplate[] = [
         repeatSet(2, 10, 4),
         B3_REV7_AT,
       ),
+      EXPLOSIVE_DECLINE,
       b3(
         {
           name: "ג'אמפ סקוואט עם משקולות יד (Dumbbell Jump Squat)",
@@ -1160,7 +1185,7 @@ export function backfillProgramMedia(
  * (`rxRev`), so it runs once per account — the synced program carries the
  * marker to every other device. Logged workouts are never touched.
  */
-export const BLOCK3_RX_REV = 8
+export const BLOCK3_RX_REV = 9
 
 const BLOCK3_SEED_IDS = {
   pull: 'tpl-b3-pull',
@@ -1211,9 +1236,71 @@ function seedSessionKeepingIds(templateId: string, previous: Exercise[]): DaySes
  */
 export function applyBlock3Prescription(state: WorkoutPlanState): WorkoutPlanState & { changed: boolean } {
   const program = state.programs.find((p) => p.id === DEFAULT_ACTIVE_PROGRAM_ID)
-  if (!program || (program.rxRev ?? 0) >= BLOCK3_RX_REV) return { ...state, changed: false }
-  const current = (program.rxRev ?? 0) < 7 ? renameExercisesInPlan(rebuildBlock3(state, program)) : state
-  return { ...withNumberedBlock3(current), changed: true }
+  const rev = program?.rxRev ?? 0
+  if (!program || rev >= BLOCK3_RX_REV) return { ...state, changed: false }
+  const current = rev < 7 ? renameExercisesInPlan(rebuildBlock3(state, program)) : state
+  return { ...withSixExercises(rev < 8 ? withNumberedBlock3(current) : current), changed: true }
+}
+
+/** Seed exercises whose place a focused skill stage may take (see skillSlots). */
+const SKILL_SLOT_DEFAULTS = new Set([
+  WALL_HSPU_NAME,
+  CHINUP_WEIGHTED_NAME,
+  WIPERS.name,
+  'מתח מתפרץ גבוה (High Pull-ups)',
+  PSEUDO_PLANCHE.name,
+  'סקוואט בולגרי עם משקולות יד',
+])
+
+/**
+ * Rev 9, in place: each Block 3 workout gets its six exercises. A row that stays
+ * is the user's own row, untouched; an exercise new to this workout is copied
+ * from the block's other workout when it was there (so its numbers move with
+ * it). New ids are fixed, so every device builds the same plan.
+ */
+function withSixExercises(state: WorkoutPlanState): WorkoutPlanState {
+  const now = new Date().toISOString()
+  const key = (name: string) => canonicalName(resolveExerciseAlias(name))
+  const rebuild = (list: Exercise[], templateId: string, pool: Exercise[]): Exercise[] => {
+    const seed = SEED_WORKOUT_TEMPLATES.find((t) => t.id === templateId)!.exercises
+    const stages = list.filter((ex) => ex.skillStageId && !seed.some((s) => key(s.name) === key(ex.name)))
+    return seed.map((ex, i) => {
+      const own = list.find((e) => key(e.name) === key(ex.name))
+      if (own) return own
+      if (SKILL_SLOT_DEFAULTS.has(ex.name) && stages.length) return stages.shift()!
+      const other = ex.fixedPrescription
+        ? undefined
+        : pool.find((e) => key(e.name) === key(ex.name) && !e.fixedPrescription && !e.skillStageId)
+      return { ...structuredClone(other ?? ex), id: `b3r9-${templateId}-${i + 1}` }
+    })
+  }
+  const ids = new Set<string>(Object.values(BLOCK3_SEED_IDS))
+  const templatePool = state.templates.filter((t) => ids.has(t.id)).flatMap((t) => t.exercises)
+  return {
+    ...state,
+    programs: state.programs.map((p) => {
+      if (p.id !== DEFAULT_ACTIVE_PROGRAM_ID) return p
+      const pool = p.days.flatMap((d) => (d.sessions ?? []).flatMap((s) => s.exercises))
+      return {
+        ...p,
+        rxRev: BLOCK3_RX_REV,
+        updatedAt: now,
+        days: p.days.map((d) => ({
+          ...d,
+          sessions: (d.sessions ?? []).map((s) => {
+            const templateId =
+              s.sourceTemplateId && ids.has(s.sourceTemplateId)
+                ? s.sourceTemplateId
+                : SEED_WORKOUT_TEMPLATES.find((t) => ids.has(t.id) && t.name === s.name.trim())?.id
+            return templateId ? { ...s, exercises: rebuild(s.exercises, templateId, pool) } : s
+          }),
+        })),
+      }
+    }),
+    templates: state.templates.map((t) =>
+      ids.has(t.id) ? { ...t, exercises: rebuild(t.exercises, t.id, templatePool), updatedAt: now } : t,
+    ),
+  }
 }
 
 /** Rev 8, in place: order, ids and the user's own edits stay. Blocks 1-2 are marked as finished. */

@@ -62,6 +62,8 @@ export type PhaseHistoryEntry = {
   actualDays: number
   startWeightKg: number | null
   endWeightKg: number | null
+  startWaistCm?: number | null
+  endWaistCm?: number | null
   startBodyFatPct?: number | null
   endBodyFatPct?: number | null
   avgCalories: number | null

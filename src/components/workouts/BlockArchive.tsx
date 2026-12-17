@@ -15,7 +15,7 @@ import {
 } from '../../lib/blocks'
 import { resolveExerciseMetric } from '../../lib/exerciseDefaults'
 import { EMPTY_EXERCISE_FORM, exerciseToForm, formToExercise, type ExerciseForm } from '../../lib/exerciseForm'
-import { setBlockSettings } from '../../lib/skillTree'
+import { defaultDeloadWeeks, setBlockSettings } from '../../lib/skillTree'
 import { uid, type DaySession, type Exercise, type WorkoutProgram } from '../../lib/types'
 import { Button } from '../ui/button'
 import { IconButton } from '../ui/IconButton'
@@ -126,6 +126,7 @@ export function BlockArchive({ onBack }: { onBack: () => void }) {
         blockTitle: block.title,
         blockStartDate: today,
         blockWeeks: NEW_BLOCK_WEEKS,
+        deloadWeeks: defaultDeloadWeeks(NEW_BLOCK_WEEKS),
         benchmarkWeek: NEW_BLOCK_WEEKS,
       }),
     )

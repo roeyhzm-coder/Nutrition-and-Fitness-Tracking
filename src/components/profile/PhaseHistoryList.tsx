@@ -1,5 +1,6 @@
 import { Trash2 } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
+import { displayDecimal } from '../../lib/numericInput'
 import { PHASE_LABELS } from '../../lib/types'
 import { IconButton } from '../ui/IconButton'
 
@@ -39,12 +40,27 @@ export function PhaseHistoryList() {
                   {fmtDate(h.startDate)} – {fmtDate(h.endDate)}
                 </p>
                 <p className="mt-1 text-xs text-muted">
-                  משקל: {h.startWeightKg ?? '—'} → {h.endWeightKg ?? '—'} ק״ג
-                  {delta != null
-                    ? ` (${delta > 0 ? '+' : ''}${delta.toFixed(1)})`
-                    : ''}
-                  {' · '}
-                  ממוצע {h.avgCalories ?? '—'} קק״ל
+                  ממוצע 7 ימים:{' '}
+                  <bdi dir="ltr" className="tabular-nums">
+                    {h.startWeightKg?.toFixed(1) ?? '—'} ➔ {h.endWeightKg?.toFixed(1) ?? '—'}
+                  </bdi>{' '}
+                  ק״ג
+                  {delta != null ? (
+                    <>
+                      {' '}
+                      (<bdi dir="ltr">{`${delta > 0 ? '+' : ''}${delta.toFixed(1)}`}</bdi>)
+                    </>
+                  ) : null}
+                  {h.startWaistCm != null && h.endWaistCm != null ? (
+                    <>
+                      {' · מותן '}
+                      <bdi dir="ltr" className="tabular-nums">
+                        {displayDecimal(h.startWaistCm)} ➔ {displayDecimal(h.endWaistCm)}
+                      </bdi>{' '}
+                      ס״מ
+                    </>
+                  ) : null}
+                  {h.avgCalories != null ? ` · ממוצע ${h.avgCalories} קק״ל` : ''}
                 </p>
               </div>
               <IconButton

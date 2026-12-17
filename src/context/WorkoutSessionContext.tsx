@@ -424,7 +424,18 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
               !reconciled.some((r) => r.exerciseId === l.exerciseId),
           )
         : []
-      const realigned = reconciled ? [...keptSkill, ...reconciled] : null
+      // So do the done sets of any exercise the plan no longer holds (edited or migrated mid-workout).
+      const keptDone = reconciled
+        ? prev.exercises.filter(
+            (l) =>
+              !l.exerciseId.startsWith(SKILL_EXERCISE_PREFIX) &&
+              l.sets.some((s) => s.done) &&
+              !reconciled.some(
+                (r) => r.exerciseId === l.exerciseId || canonicalExerciseKey(r.name) === canonicalExerciseKey(l.name),
+              ),
+          )
+        : []
+      const realigned = reconciled ? [...keptSkill, ...reconciled, ...keptDone] : null
       const base = realigned
         ? { ...prev, workoutName: workoutLabel(linkedDay!), exercises: realigned }
         : prev

@@ -211,7 +211,7 @@ export function AiExportPanel() {
     <Card title="ייצוא נתונים">
       <p className="mb-3 text-sm text-muted">
         הפרומפט מתחיל בהגדרת היעד, ואחריה מדדים, התוכנית הגדולה, עקביות, תוכנית, כוח, מיומנויות, הרגלים
-        וסימני דילואד. קובץ ה-JSON הוא גיבוי
+        ושבועות דילואד. קובץ ה-JSON הוא גיבוי
         מלא של כל הנתונים (בלי התמונות). ייבוא ממזג לפי מזהה ולא מוחק דבר.
       </p>
       <Button className="w-full" variant="accent" onClick={copy}>

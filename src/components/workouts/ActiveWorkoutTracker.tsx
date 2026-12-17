@@ -55,10 +55,10 @@ import { NumericInput } from '../ui/NumericInput'
 import { DragGripHandle } from './DragGripHandle'
 import { ExerciseNotesAccordion } from './ExerciseNotesAccordion'
 import { MetricToggle } from './MetricToggle'
-import { ExerciseSwapSheet, SwapButton, useFlashToast, type SwapScope } from './ExerciseLibrarySheets'
+import { ExerciseSwapSheet, SwapButton, useFlashToast } from './ExerciseLibrarySheets'
 import { type LibraryExercise } from '../../data/exerciseLibrary'
 import { useExerciseSwap } from './useExerciseSwap'
-import { useLocalStorage } from '../../hooks/useLocalStorage'
+import { antagonistCue } from '../../lib/antagonistPosing'
 
 const ORDER_TOAST_MS = 5000
 const ORDER_SAVED_MS = 1500
@@ -322,6 +322,8 @@ function ExerciseBlock({
   const setGridClass =
     'grid grid-cols-[1.75rem_minmax(0,1.15fr)_minmax(0,1fr)_2.5rem_2.5rem] items-center gap-1.5 sm:gap-2'
 
+  const posing = antagonistCue(exercise.name)
+
   return (
     <li
       {...rowProps}
@@ -394,6 +396,12 @@ function ExerciseBlock({
       <p className="mt-2 text-[11px] leading-snug text-muted">
         ברירת מחדל: {formatDefaultSummary(exercise, defaults)}
       </p>
+      {posing ? (
+        <p className="mt-1 text-[11px] leading-snug text-slate-600">
+          <span className="font-bold">פוזינג נגדי: </span>
+          {posing}
+        </p>
+      ) : null}
       <ExerciseNotesAccordion
         notes={exercise.notes}
         onSave={(notes) => saveExerciseNote(index, notes)}
@@ -423,7 +431,8 @@ function ExerciseBlock({
         <span className="text-center">בוצע</span>
         <span className="text-center">הסר</span>
       </div>
-      <ul className="mt-1 space-y-1.5">
+      {/* Keyed by exercise: after a swap the inputs start from the new exercise's numbers. */}
+      <ul key={exercise.name} className="mt-1 space-y-1.5">
         {exercise.sets.map((set, setIndex) => (
           <li key={setIndex} className={`h-11 ${setGridClass}`}>
             <span className="text-sm font-semibold text-muted">{setIndex + 1}</span>
@@ -593,7 +602,8 @@ function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
   const swapMemory = useExerciseSwap()
   const flash = useFlashToast()
   const [swapIndex, setSwapIndex] = useState<number | null>(null)
-  const [swapScope, setSwapScope] = useLocalStorage<SwapScope>('tn.swapScope.v1', 'workout')
+  /** On every time the sheet opens: a swap is permanent unless the user says otherwise. */
+  const [swapPermanent, setSwapPermanent] = useState(true)
   const { advanceStage } = useSkillStageActions()
   const workout = activeWorkout!
   const elapsed = useElapsed(workout.startedAt)
@@ -692,20 +702,25 @@ function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
     ) {
       return
     }
+    setSwapPermanent(true)
     setSwapIndex(index)
   }
 
-  /** In place, same position: always in this workout; with "שמור בתוכנית" also in the plan. */
+  /** In place, same position: in this workout and, unless unchecked, in its template and plan. */
   function pickSwap(item: LibraryExercise) {
     if (swapIndex == null || !swapEx) return
     const next = swapMemory.incoming(item)
     const oldName = swapEx.name
     // Two-way memory: what the user has on the outgoing exercise right now.
-    const snapshot = defaultsFromLoggedSets(swapEx.sets, currentMetric(swapEx))
+    // A copy with its own fixed numbers never overwrites the exercise's shared defaults.
+    const snapshot = swapEx.fixedPrescription ? undefined : defaultsFromLoggedSets(swapEx.sets, currentMetric(swapEx))
+    const keepOutgoing = () => {
+      if (snapshot) void persistExerciseDefaults(oldName, snapshot, { blockId: workout.programId })
+    }
     replaceActiveExercise(swapIndex, next)
     setSwapIndex(null)
-    if (swapScope === 'workout') {
-      void persistExerciseDefaults(oldName, snapshot, { blockId: workout.programId })
+    if (!swapPermanent) {
+      keepOutgoing()
       flash.show(`הוחלף ל-${item.name} ✓ · לאימון זה בלבד`)
       return
     }
@@ -723,9 +738,10 @@ function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
       snapshot,
       keepId: true,
     })
+    if (!res.replaced) keepOutgoing()
     flash.show(
       res.replaced
-        ? `הוחלף ל-${item.name} ✓ · נשמר בתוכנית`
+        ? `הוחלף ל-${item.name} ✓ · נשמר קבוע בתבנית`
         : `הוחלף ל-${item.name} ✓ · לאימון זה (לא נמצא בתוכנית)`,
     )
   }
@@ -908,7 +924,7 @@ function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
         oldName={swapEx?.name ?? ''}
         existingNames={workout.exercises.map((e) => e.name)}
         onPick={pickSwap}
-        scope={{ value: swapScope, onChange: setSwapScope }}
+        permanent={{ value: swapPermanent, onChange: setSwapPermanent }}
       />
       {flash.node}
 

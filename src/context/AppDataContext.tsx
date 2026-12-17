@@ -227,7 +227,10 @@ import {
   mergeCoach,
   normalizeCoach,
   type CoachState,
+  CYCLE_NAME,
+  CYCLE_NEXT_STEP,
 } from '../lib/coach'
+import { sevenDayAverage } from '../lib/weightAnalytics'
 import { resolveExerciseAlias, setApprovedMerges } from '../lib/exerciseAliases'
 
 type RecipesSyncStatus = 'idle' | 'loading' | 'synced' | 'error'
@@ -949,6 +952,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   // Restored data was merged with the cloud state; the next good save ends the import.
   const importMergedRef = useRef(false)
   const flushTimerRef = useRef<number>(0)
+  /** For edits defined above `flushCloud` that upload at once. */
+  const flushCloudRef = useRef<
+    ((reason: string, patch?: Partial<Omit<SyncedAppState, 'updatedAt'>>) => Promise<boolean>) | null
+  >(null)
   const snapshotRef = useRef<Omit<SyncedAppState, 'updatedAt'> | null>(null)
 
   const activeProgram =
@@ -1469,6 +1476,12 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       }
       setWorkoutTemplates(templatesOut)
       setWorkoutPrograms(programsOut)
+      // Uploaded now, not with the next batch: the app is often closed right after a workout.
+      window.clearTimeout(flushTimerRef.current)
+      void flushCloudRef.current?.('swap-exercise', {
+        workoutPrograms: programsOut.map(normalizeWorkoutProgram),
+        workoutTemplates: templatesOut,
+      })
       return { replaced, duplicate }
     },
     [
@@ -1977,6 +1990,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     },
     [markSynced, markSyncFailed],
   )
+
+  flushCloudRef.current = flushCloud
 
   const scheduleFlush = useCallback(
     (reason: string, patch?: Partial<Omit<SyncedAppState, 'updatedAt'>>) => {
@@ -3145,24 +3160,46 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const finishPhase = useCallback(
     (next: NewPhaseInput) => {
       const entry = createHistoryEntry(
-        summarizePhase({ phase, goal, macroTargets, weightLogs, foodLogs }),
+        summarizePhase({
+          phase,
+          goal,
+          macroTargets,
+          weightLogs,
+          foodLogs,
+          cycleStartWeightKg: coach.cycle.startWeightKg,
+          cycleTargetWeightKg: phase === 'maintain' ? undefined : coach.cycle.targetWeightKg,
+          bodyLog: bodyLogHistory,
+        }),
       )
       setPhaseHistory((prev) => sortHistory([...prev, entry]))
       void pushPhaseHistory([entry])
       setMacroPresets((prev) => ({ ...prev, [next.phase]: next.macros }))
       setPhaseState(next.phase)
-      const latestWeight =
-        next.startWeightKg ??
-        [...weightLogs].sort((a, b) => a.loggedAt.localeCompare(b.loggedAt)).at(-1)
-          ?.weightKg ??
-        goal.startWeightKg
+      const average = next.startWeightKg ?? sevenDayAverage(weightLogs, localDateKey()).avg
+      const latestWeight = average != null ? Math.round(average * 10) / 10 : goal.startWeightKg
+      const updatedAt = new Date().toISOString()
+      updateCoach((prev) => {
+        const startWeightKg = latestWeight ?? prev.cycle.startWeightKg
+        return {
+          ...prev,
+          // Archived in the synced state in the same step that opens the new cycle.
+          phases: { ...prev.phases, [entry.id]: { entry, updatedAt } },
+          cycle: {
+            ...prev.cycle,
+            startWeightKg,
+            targetWeightKg: next.targetWeightKg ?? startWeightKg,
+            nextStep: CYCLE_NEXT_STEP[next.phase],
+            updatedAt,
+          },
+        }
+      })
       setGoal({
         ...goal,
         startDate: localDateKey(),
         totalDays: Math.max(1, Math.round(next.totalDays) || 1),
         targetWeightKg: next.targetWeightKg,
         targetBodyFatPct: next.targetBodyFatPct,
-        phaseName: next.phaseName?.trim() || goal.phaseName,
+        phaseName: next.phaseName?.trim() || CYCLE_NAME[next.phase],
         phaseNumber: (goal.phaseNumber || 1) + 1,
         startWeightKg: latestWeight ?? null,
       })
@@ -3174,6 +3211,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       macroTargets,
       weightLogs,
       foodLogs,
+      coach.cycle.startWeightKg,
+      coach.cycle.targetWeightKg,
+      bodyLogHistory,
+      updateCoach,
       setPhaseHistory,
       setMacroPresets,
       setPhaseState,
