@@ -1,4 +1,5 @@
 import type { SetLog } from './types'
+import { currentWorkoutName } from './workoutNames'
 
 export type ConsistencyDayAssignment = {
   done: boolean
@@ -145,7 +146,7 @@ export function parseDayMark(
     return {
       done: mark.done === true,
       workoutId: mark.workoutId,
-      workoutName: mark.workoutName,
+      workoutName: mark.workoutName && currentWorkoutName(mark.workoutName),
     }
   }
   return undefined

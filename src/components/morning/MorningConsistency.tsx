@@ -1,13 +1,10 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
-import { CalendarRange, ChevronLeft, Sparkles, Sunrise } from 'lucide-react'
+import { CalendarRange, Sparkles } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
 import { useTrainingSequence } from '../../hooks/useTrainingSequence'
 import { useTodayKey } from '../../hooks/useTodayKey'
 import {
   buildMorningWeeks,
-  completionFor,
-  MORNING_ROUTINE_LABELS,
   MORNING_WEEKLY_TARGET,
   morningStatusLabel,
   morningWeekTone,
@@ -79,16 +76,14 @@ function WeekDots({
   week,
   today,
   onTap,
-  compact = false,
 }: {
   week: WeekConsistency
   today: string
   onTap?: (slot: DaySlot) => void
-  compact?: boolean
 }) {
   const bonus = week.completed >= 7
   return (
-    <ul className={`flex justify-between ${compact ? 'gap-1' : 'gap-1.5'}`}>
+    <ul className={`flex justify-between gap-1.5`}>
       {week.daySlots.map((slot) => {
         const letter = slotLetter(slot)
         const future = slot.date > today
@@ -103,7 +98,7 @@ function WeekDots({
           : future
             ? 'bg-slate-50 text-slate-300 ring-1 ring-slate-100'
             : 'bg-slate-50 text-muted ring-1 ring-slate-200'
-        const size = compact ? 'size-8 text-[10px]' : 'size-10 text-[11px]'
+        const size = 'size-10 text-[11px]'
         const content = (
           <>
             <span className="leading-none">{slot.weekday}</span>
@@ -200,81 +195,6 @@ export function MorningConsistencyCard() {
           מעקב שבועות מלא מהיום הראשון
         </Button>
       </Card>
-      <MorningHistoryTracker
-        open={historyOpen}
-        onClose={() => setHistoryOpen(false)}
-        weeks={all}
-      />
-    </>
-  )
-}
-
-/** Compact dashboard row: this week's morning progress + quick links. */
-export function MorningConsistencySummary() {
-  const { morningRoutine } = useAppData()
-  const { all, current, today } = useMorningWeeks()
-  const [historyOpen, setHistoryOpen] = useState(false)
-  if (!current) return null
-
-  const bonus = current.completed >= 7
-  const todayDone = completionFor(morningRoutine, today)
-
-  return (
-    <>
-      <section
-        className={[
-          'rounded-2xl border p-4 shadow-sm',
-          bonus
-            ? 'border-teal-300 bg-gradient-to-l from-teal-50 via-white to-emerald-50 shadow-teal-200/60'
-            : 'border-slate-200 bg-white shadow-slate-200/80',
-        ].join(' ')}
-      >
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2">
-            <span
-              className={[
-                'flex size-8 shrink-0 items-center justify-center rounded-xl',
-                bonus ? 'bg-teal-500 text-white' : 'bg-blue-50 text-blue-600',
-              ].join(' ')}
-            >
-              <Sunrise className="size-4" strokeWidth={2} />
-            </span>
-            <div className="min-w-0">
-              <h2 className="truncate font-display text-sm font-semibold text-slate-900">
-                עקביות שגרת בוקר
-              </h2>
-              <p className="truncate text-[11px] text-muted">
-                {todayDone?.routine
-                  ? `היום: ${MORNING_ROUTINE_LABELS[todayDone.routine]} ✓`
-                  : 'היום: טרם בוצעה'}
-                {' · '}
-                {morningStatusLabel(current.completed, true)}
-              </p>
-            </div>
-          </div>
-          <CountPill completed={current.completed} />
-        </div>
-        <div className="mt-3">
-          <WeekDots week={current} today={today} compact />
-        </div>
-        <div className="mt-3 flex gap-2">
-          <button
-            type="button"
-            onClick={() => setHistoryOpen(true)}
-            className="inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-100 px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-200"
-          >
-            <CalendarRange className="size-3.5" strokeWidth={2} />
-            היסטוריה
-          </button>
-          <Link
-            to="/tips"
-            className="inline-flex min-h-9 flex-1 items-center justify-center gap-1 rounded-xl bg-blue-50 px-3 text-xs font-semibold text-blue-700 transition hover:bg-blue-100"
-          >
-            לשגרת הבוקר
-            <ChevronLeft className="size-3.5" strokeWidth={2} />
-          </Link>
-        </div>
-      </section>
       <MorningHistoryTracker
         open={historyOpen}
         onClose={() => setHistoryOpen(false)}

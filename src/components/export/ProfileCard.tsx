@@ -2,13 +2,10 @@ import { useState } from 'react'
 import { useAppData } from '../../context/AppDataContext'
 import {
   displayDecimal,
-  formatKg,
   parseInteger,
   parsePositiveDecimal,
 } from '../../lib/numericInput'
 import {
-  calcBmi,
-  latestWeighInKg,
   SEX_LABELS,
   type Sex,
   type UserProfile,
@@ -57,12 +54,7 @@ function toForm(p: UserProfile): ProfileForm {
 }
 
 export function ProfileCard() {
-  const { profile, setProfile, goal, weightLogs } = useAppData()
-  const latestWeight = latestWeighInKg(weightLogs, [], [
-    goal.startWeightKg,
-    profile.startWeightKg,
-  ])
-  const latestWeighIn = [...weightLogs].sort((a, b) => a.loggedAt.localeCompare(b.loggedAt)).at(-1)
+  const { profile, setProfile } = useAppData()
   const [form, setForm] = useState<ProfileForm>(() => toForm(profile))
   const [source, setSource] = useState(profile)
   const [saved, setSaved] = useState(false)
@@ -73,10 +65,6 @@ export function ProfileCard() {
   }
 
   const heightCm = parsePositiveDecimal(form.heightCm)
-  const bmi = calcBmi(
-    latestWeight ?? parsePositiveDecimal(form.startWeightKg),
-    heightCm,
-  )
 
   return (
     <Card title="נתונים אישיים ומדדים">
@@ -134,33 +122,6 @@ export function ProfileCard() {
           </select>
         </label>
 
-        <div className="rounded-2xl bg-slate-50 px-4 py-3">
-          <p className="text-xs text-muted">משקל עדכני (מיומן השקילות)</p>
-          <p className="mt-1 font-display text-2xl font-extrabold tabular-nums text-text">
-            {latestWeight != null ? `${formatKg(latestWeight)} ק״ג` : '—'}
-          </p>
-          {latestWeighIn ? (
-            <p className="mt-1 text-[11px] text-muted">
-              נשקל ב-{new Date(latestWeighIn.loggedAt).toLocaleDateString('he-IL')}
-            </p>
-          ) : null}
-        </div>
-
-        <div className="rounded-2xl bg-slate-50 px-4 py-3">
-          <p className="text-xs text-muted">BMI מחושב אוטומטית</p>
-          <p className="mt-1 font-display text-2xl font-extrabold tabular-nums text-text">
-            {bmi != null ? bmi.toFixed(1) : '—'}
-          </p>
-          <p className="mt-1 text-[11px] text-muted">
-            לפי משקל עדכני
-            {latestWeight != null ? ` (${formatKg(latestWeight)} ק״ג)` : ''} וגובה.
-          </p>
-        </div>
-
-        <p className="text-[10px] text-muted">
-          מדדים נשמרים מיידית ב-localStorage וב-Supabase. משקל עדכני נשלף
-          מיומן השקילות.
-        </p>
         {TEXT_FIELDS.map(([key, label, placeholder]) => (
           <label key={key} className="block text-xs text-muted">
             {label}

@@ -6,6 +6,7 @@ import type {
   WorkoutTemplate,
 } from '../lib/types'
 import { uid, WEEKDAYS } from '../lib/types'
+import { currentWorkoutName } from '../lib/workoutNames'
 import { isRenamedExerciseName, resolveExerciseAlias } from '../lib/exerciseAliases'
 import { EXERCISE_MEDIA } from './exerciseMedia.generated'
 
@@ -70,8 +71,15 @@ export const B3_REV6_AT = '2026-12-13T00:00:00.000Z'
  * (Pull A, Push A, Pull B, Push B, Combined) replaces the fixed weekdays.
  */
 export const B3_REV7_AT = '2026-12-16T00:00:00.000Z'
+/**
+ * Rev 8 (2026-12-17): workout names carry the block number (משיכה A3) and Pull B3
+ * gets Archer Pull-ups instead of L-Sit Pull-ups (no room on the rack). In place.
+ */
+export const B3_REV8_AT = '2026-12-17T07:00:00.000Z'
 
 const CHINUP_WEIGHTED_NAME = 'מתח בסופינציה עם משקל'
+const ARCHER_NAME = 'מתח קשת (Archer Pull-ups)'
+const LSIT_PULLUP_RE = /l-sit pull-?ups?/i
 const NEUTRAL_VOLUME_NAME = 'מתח בנים'
 const DUMBBELL_ROW_NAME = 'חתירה ביד אחת עם משקולת יד (Single-Arm Dumbbell Row)'
 export const WALL_HSPU_NAME = 'Wall HSPU טווח מלא, חזה לקיר (Full Chest-to-Wall HSPU)'
@@ -279,7 +287,7 @@ function pushLineup(sixth: SeedExercise): SeedExercise[] {
 /** Block 3 (12 weeks), weeks 6-12 prescription; benchmark testing in week 12. */
 const BLOCK_3_TEMPLATES: WorkoutTemplate[] = [
   {
-    ...template('tpl-b3-pull', 'משיכה A', [
+    ...template('tpl-b3-pull', 'משיכה A3', [
       b3(
         {
           name: NEUTRAL_VOLUME_NAME,
@@ -333,11 +341,11 @@ const BLOCK_3_TEMPLATES: WorkoutTemplate[] = [
     sessionIntensity: 'heavy',
   },
   {
-    ...template('tpl-b3-push', 'דחיפה ורגליים A', pushLineup(EXPLOSIVE_DECLINE)),
+    ...template('tpl-b3-push', 'דחיפה A3', pushLineup(EXPLOSIVE_DECLINE)),
     sessionIntensity: 'heavy',
   },
   {
-    ...template('tpl-b3-pull-b', 'משיכה B', [
+    ...template('tpl-b3-pull-b', 'משיכה B3', [
       b3(
         {
           // Pull skill slot (1 in, 1 out): a focused pull stage takes this place.
@@ -360,16 +368,16 @@ const BLOCK_3_TEMPLATES: WorkoutTemplate[] = [
       ),
       b3(
         {
-          name: 'מתח ב-L-Sit (L-Sit Pull-ups)',
+          name: ARCHER_NAME,
           sets: 3,
-          reps: '12',
+          reps: '4–6',
           rest: '2 דקות',
           weight: BW,
           metric: 'reps',
-          progression: '3×15',
+          progression: '3×6',
         },
-        repeatSet(3, null, 12),
-        B3_REV7_AT,
+        repeatSet(3, null, 4),
+        B3_REV8_AT,
       ),
       b3(
         {
@@ -391,12 +399,12 @@ const BLOCK_3_TEMPLATES: WorkoutTemplate[] = [
     sessionIntensity: 'heavy',
   },
   {
-    ...template('tpl-b3-push-b', 'דחיפה ורגליים B', pushLineup(INCLINE_DB_PRESS)),
+    ...template('tpl-b3-push-b', 'דחיפה B3', pushLineup(INCLINE_DB_PRESS)),
     sessionIntensity: 'heavy',
   },
   {
     // Light loads here are intentional (RIR 2-3), never a regression.
-    ...template('tpl-b3-combo', 'משולב', [
+    ...template('tpl-b3-combo', 'משולב 3', [
       b3(
         {
           name: 'מתח מתפרץ גבוה (High Pull-ups)',
@@ -978,9 +986,10 @@ const BLOCK3_SEQUENCE: readonly { templateId: string; kind: Exclude<DayKind, 're
 /** Low-intensity templates for rest days (handstand, middle split). */
 export const MINI_SESSION_TEMPLATE_IDS = ['tpl-b3-mini-handstand', 'tpl-b3-mini-split'] as const
 
-export function officialBlockForProgram(programId: string): OfficialBlock {
-  if (programId === 'program-block-3') return 3
-  return programId === 'program-block-2' ? 2 : 1
+/** Built-in block behind a program; null for a block the user opened. */
+export function officialBlockForProgram(programId: string): OfficialBlock | null {
+  const i = (OFFICIAL_PROGRAM_IDS as readonly string[]).indexOf(programId)
+  return i < 0 ? null : ((i + 1) as OfficialBlock)
 }
 
 /** Fresh official weekday from the built-in weekly schedule. */
@@ -1017,8 +1026,6 @@ function weekDays(block: OfficialBlock): WorkoutDay[] {
   })
 }
 
-export const DEFAULT_WORKOUT_DAYS: WorkoutDay[] = weekDays(1)
-
 export function createOfficialPrograms(): WorkoutProgram[] {
   const now = new Date().toISOString()
   return ([1, 2, 3] as const).map((block, i) => ({
@@ -1027,7 +1034,7 @@ export function createOfficialPrograms(): WorkoutProgram[] {
     days: weekDays(block),
     updatedAt: now,
     planVersion: OFFICIAL_PLAN_VERSION,
-    ...(block === 3 ? { rxRev: BLOCK3_RX_REV } : {}),
+    ...(block === 3 ? { rxRev: BLOCK3_RX_REV } : { archivedAt: now }),
   }))
 }
 
@@ -1043,12 +1050,12 @@ const isObsoleteProgram = (p: WorkoutProgram) =>
 const isLegacyTemplate = (t: WorkoutTemplate) =>
   LEGACY_TEMPLATE_IDS.has(t.id) || LEGACY_TEMPLATE_NAMES.has(t.name.trim())
 
-/** True when official block programs or library templates are missing. */
+/** True when there are no blocks yet or library templates are missing. A deleted block stays deleted. */
 export function isStalePlan(state: Omit<WorkoutPlanState, 'activeProgramId'>): boolean {
   const templateIds = new Set(state.templates.map((t) => t.id))
   return (
     state.programs.some(isObsoleteProgram) ||
-    !OFFICIAL_PROGRAM_IDS.every((id) => state.programs.some((p) => p.id === id)) ||
+    !state.programs.length ||
     state.templates.some(isLegacyTemplate) ||
     !OFFICIAL_TEMPLATE_IDS.every((id) => templateIds.has(id))
   )
@@ -1056,15 +1063,10 @@ export function isStalePlan(state: Omit<WorkoutPlanState, 'activeProgramId'>): b
 
 /** Fill missing official programs/templates without overwriting user edits. */
 export function ensureOfficialPlan(state: WorkoutPlanState): WorkoutPlanState {
-  const official = createOfficialPrograms()
   const keptPrograms = state.programs
     .filter((p) => !isObsoleteProgram(p))
     .map((p) => backfillProgramMedia([p])[0])
-  const haveProgram = new Set(keptPrograms.map((p) => p.id))
-  const programs = [
-    ...official.filter((p) => !haveProgram.has(p.id)),
-    ...keptPrograms,
-  ]
+  const programs = keptPrograms.length ? keptPrograms : createOfficialPrograms()
 
   const keptTemplates = state.templates
     .filter((t) => !isLegacyTemplate(t))
@@ -1086,17 +1088,19 @@ export function ensureOfficialPlan(state: WorkoutPlanState): WorkoutPlanState {
   }
 }
 
-/** Prefer Block 3 as the live training block. */
+/** The block the user is training; Block 3 when none is marked. */
 export function resolveActiveProgramId(state: WorkoutPlanState): string {
+  const current = state.programs.find((p) => p.id === state.activeProgramId)
+  if (current && !isPastBlock(current)) return current.id
   if (state.programs.some((p) => p.id === DEFAULT_ACTIVE_PROGRAM_ID)) {
     return DEFAULT_ACTIVE_PROGRAM_ID
   }
-  const named = state.programs.find((p) => p.name.trim() === DEFAULT_ACTIVE_BLOCK_NAME)
-  if (named) return named.id
-  if (state.programs.some((p) => p.id === state.activeProgramId)) {
-    return state.activeProgramId
-  }
-  return state.programs[0]?.id ?? ''
+  return current?.id ?? state.programs[0]?.id ?? ''
+}
+
+/** Blocks 1 and 2 ended before the archive existed; running one again makes a copy. */
+function isPastBlock(p: WorkoutProgram): boolean {
+  return p.archivedAt != null || p.id === 'program-block-1' || p.id === 'program-block-2'
 }
 
 export function withDefaultBlockActive(state: WorkoutPlanState): WorkoutPlanState {
@@ -1156,7 +1160,7 @@ export function backfillProgramMedia(
  * (`rxRev`), so it runs once per account — the synced program carries the
  * marker to every other device. Logged workouts are never touched.
  */
-export const BLOCK3_RX_REV = 7
+export const BLOCK3_RX_REV = 8
 
 const BLOCK3_SEED_IDS = {
   pull: 'tpl-b3-pull',
@@ -1208,7 +1212,49 @@ function seedSessionKeepingIds(templateId: string, previous: Exercise[]): DaySes
 export function applyBlock3Prescription(state: WorkoutPlanState): WorkoutPlanState & { changed: boolean } {
   const program = state.programs.find((p) => p.id === DEFAULT_ACTIVE_PROGRAM_ID)
   if (!program || (program.rxRev ?? 0) >= BLOCK3_RX_REV) return { ...state, changed: false }
-  return { ...renameExercisesInPlan(rebuildBlock3(state, program)), changed: true }
+  const current = (program.rxRev ?? 0) < 7 ? renameExercisesInPlan(rebuildBlock3(state, program)) : state
+  return { ...withNumberedBlock3(current), changed: true }
+}
+
+/** Rev 8, in place: order, ids and the user's own edits stay. Blocks 1-2 are marked as finished. */
+function withNumberedBlock3(state: WorkoutPlanState): WorkoutPlanState {
+  const now = new Date().toISOString()
+  const seed = block3SeedExercises('pullB').find((e) => e.name === ARCHER_NAME)
+  const swap = (list: Exercise[], isPullB: boolean): Exercise[] => {
+    if (!isPullB || !seed || !list.some((e) => LSIT_PULLUP_RE.test(e.name))) return list
+    const have = list.some((e) => e.name === ARCHER_NAME)
+    return list.flatMap((e) =>
+      !LSIT_PULLUP_RE.test(e.name) ? [e] : have ? [] : [{ ...structuredClone(seed), id: `${e.id}-archer` }],
+    )
+  }
+  return {
+    ...state,
+    programs: state.programs.map((p) => {
+      if (p.id === 'program-block-1' || p.id === 'program-block-2') {
+        return p.archivedAt || p.id === state.activeProgramId ? p : { ...p, archivedAt: now, updatedAt: now }
+      }
+      if (p.id !== DEFAULT_ACTIVE_PROGRAM_ID) return p
+      return {
+        ...p,
+        rxRev: BLOCK3_RX_REV,
+        updatedAt: now,
+        days: p.days.map((d) => ({
+          ...d,
+          focus: currentWorkoutName(d.focus ?? ''),
+          sessions: (d.sessions ?? []).map((s) => ({
+            ...s,
+            name: currentWorkoutName(s.name),
+            exercises: swap(s.exercises, s.sourceTemplateId === 'tpl-b3-pull-b' || s.name.trim() === 'משיכה B'),
+          })),
+        })),
+      }
+    }),
+    templates: state.templates.map((t) =>
+      t.id.startsWith('tpl-b3-')
+        ? { ...t, name: currentWorkoutName(t.name), exercises: swap(t.exercises, t.id === 'tpl-b3-pull-b'), updatedAt: now }
+        : t,
+    ),
+  }
 }
 
 /** Rename old exercise names in a list, in place (id, order, sets, saved weights kept). */

@@ -9,6 +9,7 @@
 import { workoutPerformedOn } from './caloriesBurned'
 import type { DayChoice } from './coach'
 import { dayAllExercises, localDateKey, parseLocalDateKey, type WorkoutDay, type WorkoutLog } from './types'
+import { blockNumberInName } from './workoutNames'
 import { parseDayMark, type ConsistencyDayMarks } from './weeklyConsistency'
 
 export type WorkoutKind = 'pull' | 'push' | 'combo'
@@ -87,10 +88,13 @@ function cleaned(name: string): string {
   return name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('he')
 }
 
-/** Position of a performed workout in the sequence: exact name, else first of its type. */
+/** Position of a performed workout in the sequence: exact name, else first of its type (same block only). */
 function positionOf(sequence: WorkoutDay[], name: string): number {
   const exact = sequence.findIndex((d) => cleaned(dayWorkoutName(d)) === cleaned(name))
   if (exact >= 0) return exact
+  // A workout of an earlier block: a new block starts from its first workout.
+  const block = blockNumberInName(name)
+  if (block != null && sequence.some((d) => (blockNumberInName(dayWorkoutName(d)) ?? block) !== block)) return -1
   const kind = workoutKindOf(name)
   return kind ? sequence.findIndex((d) => dayKind(d) === kind) : -1
 }
@@ -173,7 +177,7 @@ export function sequenceWarnings(input: SequenceInput, day: WorkoutDay | null, d
   return out
 }
 
-/** "משיכה A ← דחיפה ורגליים A ← …" */
+/** "משיכה A3 ← דחיפה A3 ← …" */
 export function sequenceLine(days: WorkoutDay[] | null | undefined): string {
   return sequenceDays(days).map(dayWorkoutName).join(' ← ')
 }

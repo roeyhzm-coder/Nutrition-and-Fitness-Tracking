@@ -83,17 +83,21 @@ function droppingExercises(input: DeloadInput, today: string): string[] {
   })
 }
 
-/** Pain in the latest answer and also at least 48 hours before it, with no "no" in between. */
+/**
+ * Pain reported in the latest workouts in a row, at least 48 hours apart.
+ * Pain is only ever reported by choice, so a workout without a report means no pain.
+ */
 function jointPain(input: DeloadInput, today: string): { signal: boolean; areas: string[] } {
-  const answers = input.logs
-    .flatMap((l) => {
+  const workouts = input.logs
+    .filter((l) => !isMiniSession(l.workoutName) || input.meta[l.id]?.jointPain)
+    .map((l) => {
       const m = input.meta[l.id]
-      return m?.jointPain == null ? [] : [{ date: workoutPerformedOn(l), pain: m.jointPain, area: m.jointArea }]
+      return { date: workoutPerformedOn(l), pain: m?.jointPain === true, area: m?.jointArea ?? '' }
     })
     .filter((a) => a.date <= today && daysBetween(a.date, today) <= PAIN_WINDOW_DAYS)
     .sort((a, b) => b.date.localeCompare(a.date))
-  const streak: typeof answers = []
-  for (const a of answers) {
+  const streak: typeof workouts = []
+  for (const a of workouts) {
     if (!a.pain) break
     streak.push(a)
   }
@@ -140,14 +144,14 @@ export function deloadStatus(input: DeloadInput): DeloadStatus {
   }
 }
 
-/** Export section: signals and joint-pain answers of the last four weeks. */
+/** Export section: signals and joint-pain reports of the last four weeks. */
 export function formatDeloadSection(input: DeloadInput): string {
   const today = input.today ?? localDateKey()
   const s = deloadStatus(input)
   const yes = (v: boolean) => (v ? 'כן' : 'לא')
   const lines = [
     '## סימני דילואד וכאבי מפרקים',
-    '- כלל: דילואד כשמופיעים 2 מתוך 3 סימנים. בלי סימנים: אחרי 8 שבועות עמוסים. שבוע 12 בבלוק 3 נשאר שבוע מבחנים.',
+    '- כלל: דילואד כשמופיעים 2 מתוך 3 סימנים. בלי סימנים: אחרי 8 שבועות עמוסים. השבוע האחרון בבלוק נשאר שבוע מבחנים.',
     `- ירידה בסט העליון בשני אימונים ברצף ביותר מתרגיל אחד: ${yes(s.dropSignal)}${s.drops.length ? ` (${s.drops.join(', ')})` : ''}`,
     `- כאב מפרק מעל 48 שעות: ${yes(s.painSignal)}${s.painAreas.length ? ` (${s.painAreas.join(', ')})` : ''}`,
     `- שינה גרועה או חוסר מוטיבציה במשך שבוע: ${yes(s.lowWeekSignal)}`,

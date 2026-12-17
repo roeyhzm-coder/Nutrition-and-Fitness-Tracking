@@ -35,8 +35,9 @@ export type WeightTrend = {
   targetRateLabel: string
 }
 
-export const WEIGHT_DECISION_RULE =
-  'קצב גבוה שבועיים ברצף ← להוריד מנת פחמימה קבועה אחת ביום. קצב נמוך שבועיים ברצף ← להוסיף מנה קבועה אחת. אחרי ירידה של יותר מ-1 ק"ג בממוצע 7 ימים או שבוע מחלה בשלושת השבועות האחרונים ← אין פעולה.'
+/** The user's rule, with the healthy pace of the current cycle. */
+export const weightDecisionRule = (rate: { rateMinKg: number; rateMaxKg: number }): string =>
+  `קצב תקין בעלייה: ${rate.rateMinKg.toFixed(2)}–${rate.rateMaxKg.toFixed(2)} ק"ג בשבוע. קצב גבוה שבועיים ברצף ← להוריד מנת פחמימה קבועה אחת ביום. קצב נמוך שבועיים ברצף ← להוסיף מנה קבועה אחת. אחרי ירידה של יותר מ-1 ק"ג בממוצע 7 ימים או שבוע מחלה בשלושת השבועות האחרונים ← אין פעולה.`
 
 const STATUS_LABEL: Record<TrendStatus, string> = {
   on_track: 'בטווח',
@@ -59,7 +60,7 @@ const ACTION: Record<TrendStatus, string> = {
 /** A week needs this many weigh-ins for its average to count. */
 const MIN_WEIGH_INS = 4
 const MIN_PREVIOUS_WEIGH_INS = 3
-/** Rounding slack, so 0.2504 kg is not "above 0.25". */
+/** Rounding slack, so 0.2004 kg is not "above 0.20". */
 const EPS = 0.005
 
 function rangeFor(ctx: WeightTrendContext): { min: number; max: number } {

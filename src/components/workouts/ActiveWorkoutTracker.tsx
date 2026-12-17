@@ -604,7 +604,7 @@ function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
   )
   const visibleKey = visible.join(',')
   const allSets = visible.flatMap((i) => workout.exercises[i]!.sets)
-  const [jointPain, setJointPain] = useState<boolean | null>(null)
+  const [jointPain, setJointPain] = useState(false)
   const [jointArea, setJointArea] = useState('')
   const [manualDuration, setManualDuration] = useState('')
   // The timer is useless when a workout is typed in afterwards: ask for the real length.
@@ -916,27 +916,43 @@ function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
           the Android navigation bar, which edge-to-edge PWAs draw over. */}
       <footer className="shrink-0 border-t border-slate-200 bg-white px-4 pt-2.5 pb-[max(2.5rem,calc(env(safe-area-inset-bottom,0px)+1.5rem))] shadow-[0_-8px_24px_-12px_rgba(15,23,42,0.18)]">
         <div className="mx-auto max-w-3xl space-y-2">
+          {doneSets > 0 && askDuration ? (
+            <div className="flex items-center text-xs">
+              <label className="ms-auto flex items-center gap-1.5 text-muted">
+                משך (דק׳)
+                <NumericInput
+                  decimals={0}
+                  value={manualDuration}
+                  onChange={setManualDuration}
+                  placeholder="60"
+                  className="field w-16 text-center"
+                />
+              </label>
+            </div>
+          ) : null}
+          <Button
+            variant="accent"
+            className="w-full py-3"
+            disabled={doneSets === 0}
+            onClick={() =>
+              onFinish({ jointPain: jointPain || null, jointArea, durationMin: askDuration ? parseInteger(manualDuration) : null })
+            }
+          >
+            סיים אימון ושמור ({doneSets} סטים)
+          </Button>
           {doneSets > 0 ? (
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="text-muted">כאב מפרק?</span>
-              {([false, true] as const).map((value) => (
-                <button
-                  key={String(value)}
-                  type="button"
-                  aria-pressed={jointPain === value}
-                  onClick={() => setJointPain((prev) => (prev === value ? null : value))}
-                  className={[
-                    'min-h-9 rounded-full px-3.5 font-bold transition',
-                    jointPain !== value
-                      ? 'bg-slate-100 text-slate-700'
-                      : value
-                        ? 'bg-rose-600 text-white'
-                        : 'bg-emerald-600 text-white',
-                  ].join(' ')}
-                >
-                  {value ? 'כן' : 'לא'}
-                </button>
-              ))}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                aria-pressed={jointPain}
+                onClick={() => setJointPain((on) => !on)}
+                className={[
+                  'min-h-9 shrink-0 rounded-full px-3 text-xs font-semibold transition',
+                  jointPain ? 'bg-rose-600 text-white' : 'text-muted hover:text-text',
+                ].join(' ')}
+              >
+                דיווח כאב מפרק
+              </button>
               {jointPain ? (
                 <input
                   value={jointArea}
@@ -946,30 +962,8 @@ function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
                   className="field min-w-0 flex-1"
                 />
               ) : null}
-              {askDuration ? (
-                <label className="ms-auto flex items-center gap-1.5 text-muted">
-                  משך (דק׳)
-                  <NumericInput
-                    decimals={0}
-                    value={manualDuration}
-                    onChange={setManualDuration}
-                    placeholder="60"
-                    className="field w-16 text-center"
-                  />
-                </label>
-              ) : null}
             </div>
           ) : null}
-          <Button
-            variant="accent"
-            className="w-full py-3"
-            disabled={doneSets === 0}
-            onClick={() =>
-              onFinish({ jointPain, jointArea, durationMin: askDuration ? parseInteger(manualDuration) : null })
-            }
-          >
-            סיים אימון ושמור ({doneSets} סטים)
-          </Button>
         </div>
       </footer>
     </div>

@@ -2,7 +2,7 @@
 -- THE ONE FILE for production (project ywrzbdmebqmdnmsiczno): missing tables, photo bucket,
 -- ownership by the signed-in user, and RLS by auth.uid() on every table.
 --
--- Before running: sign in to the app once with Google, so the user exists.
+-- Before running: create the account in the app's sign-in screen, so the user exists.
 -- Run through:    node scripts/copy-production-sql.mjs   (fills in the owner's email, which
 --                 is not stored here because this repository is public, and copies the result)
 --
@@ -67,10 +67,11 @@ begin
   select u.id into v_owner
   from auth.users u
   where lower(u.email) = v_email
+    and u.email_confirmed_at is not null
   order by u.created_at
   limit 1;
   if v_owner is null then
-    raise exception 'No user with the owner email yet. Sign in to the app with Google once, then run this again. Nothing was changed.';
+    raise exception 'No confirmed account with the owner email yet. Create it in the app, open the link in the email, then run this again. Nothing was changed.';
   end if;
 
   foreach t in array v_tables loop

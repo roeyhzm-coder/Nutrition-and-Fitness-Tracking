@@ -9,7 +9,6 @@ import {
   type ReactNode,
 } from 'react'
 import {
-  cloneProgram,
   createDefaultPrograms,
   applySeedWeightLogs,
   DEFAULT_GOAL,
@@ -97,7 +96,9 @@ import {
   unionBodyMeasurements,
   type BodyMeasurement,
 } from '../lib/bodyMeasurements'
-import { AI_CHECKIN_INTERVAL_DAYS, latestDateKey, readLastAiExportAt } from '../lib/aiCheckin'
+import { AI_CHECKIN_INTERVAL_DAYS, latestDateKey, readLastAiExportAt, shiftDateKey } from '../lib/aiCheckin'
+import { blockTimeline } from '../lib/blockCycle'
+import { copyAsNewBlock, programBlockNumber } from '../lib/blocks'
 
 /**
  * A 56-day AI interval stamped on / after this time is treated as a deliberate
@@ -150,6 +151,7 @@ import type {
   WeightEntry,
   DayPlan,
   WorkoutDay,
+  WorkoutLog,
   WorkoutProgram,
   WorkoutTemplate,
 } from '../lib/types'
@@ -320,11 +322,15 @@ type AppDataContextValue = {
   workoutPrograms: WorkoutProgram[]
   activeProgramId: string
   activeProgram: WorkoutProgram | null
-  setActiveProgramId: (id: string) => void
-  createProgram: (name: string, fromActive?: boolean) => void
-  renameProgram: (id: string, name: string) => void
+  /**
+   * Closes the active block into the archive (as it is now) and opens a copy of
+   * `sourceId` as the active one. With `logs`, it starts from the latest weights.
+   */
+  openBlock: (input: { sourceId: string; number: number; title: string; startDate: string; logs?: WorkoutLog[] }) => void
+  /** Edit a finished block. */
+  updateProgram: (id: string, update: (program: WorkoutProgram) => WorkoutProgram) => void
+  /** Delete a finished block. The active block and the workout history are never deleted. */
   deleteProgram: (id: string) => void
-  duplicateProgram: (id: string, name?: string) => void
   workoutDays: WorkoutDay[]
   setWorkoutDays: (days: WorkoutDay[]) => void
   updateWorkoutDay: (dayId: string, patch: Partial<WorkoutDay>) => void
@@ -373,7 +379,7 @@ type AppDataContextValue = {
   ) => void
   /**
    * Permanently save a new exercise order onto the matching library template
-   * and every program day session with the same workout name / sourceTemplateId.
+   * and the active block's sessions with the same workout name / sourceTemplateId.
    */
   saveWorkoutExerciseOrder: (input: {
     workoutName: string
@@ -968,15 +974,6 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     [phase, setMacroPresets],
   )
 
-  const setActiveProgramId = useCallback(
-    (id: string) => {
-      if (workoutPrograms.some((p) => p.id === id)) {
-        setActiveProgramIdState(id)
-      }
-    },
-    [workoutPrograms, setActiveProgramIdState],
-  )
-
   const setWorkoutDays = useCallback(
     (days: WorkoutDay[]) => {
       if (!activeProgram) return
@@ -1023,8 +1020,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!activeProgram) return
     const at = new Date().toISOString()
+    // A copy of Block 1 or 2 has no skill slots: its own exercises stay.
     const days = stableSlotDays(activeProgram.days, skillTree, at)
-    if (days.changes.length) {
+    if (activeProgram.rxRev != null && days.changes.length) {
       const programId = activeProgram.id
       // Placements never write saved-defaults rows: a stage target is stamped
       // on the plan copy (newer than any older save, so it shows), and anything
@@ -1367,8 +1365,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
           return exercises === t.exercises ? t : { ...t, exercises, updatedAt: now }
         }),
       )
+      const programId = activeProgram?.id
       setWorkoutPrograms((prev) =>
         prev.map((program) => {
+          if (program.id !== programId) return program
           let touched = false
           const days = program.days.map((day) => {
             let dayTouched = false
@@ -1392,7 +1392,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         }),
       )
     },
-    [markDirty, setWorkoutPrograms, setWorkoutTemplates],
+    [activeProgram?.id, markDirty, setWorkoutPrograms, setWorkoutTemplates],
   )
 
   const swapPlanExercise = useCallback(
@@ -1599,10 +1599,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       if (!activeProgram) return
       const current = activeProgram.days.find((d) => d.id === dayId)
       if (!current) return
-      const official = officialDayFor(
-        current.dayNumber,
-        officialBlockForProgram(activeProgram.id),
-      )
+      const block = officialBlockForProgram(activeProgram.id)
+      if (!block) return
+      const official = officialDayFor(current.dayNumber, block)
       setWorkoutPrograms((prev) =>
         updateActiveProgramDays(prev, activeProgram.id, (days) =>
           days.map((d) => {
@@ -1636,26 +1635,41 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     [activeProgram, addWorkoutTemplate],
   )
 
-  const createProgram = useCallback(
-    (name: string, fromActive = true) => {
-      const baseDays = fromActive && activeProgram ? activeProgram.days : undefined
-      const program = cloneProgram(name.trim() || 'תוכנית חדשה', baseDays)
-      setWorkoutPrograms((prev) => [...prev, program])
-      setActiveProgramIdState(program.id)
+  const openBlock = useCallback<AppDataContextValue['openBlock']>(
+    ({ sourceId, number, title, startDate, logs }) => {
+      if (!activeProgram) return
+      const now = new Date().toISOString()
+      const planned = blockTimeline(skillTree).endDate
+      const dayBefore = shiftDateKey(startDate, -1)
+      const closed: WorkoutProgram = {
+        ...activeProgram,
+        name: skillTree.blockLabel,
+        archivedAt: now,
+        updatedAt: now,
+        block: {
+          number: programBlockNumber(activeProgram) ?? number - 1,
+          title: skillTree.blockTitle,
+          startDate: skillTree.blockStartDate,
+          endDate: dayBefore < planned ? dayBefore : planned,
+        },
+      }
+      const id = uid()
+      const latest = logs ? { stored: exerciseDefaultsRef.current, logs } : undefined
+      markDirty()
+      setWorkoutPrograms((prev) => {
+        const source = prev.find((p) => p.id === sourceId)
+        if (!source) return prev
+        return [...prev.map((p) => (p.id === closed.id ? closed : p)), copyAsNewBlock(source, { id, number, title }, latest)]
+      })
+      setActiveProgramIdState(id)
     },
-    [activeProgram, setWorkoutPrograms, setActiveProgramIdState],
+    [activeProgram, markDirty, setActiveProgramIdState, setWorkoutPrograms, skillTree],
   )
 
-  const renameProgram = useCallback(
-    (id: string, name: string) => {
-      const trimmed = name.trim()
-      if (!trimmed) return
+  const updateProgram = useCallback<AppDataContextValue['updateProgram']>(
+    (id, update) => {
       setWorkoutPrograms((prev) =>
-        prev.map((p) =>
-          p.id === id
-            ? { ...p, name: trimmed, updatedAt: new Date().toISOString() }
-            : p,
-        ),
+        prev.map((p) => (p.id === id ? { ...update(p), updatedAt: new Date().toISOString() } : p)),
       )
     },
     [setWorkoutPrograms],
@@ -1663,30 +1677,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 
   const deleteProgram = useCallback(
     (id: string) => {
-      setWorkoutPrograms((prev) => {
-        if (prev.length <= 1) return prev
-        const next = prev.filter((p) => p.id !== id)
-        if (activeProgramId === id) {
-          setActiveProgramIdState(next[0]?.id ?? '')
-        }
-        return next
-      })
+      if (id === activeProgram?.id) return
+      setWorkoutPrograms((prev) => prev.filter((p) => p.id !== id))
     },
-    [activeProgramId, setWorkoutPrograms, setActiveProgramIdState],
-  )
-
-  const duplicateProgram = useCallback(
-    (id: string, name?: string) => {
-      const source = workoutPrograms.find((p) => p.id === id)
-      if (!source) return
-      const copy = cloneProgram(
-        name?.trim() || `${source.name} (עותק)`,
-        source.days,
-      )
-      setWorkoutPrograms((prev) => [...prev, copy])
-      setActiveProgramIdState(copy.id)
-    },
-    [workoutPrograms, setWorkoutPrograms, setActiveProgramIdState],
+    [activeProgram?.id, setWorkoutPrograms],
   )
 
   const toggleConsistencyDay = useCallback(
@@ -3290,11 +3284,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       workoutPrograms,
       activeProgramId: activeProgram?.id ?? activeProgramId,
       activeProgram,
-      setActiveProgramId,
-      createProgram,
-      renameProgram,
+      openBlock,
+      updateProgram,
       deleteProgram,
-      duplicateProgram,
       workoutDays,
       setWorkoutDays,
       updateWorkoutDay,
@@ -3414,11 +3406,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       workoutPrograms,
       activeProgramId,
       activeProgram,
-      setActiveProgramId,
-      createProgram,
-      renameProgram,
+      openBlock,
+      updateProgram,
       deleteProgram,
-      duplicateProgram,
       workoutDays,
       setWorkoutDays,
       updateWorkoutDay,

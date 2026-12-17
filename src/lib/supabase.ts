@@ -5,9 +5,12 @@ export const SUPABASE_KEY = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | 
 
 export const isSupabaseConfigured = Boolean(SUPABASE_URL && SUPABASE_KEY)
 
-/** Signed in once, then the stored session refreshes itself until sign-out. */
+/**
+ * Signed in once, then the stored session refreshes itself until sign-out.
+ * `implicit`: a link from an email works in whatever browser the mail app opens.
+ */
 export const supabase: SupabaseClient | null = isSupabaseConfigured
   ? createClient(SUPABASE_URL, SUPABASE_KEY, {
-      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce' },
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit' },
     })
   : null

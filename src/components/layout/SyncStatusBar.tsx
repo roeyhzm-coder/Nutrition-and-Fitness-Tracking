@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Check, CloudOff, Loader2, RefreshCw, WifiOff } from 'lucide-react'
-import { signInWithGoogle, useAuth } from '../../lib/auth'
+import { useAuth } from '../../lib/auth'
 import { useAppData } from '../../context/AppDataContext'
 
 function useOnline() {
@@ -33,6 +34,7 @@ export function SyncStatusBar({ onlyProblems = false }: { onlyProblems?: boolean
   const { syncNow, stateSyncStatus, lastSyncOkAt, syncError } = useAppData()
   const { needsLogin } = useAuth()
   const online = useOnline()
+  const navigate = useNavigate()
   const [busy, setBusy] = useState(false)
   const syncing = busy || stateSyncStatus === 'syncing'
   const problem = !online || needsLogin || stateSyncStatus === 'error'
@@ -64,8 +66,9 @@ export function SyncStatusBar({ onlyProblems = false }: { onlyProblems?: boolean
         type="button"
         disabled={syncing || !online}
         onClick={() => {
+          if (needsLogin) return void navigate('/profile#account')
           setBusy(true)
-          void (needsLogin ? signInWithGoogle() : syncNow()).finally(() => setBusy(false))
+          void syncNow().finally(() => setBusy(false))
         }}
         className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full px-2.5 font-semibold underline-offset-2 hover:underline disabled:opacity-50"
       >

@@ -5,7 +5,8 @@ import { SkillTreePanel } from '../components/skills/SkillTreePanel'
 import { SegmentedTabs, type SegmentedOption } from '../components/ui/SegmentedTabs'
 import { PageHeader } from '../components/layout/PageHeader'
 import { SetLogger } from '../components/workouts/SetLogger'
-import { ProgramManager } from '../components/workouts/ProgramManager'
+import { BlockArchive } from '../components/workouts/BlockArchive'
+import { officialBlockForProgram } from '../data/workouts'
 import { WorkoutLibrary } from '../components/workouts/WorkoutLibrary'
 import { ActivityLogCard } from '../components/workouts/ActivityLogCard'
 import {
@@ -75,6 +76,16 @@ export function WorkoutsPage() {
     <SegmentedTabs label="תצוגת אימונים" options={VIEW_OPTIONS} value={view} onChange={select} />
   )
 
+  if (params.get('view') === 'blocks') {
+    return (
+      <>
+        <PageHeader title="ארכיון בלוקים" />
+        <div className="px-4 py-5">
+          <BlockArchive onBack={() => select('plan')} />
+        </div>
+      </>
+    )
+  }
   if (view === 'skills') {
     return (
       <>
@@ -292,7 +303,6 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
         <PageHeader title="אימונים" subtitle="אין ימי אימון" />
         <div className="space-y-5 px-4 py-5">
           {tabs}
-          <ProgramManager />
           <BlockStatusCard />
           <ActivityLogCard />
           <WeeklyPlanEditor />
@@ -429,7 +439,11 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
                   })
                 }}
                 onRest={() => setDayPlan(day.id, { type: 'rest' })}
-                onReset={() => resetDayToOfficialPlan(day.id)}
+                onReset={
+                  activeProgram && officialBlockForProgram(activeProgram.id)
+                    ? () => resetDayToOfficialPlan(day.id)
+                    : undefined
+                }
               />
             </div>
           </div>

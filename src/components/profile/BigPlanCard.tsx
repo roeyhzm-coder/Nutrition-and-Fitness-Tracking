@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Flag, Pencil } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
 import { useTodayKey } from '../../hooks/useTodayKey'
-import { cycleWaist, planProgress, STATIONS, type BigPlan, type TrainingCycle } from '../../lib/coach'
+import { cycleWaist, planProgress, PLAN_POINTS, type BigPlan, type TrainingCycle } from '../../lib/coach'
 import { displayDecimal, formatKg, formatPct, parsePositiveDecimal } from '../../lib/numericInput'
 import { parseLocalDateKey, PHASE_LABELS } from '../../lib/types'
 import { currentWeekNumber } from '../../lib/weeklyConsistency'
@@ -28,7 +28,7 @@ const NUMBER_FIELDS: readonly [NumberKey, string][] = [
 
 const PLAN_DATES: readonly [PlanDate, string][] = [
   ['startDate', 'תחילת התוכנית'],
-  ...STATIONS.map(([key, label]): [PlanDate, string] => [key, `${label}, תאריך יעד`]),
+  ...PLAN_POINTS.map(([key, label]): [PlanDate, string] => [key, label]),
 ]
 
 function dateHe(key: string) {
@@ -53,8 +53,8 @@ function PlanForm({ onDone }: { onDone: () => void }) {
       if (n == null) return setError(`חסר ערך תקין: ${label}`)
       numbers[key] = n
     }
-    if (!(plan.startDate < plan.station1Date && plan.station1Date < plan.station2Date)) {
-      return setError('התאריכים צריכים להיות לפי הסדר: התחלה, תחנה 1, תחנה 2.')
+    if (!(plan.startDate < plan.milestoneDate && plan.milestoneDate < plan.targetDate)) {
+      return setError('התאריכים צריכים להיות לפי הסדר: התחלה, אבן דרך, יעד סופי.')
     }
     if (numbers.rateMinKg >= numbers.rateMaxKg) return setError('הקצב התחתון חייב להיות קטן מהעליון.')
     if (numbers.baseWaistCm >= numbers.endWaistCm) return setError('מותן הסיום חייב להיות גדול ממותן הבסיס.')
@@ -133,7 +133,7 @@ function Row({ label, value, date }: { label: string; value: string | null; date
   )
 }
 
-/** The whole road: days, stations, and one line on the cycle that runs now. */
+/** The whole road: days, milestone, target, and one line on the cycle that runs now. */
 export function BigPlanCard() {
   const { goal, phase, coach, latestBody, bodyLogHistory, weightLogs, weekStartsOn } = useAppData()
   const today = useTodayKey()
@@ -161,7 +161,7 @@ export function BigPlanCard() {
         <ProgressBar value={progress.day} max={progress.total} />
       </div>
       <ul className="mt-3 space-y-1.5 text-sm">
-        {STATIONS.map(([key, label]) => (
+        {PLAN_POINTS.map(([key, label]) => (
           <li key={key} className="flex justify-between gap-3">
             <span className="font-semibold text-text">{label}</span>
             <span className="tabular-nums text-muted">

@@ -1,19 +1,29 @@
-import { useEffect, useRef, useState } from 'react'
-import { Check, Pencil, Trash2, Undo2, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Check, ChevronDown, CircleCheck, Pencil, Trash2, Undo2, X } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
+import { useTodayKey } from '../../hooks/useTodayKey'
 import { displayDecimal, formatKg, formatPct, parsePositiveDecimal } from '../../lib/numericInput'
 import type { WeightEntry } from '../../lib/types'
 import { localDateKey, parseLocalDateKey } from '../../lib/types'
-import { sortWeightEntriesDesc, weightEntryDateKey } from '../../lib/weightLog'
-import { Accordion, AccordionContent, AccordionItem } from '../ui/accordion'
+import { weeklyWeightChange } from '../../lib/weightAnalytics'
+import { sortWeightEntriesDesc, weightEntryDateKey, weightEntryOn } from '../../lib/weightLog'
+import { Button } from '../ui/button'
 import { Card } from '../ui/Card'
 import { NumericInput } from '../ui/NumericInput'
 
-const VISIBLE_COUNT = 5
+const RECENT_COUNT = 10
 const UNDO_MS = 6000
 
-type WeightTrackerProps = {
-  entries: WeightEntry[]
+function Figure({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <p className="text-xs text-muted">{label}</p>
+      <p className="mt-1 font-display text-2xl font-extrabold tabular-nums text-text">
+        <span dir="ltr">{value}</span>
+        <span className="ms-1 text-sm font-semibold text-muted">ק״ג</span>
+      </p>
+    </div>
+  )
 }
 
 function dateLabel(entry: WeightEntry) {
@@ -138,10 +148,25 @@ function WeightRow({
   )
 }
 
-export function WeightFatTracker({ entries }: WeightTrackerProps) {
-  const { updateWeight, deleteWeight, restoreWeight } = useAppData()
+/** Everything about body weight: the weekly figures, today's weigh-in and the past ones. */
+export function WeightCard() {
+  const { weightLogs, addWeight, updateWeight, deleteWeight, restoreWeight } = useAppData()
+  const today = useTodayKey()
+  const { average, change } = useMemo(() => weeklyWeightChange(weightLogs, today), [weightLogs, today])
+  const weights = useMemo(
+    () => sortWeightEntriesDesc(weightLogs.filter((e) => e.weightKg > 0)),
+    [weightLogs],
+  )
+  const latest = weights[0]
+  const todayEntry = weightEntryOn(weightLogs, today)
+  const [date, setDate] = useState(today)
+  const [weight, setWeight] = useState('')
+  const [saved, setSaved] = useState(false)
+  const updatingToday = date === today && !!todayEntry
+
   const [editingId, setEditingId] = useState<string | null>(null)
-  const [historyOpen, setHistoryOpen] = useState(false)
+  const [open, setOpen] = useState(false)
+  const [showAll, setShowAll] = useState(false)
   const [undo, setUndo] = useState<WeightEntry | null>(null)
   const undoTimer = useRef<number | null>(null)
 
@@ -151,9 +176,6 @@ export function WeightFatTracker({ entries }: WeightTrackerProps) {
     }
   }, [])
 
-  const weights = sortWeightEntriesDesc(entries.filter((e) => e.weightKg > 0))
-  const recent = weights.slice(0, VISIBLE_COUNT)
-  const older = weights.slice(VISIBLE_COUNT)
 
   function handleDelete(entry: WeightEntry) {
     if (editingId === entry.id) setEditingId(null)
@@ -186,11 +208,96 @@ export function WeightFatTracker({ entries }: WeightTrackerProps) {
   )
 
   return (
-    <Card title="מעקב משקל">
+    <Card title="משקל">
+      <div className="mb-4 grid grid-cols-2 gap-3">
+        <Figure label="ממוצע 7 ימים" value={average != null ? average.toFixed(2) : '—'} />
+        <Figure
+          label="שינוי שבועי"
+          value={change != null ? `${change > 0 ? '+' : ''}${change.toFixed(2)}` : '—'}
+        />
+      </div>
+      {todayEntry ? (
+        <p
+          role="status"
+          className="mb-3 flex items-center gap-2 rounded-2xl border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-sm font-bold text-emerald-800"
+        >
+          <CircleCheck className="size-5 shrink-0 text-emerald-600" strokeWidth={2.25} />
+          <span>
+            ✓ שקילה להיום הוזנה בהצלחה (
+            <span className="tabular-nums">{formatKg(todayEntry.weightKg)}</span> ק״ג)
+          </span>
+        </p>
+      ) : (
+        <p className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-muted">
+          <span className="size-1.5 rounded-full bg-slate-400" aria-hidden />
+          טרם הוזנה שקילה להיום
+        </p>
+      )}
+      <form
+        className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto]"
+        onSubmit={(e) => {
+          e.preventDefault()
+          const w = parsePositiveDecimal(weight)
+          if (w == null) return
+          if (updatingToday && todayEntry) updateWeight(todayEntry.id, { weightKg: w })
+          else addWeight({ weightKg: w, loggedAt: date })
+          setWeight('')
+          setSaved(true)
+          window.setTimeout(() => setSaved(false), 2000)
+        }}
+      >
+        <label className="block text-xs text-muted">
+          תאריך
+          <input
+            type="date"
+            value={date}
+            max={today}
+            onChange={(e) => setDate(e.target.value)}
+            className="mt-1 field"
+            required
+          />
+        </label>
+        <label className="block text-xs text-muted">
+          {updatingToday ? 'משקל מעודכן להיום (ק״ג)' : 'משקל (ק״ג)'}
+          <NumericInput
+            value={weight}
+            onChange={setWeight}
+            placeholder={
+              updatingToday && todayEntry
+                ? formatKg(todayEntry.weightKg)
+                : latest
+                  ? formatKg(latest.weightKg)
+                  : '70.00'
+            }
+            required
+          />
+        </label>
+        <div className="flex items-end">
+          <Button
+            type="submit"
+            variant={updatingToday ? 'surface' : 'accent'}
+            className="w-full min-w-24 sm:w-auto"
+          >
+            {saved ? 'נשמר ✓' : updatingToday ? 'עדכן שקילה של היום' : 'שמור שקילה'}
+          </Button>
+        </div>
+      </form>
+
+      {weights.length ? (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+          className="mt-3 flex min-h-11 w-full items-center justify-between rounded-2xl bg-slate-100 px-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-200"
+        >
+          שקילות אחרונות
+          <ChevronDown className={`size-4 transition-transform ${open ? 'rotate-180' : ''}`} strokeWidth={2} />
+        </button>
+      ) : null}
       {undo ? (
         <div
           role="status"
-          className="mb-2 flex items-center justify-between gap-2 rounded-2xl bg-slate-800 px-3 py-2 text-sm text-white"
+          className="mt-3 flex items-center justify-between gap-2 rounded-2xl bg-slate-800 px-3 py-2 text-sm text-white"
         >
           <span>
             השקילה מ-{dateLabel(undo)} ({formatKg(undo.weightKg)} ק״ג) נמחקה
@@ -205,40 +312,22 @@ export function WeightFatTracker({ entries }: WeightTrackerProps) {
           </button>
         </div>
       ) : null}
-      {weights.length === 0 ? (
-        <p className="text-sm text-muted">אין מדידות משקל עדיין.</p>
-      ) : (
+      {open ? (
         <>
-          <ul className="space-y-1.5">{recent.map(renderRow)}</ul>
-          {older.length > 0 ? (
-            <Accordion
-              type="single"
-              collapsible
-              value={historyOpen ? 'history' : ''}
-              onValueChange={(v) => setHistoryOpen(v === 'history')}
-              className="mt-2"
-            >
-              <AccordionItem value="history" className="border-0">
-                <AccordionContent className="px-0 pt-1.5 pb-0">
-                  <ul className="space-y-1.5">{older.map(renderRow)}</ul>
-                </AccordionContent>
-              </AccordionItem>
-            </Accordion>
-          ) : null}
-          {older.length > 0 ? (
+          <ul className="mt-2 space-y-1.5">
+            {(showAll ? weights : weights.slice(0, RECENT_COUNT)).map(renderRow)}
+          </ul>
+          {!showAll && weights.length > RECENT_COUNT ? (
             <button
               type="button"
-              aria-expanded={historyOpen}
-              onClick={() => setHistoryOpen((o) => !o)}
-              className="mt-2 inline-flex min-h-11 w-full items-center justify-center rounded-2xl bg-slate-100 px-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-200"
+              onClick={() => setShowAll(true)}
+              className="mt-2 min-h-11 w-full text-sm font-semibold text-blue-700"
             >
-              {historyOpen
-                ? 'הסתר היסטוריית שקילות'
-                : `הצג היסטוריית שקילות מלאה (${weights.length} שקילות)`}
+              הצג את כל {weights.length} השקילות
             </button>
           ) : null}
         </>
-      )}
+      ) : null}
     </Card>
   )
 }

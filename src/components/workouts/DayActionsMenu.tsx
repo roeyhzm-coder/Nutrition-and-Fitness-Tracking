@@ -5,7 +5,8 @@ import { IconButton } from '../ui/IconButton'
 type DayActionsMenuProps = {
   onReplace: () => void
   onRest: () => void
-  onReset: () => void
+  /** Missing for a block without a built-in plan. */
+  onReset?: () => void
   isRest?: boolean
 }
 
@@ -73,14 +74,16 @@ export function DayActionsMenu({
           >
             קבע כיום מנוחה
           </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="flex w-full items-center px-3 py-2.5 text-right text-sm font-medium text-text hover:bg-slate-50"
-            onClick={() => run(onReset)}
-          >
-            אפס לשגרת ברירת המחדל
-          </button>
+          {onReset ? (
+            <button
+              type="button"
+              role="menuitem"
+              className="flex w-full items-center px-3 py-2.5 text-right text-sm font-medium text-text hover:bg-slate-50"
+              onClick={() => run(onReset)}
+            >
+              אפס לשגרת ברירת המחדל
+            </button>
+          ) : null}
         </div>
       ) : null}
     </div>

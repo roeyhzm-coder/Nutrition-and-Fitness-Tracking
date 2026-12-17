@@ -7,7 +7,6 @@ import type {
   SavedPresetKind,
   UserProfile,
   WeightEntry,
-  WorkoutDay,
   WorkoutProgram,
 } from '../lib/types'
 import {
@@ -21,10 +20,9 @@ import {
   DEFAULT_TOTAL_PHASES,
   isSavedPresetKind,
   normalizeWorkoutDay,
-  uid,
 } from '../lib/types'
 import { mergeRestoredSavedMeals } from './pinnedSavedMeals'
-import { DEFAULT_WORKOUT_DAYS, createOfficialPrograms } from './workouts'
+import { createOfficialPrograms } from './workouts'
 
 export const PLAN_SEED_VERSION = 4
 export const PLAN_SEED_KEY = 'tn.targetsSeedVersion'
@@ -117,8 +115,8 @@ export const DEFAULT_GOAL: GoalSettings = {
   masterStartDate: DEFAULT_GOAL_START_DATE,
   masterTotalDays: DEFAULT_MASTER_DAYS,
   masterTargetWeightKg: 80,
-  masterTargetBodyFatPct: 10,
-  planRev: 2,
+  masterTargetBodyFatPct: 8,
+  planRev: 3,
   masterName: DEFAULT_MASTER_NAME,
   phaseName: DEFAULT_PHASE_NAME,
   phaseNumber: 1,
@@ -269,26 +267,3 @@ export function loadPresetMeals(): SavedMeal[] {
   return []
 }
 
-export function cloneProgram(
-  name: string,
-  days?: WorkoutDay[],
-): WorkoutProgram {
-  const source = days ?? DEFAULT_WORKOUT_DAYS
-  return {
-    id: uid(),
-    name,
-    days: structuredClone(source).map((d) =>
-      normalizeWorkoutDay({
-        ...d,
-        id: uid(),
-        sessions: (d.sessions ?? []).map((s) => ({
-          ...s,
-          id: uid(),
-          exercises: s.exercises.map((ex) => ({ ...ex, id: uid() })),
-        })),
-        exercises: (d.exercises ?? []).map((ex) => ({ ...ex, id: uid() })),
-      }),
-    ),
-    updatedAt: new Date().toISOString(),
-  }
-}

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { signOut, useAuth } from '../../lib/auth'
-import { GoogleSignInButton } from '../auth/GoogleSignInButton'
+import { SignInForm } from '../auth/SignInForm'
 import { Button } from '../ui/button'
 import { Card } from '../ui/Card'
 
@@ -17,7 +17,10 @@ export function AccountCard() {
       ) : (
         <p className="mb-3 text-sm text-muted">לא מחובר.</p>
       )}
-      {!user || needsLogin ? <GoogleSignInButton /> : null}
+      {!user || needsLogin ? (
+        // The app is already open: start it again, so everything syncs with the new session.
+        <SignInForm email={user?.email} onSignedIn={() => window.location.reload()} />
+      ) : null}
       {user ? (
         <Button
           className="mt-2 w-full"

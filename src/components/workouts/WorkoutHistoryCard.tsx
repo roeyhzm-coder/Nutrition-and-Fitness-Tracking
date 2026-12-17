@@ -8,6 +8,7 @@ import { NumericInput } from '../ui/NumericInput'
 import { isDurationTrackedExercise } from '../../lib/exerciseDefaults'
 import type { LoggedExercise, WorkoutLog } from '../../lib/types'
 import { parseLocalDateKey } from '../../lib/types'
+import { logBlockNumber } from '../../lib/blocks'
 import { workoutPerformedOn } from '../../lib/caloriesBurned'
 import { Accordion, AccordionContent, AccordionItem } from '../ui/accordion'
 import { Card } from '../ui/Card'
@@ -84,8 +85,7 @@ function LogItem({ log }: { log: WorkoutLog }) {
             {log.exercises.length} תרגילים · {setCount} סטים
             {volume > 0 ? ` · נפח ${Math.round(volume)} ק״ג` : ''}
             {' · '}
-            {log.programName}
-            {log.blockNumber != null ? ` · בלוק ${log.blockNumber}` : ''}
+            {logBlockNumber(log) != null ? `בלוק ${logBlockNumber(log)}` : log.programName}
           </p>
           {meta?.minimal || meta?.jointPain ? (
             <span className="mt-1 flex flex-wrap gap-1 text-[10px] font-bold">
@@ -165,23 +165,20 @@ function LogItem({ log }: { log: WorkoutLog }) {
 }
 
 type WorkoutHistoryCardProps = {
-  /** Show only the newest N workouts (no way to reach older ones). */
-  limit?: number
   /** Show the newest N openly; every older workout sits in a closed accordion. */
   collapseAfter?: number
 }
 
-export function WorkoutHistoryCard({ limit, collapseAfter }: WorkoutHistoryCardProps) {
+export function WorkoutHistoryCard({ collapseAfter }: WorkoutHistoryCardProps) {
   const { workoutLogs } = useWorkoutSession()
   const [olderOpen, setOlderOpen] = useState(false)
   const sorted = [...workoutLogs].sort((a, b) => b.completedAt.localeCompare(a.completedAt))
-  const shown = limit ? sorted.slice(0, limit) : sorted
-  const recent = collapseAfter ? shown.slice(0, collapseAfter) : shown
-  const older = collapseAfter ? shown.slice(collapseAfter) : []
+  const recent = collapseAfter ? sorted.slice(0, collapseAfter) : sorted
+  const older = collapseAfter ? sorted.slice(collapseAfter) : []
 
   return (
     <Card title={`היסטוריית אימונים · ${workoutLogs.length}`}>
-      {shown.length === 0 ? (
+      {sorted.length === 0 ? (
         <p className="text-sm text-muted">
           עדיין אין אימונים שמורים. התחל את האימון הבא ברצף כדי לתעד ביצוע.
         </p>

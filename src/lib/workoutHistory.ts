@@ -3,6 +3,7 @@ import { isSupabaseConfigured, supabase } from './supabase'
 import { isSyncCheckId } from './syncCheckId'
 import { normalizeDefaultSets, parseOptionalNumber } from './exerciseDefaults'
 import type { LoggedExercise, LoggedSet, WorkoutLog } from './types'
+import { currentWorkoutName } from './workoutNames'
 
 const PAGE_SIZE = 1000
 
@@ -76,7 +77,7 @@ export function normalizeWorkoutLog(
       asNumber(log.blockNumber) ?? deriveBlockNumber(programId, programName),
     dayId: log.dayId ?? '',
     dayNumber: Number(log.dayNumber) || 1,
-    workoutName: log.workoutName ?? '',
+    workoutName: currentWorkoutName(log.workoutName ?? ''),
     startedAt: log.startedAt ?? log.completedAt ?? new Date().toISOString(),
     completedAt: log.completedAt ?? log.startedAt ?? new Date().toISOString(),
     performedOn:

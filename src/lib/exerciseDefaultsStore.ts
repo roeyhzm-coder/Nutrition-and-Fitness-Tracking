@@ -446,6 +446,7 @@ function overlayPrograms(
 ): { programs: WorkoutProgram[]; changed: boolean } {
   let changed = false
   const next = programs.map((program) => {
+    if (program.archivedAt) return program
     let programChanged = false
     const days = program.days.map((day) => {
       let dayChanged = false

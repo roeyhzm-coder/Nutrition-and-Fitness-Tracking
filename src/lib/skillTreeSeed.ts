@@ -96,8 +96,8 @@ export type SkillTrackCategory = 'pull' | 'push' | 'mobility'
 /** Training category of each seed track (badge on the card + list filter). */
 export const SKILL_TRACK_CATEGORY: Readonly<Record<string, { kind: SkillTrackCategory; badge: string }>> = {
   'sk-front-lever': { kind: 'pull', badge: 'אימוני משיכה' },
-  'sk-one-arm': { kind: 'pull', badge: 'משיכה B' },
-  'sk-muscle-up': { kind: 'pull', badge: 'משיכה B + משולב' },
+  'sk-one-arm': { kind: 'pull', badge: 'משיכה' },
+  'sk-muscle-up': { kind: 'pull', badge: 'משיכה + משולב' },
   'sk-core-flag': { kind: 'pull', badge: 'ליבה באימוני משיכה' },
   'sk-handstand': { kind: 'push', badge: 'אימוני דחיפה + בוקר B + מיני-סשן' },
   'sk-planche': { kind: 'push', badge: 'אימוני דחיפה' },

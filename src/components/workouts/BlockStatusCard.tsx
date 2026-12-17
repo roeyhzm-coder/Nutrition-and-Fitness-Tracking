@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { CalendarClock, Pencil } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { Archive, CalendarClock, Pencil } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
 import { useTodayKey } from '../../hooks/useTodayKey'
 import { blockTimeline, countdownLabel, formatDateHe } from '../../lib/blockCycle'
@@ -114,6 +115,15 @@ export function BlockStatusCard() {
             : 'טרם נרשם בסיס פתיחה — בצע מבדק פתיחה לכיול המשקלים.'}
         </p>
       </div>
+
+      <Link
+        to="/workouts?view=blocks"
+        onClick={() => window.scrollTo({ top: 0 })}
+        className="flex min-h-11 items-center justify-center gap-2 rounded-2xl bg-slate-100 px-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-200"
+      >
+        <Archive className="size-4" strokeWidth={2} />
+        ארכיון בלוקים
+      </Link>
 
       {lastReport ? (
         <p className="text-[11px] text-muted">

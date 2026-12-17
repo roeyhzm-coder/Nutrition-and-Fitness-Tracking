@@ -8,17 +8,18 @@
  * `updatedAt` and is merged last-write-wins; deletions are tombstones.
  */
 
-import { GOAL_DEFINITION_SEED } from '../data/goalDefinition'
+import { GOAL_DEFINITION_SEED, withUpdatedGoal } from '../data/goalDefinition'
 import { daysBetween } from './aiCheckin'
 import { localDateKey, uid, type PhaseHistoryEntry, type SetLog } from './types'
 
 export const COACH_STORAGE_KEY = 'tn.coach.v1'
 const EPOCH = '1970-01-01T00:00:00.000Z'
+/** The user's revised target and method (2026-12-17) replace values stored before them, once. */
+const GOAL_REVISED_AT = '2026-12-17T07:00:00.000Z'
 
 export type GoalDefinition = {
   text: string
   shoulderWaistTarget: number
-  station: string
   /** Storage path of the optional anchor photo. Never exported. */
   anchorPhoto: string | null
   updatedAt: string
@@ -37,17 +38,17 @@ export type TrainingCycle = {
   updatedAt: string
 }
 
-/** The long road: from the start date, through station 1, to station 2. */
+/** The long road: from the start date, through the milestone, to the final target. */
 export type BigPlan = {
   startDate: string
-  station1Date: string
-  station2Date: string
+  milestoneDate: string
+  targetDate: string
   updatedAt: string
 }
 
-export const STATIONS = [
-  ['station1Date', 'תחנה 1'],
-  ['station2Date', 'תחנה 2'],
+export const PLAN_POINTS = [
+  ['milestoneDate', 'אבן דרך'],
+  ['targetDate', 'יעד סופי'],
 ] as const
 
 export type HabitCategory = 'training' | 'recovery' | 'nutrition' | 'health'
@@ -186,17 +187,16 @@ export function createDefaultCoach(): CoachState {
     goal: {
       text: GOAL_DEFINITION_SEED,
       shoulderWaistTarget: 1.6,
-      station: 'תחנה 2: 80–83 ק"ג (היעד הנוכחי, ~2030)',
       anchorPhoto: null,
       updatedAt: EPOCH,
     },
-    plan: { startDate: '2026-10-08', station1Date: '2028-12-31', station2Date: '2029-12-31', updatedAt: EPOCH },
+    plan: { startDate: '2026-10-08', milestoneDate: '2028-12-31', targetDate: '2030-06-30', updatedAt: EPOCH },
     cycle: {
       baseWaistCm: 77.5,
       endWaistCm: 80,
-      nextStep: 'חיטוב קצר 6–8 שבועות',
+      nextStep: 'חיטוב קצר של 4–6 שבועות, עד מותן 76–77 ס"מ',
       rateMinKg: 0.1,
-      rateMaxKg: 0.25,
+      rateMaxKg: 0.2,
       weeklyBonusTarget: 5,
       updatedAt: EPOCH,
     },
@@ -275,30 +275,37 @@ export function normalizeCoach(raw: unknown): CoachState {
   const g = obj(o.goal)
   const c = obj(o.cycle)
   const p = obj(o.plan)
+  // Only the revised plan has a target date.
+  const old = p.targetDate == null && Boolean(o.goal ?? o.plan ?? o.cycle)
+  const revised = (entry: Raw) => {
+    const at = stamp(entry.updatedAt)
+    return old && at < GOAL_REVISED_AT ? GOAL_REVISED_AT : at
+  }
   const w = obj(o.weekStart)
   const day = Number(w.day)
   return {
     goal: {
-      text: typeof g.text === 'string' ? g.text.slice(0, 20_000) : base.goal.text,
+      text: typeof g.text !== 'string' ? base.goal.text : old ? withUpdatedGoal(g.text).slice(0, 20_000) : g.text.slice(0, 20_000),
       shoulderWaistTarget: positive(g.shoulderWaistTarget, base.goal.shoulderWaistTarget),
-      station: str(g.station, 160, base.goal.station),
       anchorPhoto: typeof g.anchorPhoto === 'string' ? g.anchorPhoto : null,
-      updatedAt: stamp(g.updatedAt),
+      updatedAt: revised(g),
     },
-    plan: {
-      startDate: dateKey(p.startDate, base.plan.startDate),
-      station1Date: dateKey(p.station1Date, base.plan.station1Date),
-      station2Date: dateKey(p.station2Date, base.plan.station2Date),
-      updatedAt: stamp(p.updatedAt),
-    },
+    plan: old
+      ? { ...base.plan, updatedAt: revised(p) }
+      : {
+          startDate: dateKey(p.startDate, base.plan.startDate),
+          milestoneDate: dateKey(p.milestoneDate, base.plan.milestoneDate),
+          targetDate: dateKey(p.targetDate, base.plan.targetDate),
+          updatedAt: stamp(p.updatedAt),
+        },
     cycle: {
       baseWaistCm: positive(c.baseWaistCm, base.cycle.baseWaistCm),
-      endWaistCm: positive(c.endWaistCm ?? c.endWaistMinCm, base.cycle.endWaistCm),
-      nextStep: str(c.nextStep, 160, base.cycle.nextStep),
-      rateMinKg: positive(c.rateMinKg, base.cycle.rateMinKg),
-      rateMaxKg: positive(c.rateMaxKg, base.cycle.rateMaxKg),
+      endWaistCm: old ? base.cycle.endWaistCm : positive(c.endWaistCm, base.cycle.endWaistCm),
+      nextStep: old ? base.cycle.nextStep : str(c.nextStep, 160, base.cycle.nextStep),
+      rateMinKg: old ? base.cycle.rateMinKg : positive(c.rateMinKg, base.cycle.rateMinKg),
+      rateMaxKg: old ? base.cycle.rateMaxKg : positive(c.rateMaxKg, base.cycle.rateMaxKg),
       weeklyBonusTarget: Math.min(7, Math.round(positive(c.weeklyBonusTarget, base.cycle.weeklyBonusTarget))),
-      updatedAt: stamp(c.updatedAt),
+      updatedAt: revised(c),
     },
     habits: { ...base.habits, ...parseMap(o.habits, parseHabit) },
     workoutMeta: parseMap(o.workoutMeta, (m) => ({
@@ -403,9 +410,9 @@ export function mergeCoach(local: CoachState, remote: CoachState): CoachState {
 // Plan and cycle
 // ---------------------------------------------------------------------------
 
-/** "Day X of N" between the plan's start and station 2. */
+/** "Day X of N" between the plan's start and the final target. */
 export function planProgress(plan: BigPlan, today: string): { day: number; total: number } {
-  const total = Math.max(1, daysBetween(plan.startDate, plan.station2Date))
+  const total = Math.max(1, daysBetween(plan.startDate, plan.targetDate))
   return { day: Math.max(0, Math.min(total, daysBetween(plan.startDate, today) + 1)), total }
 }
 

@@ -31,8 +31,10 @@ import {
   WORK_STYLE_LABELS,
 } from './types'
 import { DEFAULT_ACTIVE_BLOCK_NAME } from '../data/workouts'
+import { logBlockNumber } from './blocks'
+import { deriveBlockNumber } from './workoutHistory'
 import { EFFORT_EXPORT_LABEL, getExerciseEffortMeta } from './effortTags'
-import { computeWeightTrend, WEIGHT_DECISION_RULE } from './weightAnalytics'
+import { computeWeightTrend, weightDecisionRule } from './weightAnalytics'
 import type { BodyMeasurement } from './bodyMeasurements'
 import { extractBodyMeasurementsHistory } from './bodyMeasurements'
 import {
@@ -62,7 +64,7 @@ import {
 } from './blockCycle'
 import { focusSkillItems } from './skillWorkout'
 import { buildStrengthRowsFromLogs, formatStrengthDelta } from './blockStrength'
-import { cycleWaist, formatHabitsSection, livePhotos, planProgress, STATIONS, type CoachState } from './coach'
+import { cycleWaist, formatHabitsSection, livePhotos, planProgress, PLAN_POINTS, type CoachState } from './coach'
 import { formatDeloadSection } from './deloadSignals'
 import { LOW_ENERGY_RULE } from './sequenceRules'
 import {
@@ -93,17 +95,22 @@ const RECENT_WORKOUT_DAYS = 14
 export const COACH_LINEAGE_SECTION = `## רקע מתודולוגי והשראה מבלוקים 1–2 (Coach Lineage)
 **רקע מתודולוגי והשראה מבלוקים 1–2:** את בלוק 1 ובלוק 2 בנה עבורי אלוף הארץ במתח עם משקל ומומחה לקליסטניקס. בכל ניתוח, עדכון או בנייה של בלוק חדש, יש לשאוב תמיד השראה מהמבנה והמתודולוגיה של בלוקים 1 ו-2 (שילוב כוח משוקלל בפירמידה הפוכה, עבודה מתפרצת, החזקות איזומטריות וסקילים), ובמקביל לקדם, לשנות וריאציות ולהתאים את העומסים והתרגילים באופן אקטיבי לפי המשקלים ומבדקי הכוח העדכניים שלי בפועל.`
 
+/** Workouts change only between blocks; the user's wording. */
+const BLOCK_POLICY =
+  'לא להציע להחליף אימון שלם באמצע בלוק. החלפת תרגיל בודד רק כשיש סיבה ברורה (כאב, ציוד, תקיעות ממושכת). השינויים הגדולים נעשים בבניית הבלוק הבא.'
+
 function calibrationDirective({ coach, macroTargets }: AiExportInput): string {
   return `## הנחיית כיול ל-AI
 1. "הגדרת היעד" שבראש המסמך היא מקור האמת. אם נתון אחר סותר אותה, היא קובעת. שתי המטרות, הגוף והתנועה, חשובות באותה מידה.
-2. העבודה היא במחזורים: מסה נקייה איטית עד תנאי הסיום של המחזור הנוכחי (מותן בלבד, בשתי מדידות רצופות), ואז חיטוב קצר. אחוז השומן אינו תנאי סיום. אל תציע יעד משקל או לוח זמנים מחוץ למחזורים ולתחנות.
-3. אין ספירת קלוריות. התאמת תזונה נעשית רק לפי מגמת המשקל: ${WEIGHT_DECISION_RULE} חלבון נשאר ${fmtNum(macroTargets.protein)} ג׳. אל תמליץ על שינוי אחרי שבוע חריג אחד.
+2. העבודה היא במחזורים: עלייה איטית עד תנאי הסיום של המחזור הנוכחי (מותן בלבד, בשתי מדידות רצופות), ואז חיטוב קצר של 4–6 שבועות. אחוז השומן אינו תנאי סיום. אל תציע יעד משקל או לוח זמנים אחרים מאלה שבהגדרת היעד.
+3. אין ספירת קלוריות. התאמת תזונה נעשית רק לפי מגמת המשקל: ${weightDecisionRule(coach.cycle)} חלבון נשאר ${fmtNum(macroTargets.protein)} ג׳. אל תמליץ על שינוי אחרי שבוע חריג אחד.
 4. בניתוח או בבנייה של בלוק, שמור על שיטת המאמן (פירמידה הפוכה, עבודה מתפרצת, החזקות איזומטריות וסקילים) ועל הסדר סקיל ← כוח ← היפרטרופיה. עומס של תרגיל קיים לעולם לא יורד מתחת לשיא שבטבלת ההתקדמות. הסט העליון האחרון יכול להיות נמוך מהשיא, וזה לא השיא.
 5. סקילים: לכל היותר 2 מסלולים בפוקוס, והמשתמש בוחר אותם. המסלולים האחרים בתור. אל תוסיף עותק שני של תרגיל שכבר קיים באימון או בשגרה. החלפה היא רק בין תרגילים שונים.
 6. התוכנית היא רצף של אימונים ולא ימי שבוע. אל תשבץ אימונים לימים קבועים. האימון המשולב מבוקר (RIR 2–3): המשקלים הקלים בו מכוונים ואינם נסיגה, ואין להעמיס בו משקלי שיא.
 7. שבוע מוצלח הוא יעד הבסיס, ו-${coach.cycle.weeklyBonusTarget} אימונים הם בונוס. גרסת מינימום היא אימון שבוצע. שבוע בתהליך אינו שבוע שהוחמץ.
 8. דילואד נקבע לפי סימנים ולא לפי מספר השבוע. התייחס לכאבי המפרקים שדווחו לפני שאתה מעלה עומס.
-9. לכל תרגיל חדש ציין איור איש-מקל מתאים (Stickman SVG), ובחר רק תרגילים שאפשריים בציוד שברשימה.`
+9. לכל תרגיל חדש ציין איור איש-מקל מתאים (Stickman SVG), ובחר רק תרגילים שאפשריים בציוד שברשימה.
+10. ${BLOCK_POLICY}`
 }
 
 function fmtNum(value: number | null | undefined, digits = 0) {
@@ -516,7 +523,8 @@ function joinSections(parts: Array<string | ''>) {
 }
 
 function blockIdentity(log: WorkoutLog) {
-  return log.programId || log.programName || `block-${log.blockNumber ?? 'x'}`
+  const number = logBlockNumber(log)
+  return number != null ? `בלוק ${number}` : log.programId || log.programName || `block-${log.blockNumber ?? 'x'}`
 }
 
 function isActiveBlockLog(
@@ -524,9 +532,9 @@ function isActiveBlockLog(
   activeProgramId: string,
   activeProgramName: string,
 ) {
-  if (activeProgramId && log.programId === activeProgramId) return true
-  if (activeProgramName && log.programName === activeProgramName) return true
-  return false
+  const number = deriveBlockNumber('', activeProgramName)
+  if (number != null && logBlockNumber(log) != null) return logBlockNumber(log) === number
+  return (!!activeProgramId && log.programId === activeProgramId) || (!!activeProgramName && log.programName === activeProgramName)
 }
 
 function weightNearDate(sorted: WeightEntry[], dateKey: string): number | null {
@@ -558,7 +566,7 @@ function formatPastBlockSnapshots(
   if (!groups.size) return ''
 
   const lines = [...groups.entries()]
-    .map(([, group]) => {
+    .map(([key, group]) => {
       const ordered = [...group].sort((a, b) =>
         workoutPerformedOn(a).localeCompare(workoutPerformedOn(b)),
       )
@@ -567,9 +575,7 @@ function formatPastBlockSnapshots(
       if (!first || !last) return ''
       const start = workoutPerformedOn(first)
       const end = workoutPerformedOn(last)
-      const name =
-        first.programName.trim() ||
-        (first.blockNumber != null ? `בלוק ${first.blockNumber}` : 'בלוק קודם')
+      const name = key.startsWith('בלוק ') ? key : first.programName.trim() || 'בלוק קודם'
       const startW = weightNearDate(sortedWeights, start)
       const endW = weightNearDate(sortedWeights, end)
       const days = new Set(ordered.map((log) => workoutPerformedOn(log))).size
@@ -641,7 +647,6 @@ function goalSection({ coach, goal }: AiExportInput): string {
     goal.masterTargetWeightKg != null ? `משקל יעד: ${goal.masterTargetWeightKg} ק״ג` : '',
     goal.masterTargetBodyFatPct != null ? `שומן יעד: ${goal.masterTargetBodyFatPct}%` : '',
     `יחס כתפיים:מותן יעד: ≥ ${coach.goal.shoulderWaistTarget}`,
-    coach.goal.station.trim() ? `תחנה נוכחית: ${coach.goal.station.trim()}` : '',
   ].filter(Boolean)
   return [coach.goal.text.trim(), `- ${facts.join(' | ')}`].filter(Boolean).join('\n\n')
 }
@@ -705,7 +710,7 @@ function bodySection(input: AiExportInput): string {
       `- ממוצע 7 ימים: ${fmtNum(trend.avg7d, 2)} ק״ג (${trend.count7d} שקילות)${avg14 != null ? ` | ממוצע 14 ימים: ${fmtNum(avg14, 2)} ק״ג` : ''}`,
       `- קצב שבועי: ${fmtSigned(trend.weeklyRate)} ק״ג | שבוע קודם: ${fmtSigned(trend.prevWeeklyRate)} ק״ג | טווח תקין: ${trend.targetRateLabel}`,
       `- מצב: ${trend.statusLabel} | פעולה: ${trend.action} | סיבה: ${trend.reason}`,
-      input.phase === 'bulk' ? `- כלל: ${WEIGHT_DECISION_RULE}` : '',
+      input.phase === 'bulk' ? `- כלל: ${weightDecisionRule(coach.cycle)}` : '',
       '- "חריגה" היא רק כשהקצב מחוץ לטווח שבועיים ברצף. שבוע בודד הוא רעש.',
     ]
       .filter(Boolean)
@@ -742,8 +747,8 @@ function cycleSection(input: AiExportInput): string {
   return joinSections([
     [
       '## התוכנית הגדולה',
-      `- יום ${plan.day} מתוך ${plan.total} | ${coach.plan.startDate} עד ${coach.plan.station2Date}`,
-      `- תחנות: ${STATIONS.map(([key, label]) => `${label} עד ${coach.plan[key]}`).join(' | ')}`,
+      `- יום ${plan.day} מתוך ${plan.total} | ${coach.plan.startDate} עד ${coach.plan.targetDate}`,
+      `- ${PLAN_POINTS.map(([key, label]) => `${label}: ${coach.plan[key]}`).join(' | ')}`,
     ].join('\n'),
     [
       '## המחזור הנוכחי',
@@ -843,11 +848,12 @@ function planSection(input: AiExportInput, days: WorkoutDay[], programName: stri
           `- רצף של ${sequence.length} אימונים, לא ימי שבוע: ${sequenceLine(days)}`,
           waiting ? `- הבא ברצף: ${dayWorkoutName(waiting)}` : '',
           `- כללים: מקסימום ${MAX_TRAINING_STREAK} ימי אימון ברצף · שני אימוני משיכה כבדים לא ביומיים צמודים · עדיף שהמשולב יבוא לפני יום מנוחה`,
+          `- מדיניות החלפה (בלוק חדש כל ~12 שבועות): ${BLOCK_POLICY}`,
           `- יום בלי כוח: ${LOW_ENERGY_RULE}`,
           '',
           body.join('\n'),
         ]
-          .filter((l, i) => l !== '' || i === 5)
+          .filter((l, i) => l !== '' || i === 6)
           .join('\n')
       : '',
     minis.length

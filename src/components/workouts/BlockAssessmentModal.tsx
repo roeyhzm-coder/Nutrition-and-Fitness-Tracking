@@ -27,6 +27,7 @@ import {
   type BlockReport,
 } from '../../lib/blockReport'
 import { parseDecimal } from '../../lib/numericInput'
+import { nextBlockNumber } from '../../lib/blocks'
 import { activateTier, liveNodes, masterTier, setBlockSettings, type SkillSlotRecipe } from '../../lib/skillTree'
 import { focusSkillItems } from '../../lib/skillWorkout'
 import { localDateKey, uid } from '../../lib/types'
@@ -84,7 +85,8 @@ export function BlockAssessmentModal({
   onClose: () => void
   onDone: (message: string) => void
 }) {
-  const { skillTree, updateSkillTree, workoutDays, setLogs, updateExercise, bodyLogHistory, latestBody } = useAppData()
+  const { skillTree, updateSkillTree, workoutDays, setLogs, updateExercise, bodyLogHistory, latestBody, activeProgram, workoutPrograms, openBlock } =
+    useAppData()
   const { workoutLogs } = useWorkoutSession()
   const { evaluations } = useSkillTreeEvaluation()
   const { writeRecipes } = useSkillStageActions()
@@ -278,7 +280,10 @@ export function BlockAssessmentModal({
       note: note.trim(),
       updatedAt: closedAt,
     }
-    const label = nextLabel.trim() || nextBlockLabel(skillTree.blockLabel)
+    const free = nextBlockNumber(workoutPrograms, workoutLogs)
+    const typed = Number(nextLabel.match(/\d+/)?.[0] ?? 0)
+    const number = typed >= free ? typed : free
+    const label = typed === number ? nextLabel.trim() : `בלוק ${number}`
     const handover: BlockBaseline = {
       id: baselineIdFor(nextStart),
       blockLabel: label,
@@ -290,6 +295,8 @@ export function BlockAssessmentModal({
       updatedAt: closedAt,
     }
     const weeks = Math.min(52, Math.max(1, Math.round(parseDecimal(nextWeeks) ?? skillTree.blockWeeks)))
+    // The finished block is archived without the new targets; its copy opens with them.
+    if (activeProgram) openBlock({ sourceId: activeProgram.id, number, title: nextTitle.trim(), startDate: nextStart })
     updateSkillTree((prev) => {
       let next = prev
       for (const m of moves) {

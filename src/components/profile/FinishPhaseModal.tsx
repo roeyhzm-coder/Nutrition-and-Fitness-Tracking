@@ -32,7 +32,7 @@ const MACRO_FIELDS: ReadonlyArray<[keyof MacroTargets, string]> = [
   ['fats', 'שומן (ג׳)'],
 ]
 
-const DURATION_PRESETS = [42, 56, 120, 210]
+const DURATION_PRESETS = [28, 35, 42, 210]
 
 const inputClass = 'mt-1 field'
 
@@ -67,8 +67,8 @@ export function FinishPhaseModal({ open, onClose }: FinishPhaseModalProps) {
     return {
       phase: next,
       phaseName: '',
-      // A cut is short (6–8 weeks); a bulk runs until the waist condition.
-      totalDays: next === 'cut' ? '49' : String(goal.totalDays || 210),
+      // A cut is short (4–6 weeks); a bulk runs until the waist condition.
+      totalDays: next === 'cut' ? '35' : String(goal.totalDays || 210),
       targetWeightKg: '',
       targetBodyFatPct: '',
       calories: String(m.calories),
@@ -92,7 +92,7 @@ export function FinishPhaseModal({ open, onClose }: FinishPhaseModalProps) {
     setForm((p) => ({
       ...p,
       phase: next,
-      totalDays: next === 'cut' ? '49' : String(goal.totalDays || 210),
+      totalDays: next === 'cut' ? '35' : String(goal.totalDays || 210),
       calories: String(m.calories),
       protein: String(m.protein),
       carbs: String(m.carbs),
@@ -129,7 +129,7 @@ export function FinishPhaseModal({ open, onClose }: FinishPhaseModalProps) {
               fats: parseDecimal(form.fats) ?? 0,
             },
           })
-          // A new bulk is measured from today's waist: it ends 2.5 cm above it.
+          // A new bulk starts from today's waist; it still ends at the fixed top of the window.
           const waist = latestBody.waistCm
           if (form.phase === 'bulk' && waist != null) {
             updateCoach((prev) => ({
@@ -137,7 +137,6 @@ export function FinishPhaseModal({ open, onClose }: FinishPhaseModalProps) {
               cycle: {
                 ...prev.cycle,
                 baseWaistCm: waist,
-                endWaistCm: waist + 2.5,
                 updatedAt: new Date().toISOString(),
               },
             }))

@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process'
 
 const email = (process.env.OWNER_EMAIL ?? execFileSync('git', ['config', 'user.email'], { encoding: 'utf8' })).trim()
 if (!/^[^\s'@]+@[^\s'@]+$/.test(email) || email.endsWith('noreply.github.com')) {
-  throw new Error('Set OWNER_EMAIL to the Google account used to sign in to the app')
+  throw new Error('Set OWNER_EMAIL to the email of the account used to sign in to the app')
 }
 const sql = fs.readFileSync('supabase/production-auth-and-rls.sql', 'utf8').replaceAll('__OWNER_EMAIL__', email)
 const file = `${process.env.TEMP}\\production-auth-and-rls.filled.sql`

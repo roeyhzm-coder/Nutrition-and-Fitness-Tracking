@@ -14,7 +14,6 @@ import { PhotoUploadButton, StoredPhoto } from './ProgressPhotosCard'
 function GoalForm({ onDone }: { onDone: () => void }) {
   const { goal, setGoal, coach, updateCoach } = useAppData()
   const [text, setText] = useState(coach.goal.text)
-  const [station, setStation] = useState(coach.goal.station)
   const [weight, setWeight] = useState(displayDecimal(goal.masterTargetWeightKg))
   const [fat, setFat] = useState(displayDecimal(goal.masterTargetBodyFatPct))
   const [ratio, setRatio] = useState(displayDecimal(coach.goal.shoulderWaistTarget))
@@ -34,7 +33,6 @@ function GoalForm({ onDone }: { onDone: () => void }) {
           goal: {
             ...prev.goal,
             text,
-            station: station.trim(),
             shoulderWaistTarget: parsePositiveDecimal(ratio) ?? prev.goal.shoulderWaistTarget,
             updatedAt: new Date().toISOString(),
           },
@@ -42,10 +40,6 @@ function GoalForm({ onDone }: { onDone: () => void }) {
         onDone()
       }}
     >
-      <label className="block text-xs text-muted">
-        תחנה נוכחית
-        <input value={station} onChange={(e) => setStation(e.target.value)} className="mt-1 field" />
-      </label>
       <div className="grid grid-cols-3 gap-2">
         <label className="block text-xs text-muted">
           משקל יעד (ק״ג)
@@ -105,8 +99,7 @@ export function GoalDefinitionCard() {
         </IconButton>
       }
     >
-      <p className="font-semibold text-text">{coach.goal.station}</p>
-      <dl className="mt-3 grid grid-cols-3 gap-2">
+      <dl className="grid grid-cols-3 gap-2">
         {facts.map(([label, value]) => (
           <div key={label}>
             <dt className="text-xs text-muted">{label}</dt>

@@ -4,10 +4,12 @@
  *
  * Run: npm run verify:coach   (DUMP=1 also prints the whole export)
  */
-import { createOfficialPrograms, SEED_WORKOUT_TEMPLATES } from '../src/data/workouts'
+import { applyBlock3Prescription, createOfficialPrograms, ensureOfficialPlan, isStalePlan, resolveActiveProgramId, SEED_WORKOUT_TEMPLATES } from '../src/data/workouts'
 import { DEFAULT_GOAL, DEFAULT_PROFILE, DEFAULT_MACRO_BULK } from '../src/data/defaults'
 import { exerciseFigureKind } from '../src/components/ExerciseStickmanSvg'
 import { buildBenchmarkCandidates, withBlockBaseline } from '../src/lib/blockCycle'
+import { blockWorkouts, copyAsNewBlock, logBlockNumber, nextBlockNumber, summarizeBlocks } from '../src/lib/blocks'
+import { blockNumberInName, currentWorkoutName, renumberWorkoutNames } from '../src/lib/workoutNames'
 import { bodyLogHistory, isQuarterlyDue, quarterlyDueDate, shoulderWaistRatio, type BodyLogState } from '../src/lib/bodyLog'
 import { createDefaultCoach, cycleWaist, mergeCoach, normalizeCoach, planProgress, outsideVolumeLine, liveHabits } from '../src/lib/coach'
 import { deloadStatus } from '../src/lib/deloadSignals'
@@ -85,7 +87,7 @@ check(
 check('mini-session does not move the sequence', planForDate({ days, logs: [log(today, 'מיני-סשן: עמידת ידיים', [])] }).source === 'sequence')
 
 // --- weight trend
-const ctx = { phaseType: 'bulk' as const, rateMinKg: 0.1, rateMaxKg: 0.25 }
+const ctx = { phaseType: 'bulk' as const, rateMinKg: 0.1, rateMaxKg: 0.2 }
 const weights = (perWeek: [number, number, number]): WeightEntry[] =>
   perWeek.flatMap((kg, w) =>
     Array.from({ length: 7 }, (_, i) => ({ id: `w${w}-${i}`, weightKg: kg, loggedAt: `${daysAgo(w * 7 + i)}T07:00:00.000Z` }) as WeightEntry),
@@ -147,8 +149,18 @@ check('a merged name suggests the name that replaced it', similarNames('מתח �
 check('an existing or a truly new name gets no suggestion', !similarNames('מתח בנים', known).length && !similarNames('הליכת איכר', known).length)
 
 // --- plan, cycle, measurement rhythm
-check('plan day', planProgress(coach.plan, '2026-12-17').day === 71 && planProgress(coach.plan, '2026-12-17').total === 1180 && planProgress(coach.plan, '2031-01-01').day === 1180)
-check('an older stored cycle keeps its waist limit', normalizeCoach({ cycle: { endWaistMinCm: 81, endBodyFatMinPct: 14 } }).cycle.endWaistCm === 81 && normalizeCoach({ cycle: {} }).plan.station2Date === '2029-12-31')
+check('plan day', planProgress(coach.plan, '2026-12-17').day === 71 && planProgress(coach.plan, '2026-12-17').total === 1361 && planProgress(coach.plan, '2031-01-01').day === 1361)
+// The copy saved by the previous version: its target, dates and pace are replaced once, the user's own lines stay.
+const savedBefore = {
+  goal: { text: 'שורה שלי\nהגודל עולה בתחנות:\n- תחנה 2: 80–83 ק"ג, 2029–2030\nשיטה: 0.10–0.25 ק"ג בשבוע, חיטוב 6–8 שבועות\nתזונה: שלי\n\n### ציוד\nציוד ישן', station: 'תחנה 2', shoulderWaistTarget: 1.6, updatedAt: '2026-12-17T09:00:00.000Z' },
+  plan: { startDate: '2026-10-08', station1Date: '2028-12-31', station2Date: '2029-12-31', updatedAt: '2026-12-17T09:00:00.000Z' },
+  cycle: { baseWaistCm: 77.5, endWaistCm: 81, rateMinKg: 0.1, rateMaxKg: 0.25, nextStep: 'חיטוב קצר 6–8 שבועות' },
+}
+const revised = normalizeCoach(savedBefore)
+check('the saved goal gets the new target and equipment, the rest stays', revised.goal.text.startsWith('שורה שלי\nיעד סופי: 80 ק"ג · 8% שומן') && revised.goal.text.includes('\nתזונה: שלי\n') && revised.goal.text.endsWith('גומיית התנגדות') && !/תחנ|80–83|6–8 שב|0\.25|2029|ציוד ישן/.test(revised.goal.text))
+check('the saved plan and cycle are revised', revised.plan.targetDate === '2030-06-30' && revised.plan.milestoneDate === '2028-12-31' && revised.cycle.rateMaxKg === 0.2 && revised.cycle.endWaistCm === 80 && revised.cycle.baseWaistCm === 77.5)
+const later = normalizeCoach({ ...revised, plan: { ...revised.plan, targetDate: '2030-09-30' }, cycle: { ...revised.cycle, rateMaxKg: 0.3 } })
+check('later edits stay', later.plan.targetDate === '2030-09-30' && later.cycle.rateMaxKg === 0.3 && later.goal.text === revised.goal.text)
 const waists = (...list: [string, number][]) => cycleWaist(list.map(([date, waistCm]) => ({ date, waistCm })), '2026-10-08', 80)
 check('one measurement at 80 does not end the cycle', !waists(['2026-12-17', 78.5], ['2027-01-17', 80]).reached)
 check('two in a row do', waists(['2027-01-17', 80], ['2027-02-17', 80.4]).reached)
@@ -222,7 +234,10 @@ const at = order.map((s) => prompt.indexOf(s))
 check('export sections exist, in the agreed order', at.every((n, i) => n >= 0 && (i === 0 ? n === 0 : n > at[i - 1]!)), at.join(','))
 check('goal text is exported word for word', prompt.includes(coach.goal.text.trim()))
 check('cycle ends by waist only, in two measurements', prompt.includes('תנאי סיום יחיד: מותן 80 ס״מ ומעלה בשתי מדידות רצופות') && !/שומן 14/.test(prompt))
-check('plan and measurement rhythm are exported', /- יום \d+ מתוך 1180 \| 2026-10-08 עד 2029-12-31/.test(prompt) && prompt.includes('כל 3 חודשים: חזה, זרוע, ירך ושוק'))
+check('plan and measurement rhythm are exported', /- יום \d+ מתוך 1361 \| 2026-10-08 עד 2030-06-30/.test(prompt) && prompt.includes('כל 3 חודשים: חזה, זרוע, ירך ושוק'))
+check('pace, policy and equipment are exported', prompt.includes('קצב תקין בעלייה: 0.10–0.20 ק"ג בשבוע') && prompt.split('לא להציע להחליף אימון שלם באמצע בלוק.').length === 3 && prompt.includes('אין מקום לתרגילים עם רגליים ישרות קדימה'))
+check('no old values anywhere', !/תחנ|80–83|8–9%|2029|1,?180|0\.25|6–8 שבועות/.test(prompt), prompt.match(/.*(תחנ|80–83|8–9%|2029|1,?180|0\.25|6–8 שבועות).*/g)?.join(' || '))
+check('short workout names with the block number', prompt.includes('משיכה A3 ← דחיפה A3 ← משיכה B3 ← דחיפה B3 ← משולב 3') && !/דחיפה ורגליים [AB]|משיכה [AB](?!\d)/.test(prompt))
 check('no posing, no 3-phase skeleton', !/פוזינג|Blueprint|210 ימים|פריצה למשקל שיא/.test(prompt))
 check('body fat carries date and weight', /13\.0?% · נמדד \d+\.\d+\.\d{4} ב-71\.3 ק"ג/.test(prompt))
 const current = buildWeeklyCountRows({ setLogs, phaseStart: goal.startDate, target: 4, dayMarks: {}, weekNotes: {}, weekStartsOn: 0 }).find((r) => r.inProgress)!
@@ -270,7 +285,7 @@ check('offline edits, additions and deletions survive, and so do the other devic
 // --- Weight advice pauses after a drop or illness
 const daysBefore = (n: number) => new Date(Date.UTC(2026, 11, 16 - n)).toISOString().slice(0, 10)
 const series = (kg: (daysAgo: number) => number) => Array.from({ length: 35 }, (_, n) => ({ id: String(n), weightKg: kg(n), loggedAt: daysBefore(n) + 'T08:00:00' }))
-const bulk = { phaseType: 'bulk' as const, rateMinKg: 0.1, rateMaxKg: 0.25 }
+const bulk = { phaseType: 'bulk' as const, rateMinKg: 0.1, rateMaxKg: 0.2 }
 const fast = series((n) => 75 - n * 0.07)
 check('two fast weeks in a row give advice with a reason', trendOf(fast, bulk, '2026-12-16').status === 'high' && trendOf(fast, bulk, '2026-12-16').reason.includes('שבועיים ברצף'))
 const oneLowDay = series((n) => (n === 4 ? 72.5 : 75 - n * 0.07))
@@ -282,6 +297,51 @@ check('a drop under 1 kg in the average does not', trendOf(smallDrop, bulk, '202
 const note = (start: string, text: string) => ({ ...bulk, weekNotes: { [start]: { text, updatedAt: start } } })
 check('a sick week in three weeks pauses advice', trendOf(fast, note('2026-11-29', 'הייתי חולה'), '2026-12-16').status === 'rebound')
 check('an old sick week or another note does not', trendOf(fast, note('2026-11-01', 'חולה'), '2026-12-16').status === 'high' && trendOf(fast, note('2026-11-29', 'עבודה, חומוס'), '2026-12-16').status === 'high')
+
+// --- workout names and blocks
+check('old Block 3 names become the short ones, others stay', currentWorkoutName('דחיפה ורגליים A') === 'דחיפה A3' && currentWorkoutName('משולב') === 'משולב 3' && currentWorkoutName('משיכה 3') === 'משיכה 3' && currentWorkoutName('אימון שחייה') === 'אימון שחייה')
+check('names are renumbered for a new block', same(renumberWorkoutNames(['משיכה A3', 'דחיפה A3', 'משיכה B3', 'דחיפה B3', 'משולב 3'], 4), ['משיכה A4', 'דחיפה A4', 'משיכה B4', 'דחיפה B4', 'משולב 4']) && same(renumberWorkoutNames(['משיכה 2', 'דחיפה 2', 'משיכה 2', 'משולב 2', 'שחייה'], 4), ['משיכה A4', 'דחיפה 4', 'משיכה B4', 'משולב 4', 'שחייה']))
+check('block number in a name', blockNumberInName('משיכה A3') === 3 && blockNumberInName('דחיפה ורגליים 3') === 3 && blockNumberInName('אימון עצמאי') === null)
+const fresh = createOfficialPrograms()
+const before = fresh.map((p) =>
+  p.id !== 'program-block-3'
+    ? { ...p, archivedAt: undefined }
+    : {
+        ...p,
+        rxRev: 7,
+        days: p.days.map((d) => ({
+          ...d,
+          sessions: d.sessions.map((s) => ({
+            ...s,
+            name: s.name.replace('דחיפה ', 'דחיפה ורגליים ').replace(/ ?3$/, ''),
+            exercises: s.exercises.map((e) => (e.name.includes('Archer Pull') ? { ...e, id: 'lsit', name: 'מתח ב-L-Sit (L-Sit Pull-ups)' } : { ...e, notes: 'הערה שלי' })).reverse(),
+          })),
+        })),
+      },
+)
+const migratedPlan = applyBlock3Prescription({ programs: before, templates: SEED_WORKOUT_TEMPLATES, activeProgramId: 'program-block-3' })
+const b3 = migratedPlan.programs.find((p) => p.id === 'program-block-3')!
+const was = before.find((p) => p.id === 'program-block-3')!
+check('rev 8 renames the workouts', b3.days.flatMap((d) => d.sessions.map((s) => s.name)).join() === 'משיכה A3,דחיפה A3,משיכה B3,דחיפה B3,משולב 3')
+check('rev 8 swaps only L-Sit for Archer 3 × 4–6, in place', b3.days.every((d, i) => d.sessions.every((s, j) => s.exercises.every((e, k) => { const old = was.days[i]!.sessions[j]!.exercises[k]!; return old.id === 'lsit' ? e.name === 'מתח קשת (Archer Pull-ups)' && e.sets === 3 && e.reps === '4–6' && e.rest === '2 דקות' && e.defaultSets?.every((x) => x.reps === 4 && x.weightKg === null) : same(e, old) }))))
+check('rev 8 runs once', applyBlock3Prescription(migratedPlan).changed === false)
+check('a deleted block is not recreated, the open block stays active', !isStalePlan({ programs: [b3], templates: SEED_WORKOUT_TEMPLATES }) && ensureOfficialPlan({ programs: [b3], templates: [], activeProgramId: b3.id }).programs.length === 1 && resolveActiveProgramId({ programs: [b3, { ...b3, id: 'new' }], templates: [], activeProgramId: 'new' }) === 'new')
+const blockLogs = [
+  { ...log('2026-09-27', 'משיכה 2', [['מתח בנים', [[10, 5]]]]), programId: 'program-block-1', programName: 'בלוק 1' },
+  { ...log('2026-10-20', 'משיכה 2', [['מתח בנים', [[25, 2], [20, 4]]]]), programId: 'program-block-2', programName: 'בלוק 2' },
+  { ...log('2026-11-10', 'משיכה 2', [['מתח בנים', [[22.5, 3]]]]), programId: 'program-block-2', programName: 'בלוק 2' },
+  log('2026-12-13', 'משיכה 3', [['מתח בנים', [[27.5, 2]]]]),
+]
+const archive = summarizeBlocks({ programs: migratedPlan.programs, activeProgramId: 'program-block-3', logs: blockLogs, tree })
+const second = archive.find((b) => b.number === 2)!
+const pullup = [...second.records.values()].find((r) => r.name === 'מתח בנים')
+check('archive: the name decides the block, dates from the logs', logBlockNumber(blockLogs[0]!) === 2 && archive.map((b) => b.number).join() === '3,2,1' && second.workoutCount === 3 && second.startDate === '2026-09-27' && second.endDate === '2026-11-10' && archive[2]!.workoutCount === 0)
+check('archive: last weight and best', pullup?.last.weightKg === 22.5 && pullup.best.weightKg === 25)
+check('archive: a workout that repeats in the week appears once', blockWorkouts(second.program).length === 3)
+const four = copyAsNewBlock(b3, { id: 'p4', number: nextBlockNumber(migratedPlan.programs, blockLogs), title: '' }, { stored: {}, logs: blockLogs })
+const opened4 = four.days.flatMap((d) => d.sessions).find((s) => s.name === 'משיכה A4')?.exercises.find((e) => e.name === 'מתח בנים')
+check('run again: Block 4 with fresh ids and the latest weights', four.name === 'בלוק 4' && !four.archivedAt && opened4?.defaultSets?.[0]?.weightKg === 27.5, JSON.stringify(opened4?.defaultSets))
+check('a new block starts from its first workout', dayWorkoutName(planForDate({ days: four.days, logs: blockLogs }).day!) === dayWorkoutName(sequenceDays(four.days)[0]!))
 
 if (process.env.DUMP) console.log(`\n${prompt}`)
 console.log(failures ? `\n${failures} check(s) failed` : '\nall checks passed')

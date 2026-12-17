@@ -21,7 +21,7 @@ export const DEFAULT_PHASE_DAYS = 210
 export const DEFAULT_MASTER_DAYS = 480
 export const DEFAULT_PHASE_TARGET_KG = 77
 export const DEFAULT_PHASE_START_KG = 71
-export const DEFAULT_PHASE_NAME = 'מחזור 1: מסה נקייה'
+export const DEFAULT_PHASE_NAME = 'עלייה איטית'
 export const DEFAULT_MASTER_NAME = 'גוף אל יווני'
 export const DEFAULT_TOTAL_PHASES = 3
 /** Weekly base target; the bonus workout on top lives in the training cycle. */
@@ -524,6 +524,10 @@ export type WorkoutProgram = {
   planVersion?: number
   /** Block 3 prescription migration revision (see BLOCK3_RX_REV in data/workouts). */
   rxRev?: number
+  /** Number, title and dates. A block without them derives its number from its name and its dates from the logs. */
+  block?: { number: number; title: string; startDate: string | null; endDate: string | null }
+  /** Set when the block is over: saved weights of later blocks no longer change its plan. */
+  archivedAt?: string
 }
 
 export type DayPlan =
@@ -725,18 +729,21 @@ function finitePositive(value: unknown, fallback: number): number {
 /**
  * Goal migration rev 2 (2026-12-16): weekly target 4 + bonus instead of 5, body
  * fat target 10% instead of 9%, and the cycle name instead of the old 3-phase plan.
+ * Rev 3 (2026-12-17): the final target is 80 kg at 8%.
  */
-const GOAL_PLAN_REV = 2
+const GOAL_PLAN_REV = 3
 /** Earlier seeded names of the first cycle; a name the user typed is never touched. */
-const PREVIOUS_PHASE_NAMES: readonly string[] = ['מסה נקייה ומואצת', 'מחזור 1 — מסה נקייה איטית']
+const PREVIOUS_PHASE_NAMES: readonly string[] = ['מסה נקייה ומואצת', 'מחזור 1 — מסה נקייה איטית', 'מחזור 1: מסה נקייה']
 
 export function normalizeGoal(input: Partial<GoalSettings> | null | undefined): GoalSettings {
   const goal =
     input && (input.planRev ?? 0) < GOAL_PLAN_REV
       ? {
           ...input,
-          weeklyWorkoutTarget: input.weeklyWorkoutTarget === 5 ? 4 : input.weeklyWorkoutTarget,
-          masterTargetBodyFatPct: input.masterTargetBodyFatPct === 9 ? 10 : input.masterTargetBodyFatPct,
+          weeklyWorkoutTarget:
+            (input.planRev ?? 0) < 2 && input.weeklyWorkoutTarget === 5 ? 4 : input.weeklyWorkoutTarget,
+          masterTargetWeightKg: 80,
+          masterTargetBodyFatPct: 8,
         }
       : input
   const phaseName = goal?.phaseName?.trim()
@@ -752,7 +759,7 @@ export function normalizeGoal(input: Partial<GoalSettings> | null | undefined): 
     masterStartDate: goal?.masterStartDate || start,
     masterTotalDays: finitePositive(goal?.masterTotalDays, DEFAULT_MASTER_DAYS),
     masterTargetWeightKg: goal?.masterTargetWeightKg ?? 80,
-    masterTargetBodyFatPct: goal?.masterTargetBodyFatPct ?? 10,
+    masterTargetBodyFatPct: goal?.masterTargetBodyFatPct ?? 8,
     masterName: goal?.masterName?.trim() || DEFAULT_MASTER_NAME,
     phaseName: !phaseName || PREVIOUS_PHASE_NAMES.includes(phaseName) ? DEFAULT_PHASE_NAME : phaseName,
     phaseNumber: Math.max(1, Math.round(finitePositive(goal?.phaseNumber, 1))),
@@ -814,37 +821,6 @@ export function navyBodyFatValidationMessage(
   }
   if (calcMaleNavyBodyFatPct(waistCm, neckCm, heightCm) == null) {
     return 'לא ניתן לחשב אחוז שומן מהמדידות שהוזנו.'
-  }
-  return null
-}
-
-function positiveKg(value: unknown): number | null {
-  const n = Number(value)
-  return Number.isFinite(n) && n > 0 ? n : null
-}
-
-/** Most recent logged weigh-in. Falls back to extras (measurements) then explicit kg values. */
-export function latestWeighInKg(
-  weightLogs: Array<{ weightKg?: number | null; loggedAt?: string }>,
-  extras: Array<{ weightKg?: number | null; recordedAt?: string }> = [],
-  fallbacks: Array<number | null | undefined> = [],
-): number | null {
-  const rows: { at: string; kg: number }[] = []
-  for (const entry of weightLogs) {
-    const kg = positiveKg(entry.weightKg)
-    if (kg == null) continue
-    rows.push({ at: entry.loggedAt || '', kg })
-  }
-  for (const extra of extras) {
-    const kg = positiveKg(extra.weightKg)
-    if (kg == null) continue
-    rows.push({ at: extra.recordedAt || '', kg })
-  }
-  rows.sort((a, b) => a.at.localeCompare(b.at))
-  if (rows.length) return rows.at(-1)!.kg
-  for (const fallback of fallbacks) {
-    const kg = positiveKg(fallback)
-    if (kg != null) return kg
   }
   return null
 }

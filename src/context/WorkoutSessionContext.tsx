@@ -61,6 +61,7 @@ import type { WorkoutMeta } from '../lib/coach'
 import { resolveExerciseAlias } from '../lib/exerciseAliases'
 import { isSupabaseConfigured } from '../lib/supabase'
 import { isMiniSession } from '../lib/trainingSequence'
+import { programBlockNumber } from '../lib/blocks'
 import { useAppData } from './AppDataContext'
 
 type WorkoutSessionValue = {
@@ -483,7 +484,7 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
         id: uid(),
         programId: activeProgram.id,
         programName: activeProgram.name,
-        blockNumber: deriveBlockNumber(activeProgram.id, activeProgram.name),
+        blockNumber: programBlockNumber(activeProgram),
         dayId: source.dayId || activeProgram.days[0]?.id || '',
         dayNumber: source.dayNumber || 1,
         workoutName: source.name,
