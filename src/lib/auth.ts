@@ -11,11 +11,6 @@ import { useSyncExternalStore } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { isSupabaseConfigured, supabase } from './supabase'
 
-/**
- * Open until the owner's account exists: shows "create account", and lets a
- * device continue without signing in. Turned off once the account is set up.
- */
-export const ACCOUNT_SETUP = true
 export const MIN_PASSWORD_LENGTH = 8
 
 type KnownUser = { id: string; email: string }
@@ -102,15 +97,11 @@ function messageFor(error: { message: string; code?: string; status?: number; na
   if (error.name === 'AuthRetryableFetchError' || /fetch|network/i.test(text)) return 'אין חיבור לענן. בדוק את הרשת ונסה שוב.'
   if (/invalid.*credentials/i.test(text)) return 'המייל או הסיסמה שגויים.'
   if (/not.confirmed/i.test(text)) return 'המייל עוד לא אושר. פתח את ההודעה שקיבלת, לחץ על הקישור שבה ונסה שוב.'
-  if (/signup.*disabled|signups? not allowed/i.test(text)) return 'ההרשמה סגורה.'
-  if (/already.*(registered|exists)/i.test(text)) return EXISTS
   if (/rate.?limit|security purposes/i.test(text)) return 'נשלחו יותר מדי בקשות. נסה שוב בעוד כמה דקות.'
   if (/same.password|different from the old/i.test(text)) return 'הסיסמה החדשה צריכה להיות שונה מהקודמת.'
   if (/weak|password should/i.test(text)) return `הסיסמה חלשה מדי. בחר סיסמה ארוכה יותר, עם אותיות ומספרים.`
   return `הפעולה נכשלה: ${error.message}`
 }
-
-const EXISTS = 'כבר יש חשבון עם המייל הזה. התחבר, או לחץ על "שכחתי סיסמה" כדי לבחור סיסמה חדשה.'
 
 /** `error` in Hebrew, or null when it worked. */
 type Result = { error: string | null }
@@ -121,20 +112,6 @@ export async function signIn(email: string, password: string): Promise<Result> {
   if (!supabase) return NOT_CONFIGURED
   const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
   return { error: error ? messageFor(error) : null }
-}
-
-/** `confirm`: a confirmation email was sent and has to be opened first. */
-export async function signUp(email: string, password: string): Promise<Result & { confirm: boolean }> {
-  if (!supabase) return { ...NOT_CONFIGURED, confirm: false }
-  const { data, error } = await supabase.auth.signUp({
-    email: email.trim(),
-    password,
-    options: { emailRedirectTo: `${location.origin}/` },
-  })
-  if (error) return { error: messageFor(error), confirm: false }
-  // Supabase answers like this, without an email, when the address is taken.
-  if (data.user && !data.user.identities?.length) return { error: EXISTS, confirm: false }
-  return { error: null, confirm: !data.session }
 }
 
 export async function sendPasswordReset(email: string): Promise<Result> {
@@ -150,11 +127,6 @@ export async function saveNewPassword(password: string): Promise<Result> {
   if (error) return { error: messageFor(error) }
   set({ recovery: false, view: 'open' })
   return { error: null }
-}
-
-/** Only while ACCOUNT_SETUP: opens the app for this visit. */
-export function continueWithoutAccount(): void {
-  if (ACCOUNT_SETUP) set({ view: 'open', error: null })
 }
 
 /** Signs out this device only. The data stored on it stays. */

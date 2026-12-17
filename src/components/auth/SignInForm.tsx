@@ -1,12 +1,11 @@
 import { useState } from 'react'
-import { ACCOUNT_SETUP, MIN_PASSWORD_LENGTH, saveNewPassword, sendPasswordReset, signIn, signUp } from '../../lib/auth'
+import { MIN_PASSWORD_LENGTH, saveNewPassword, sendPasswordReset, signIn } from '../../lib/auth'
 import { Button } from '../ui/button'
 
-type Mode = 'signin' | 'signup' | 'forgot' | 'new-password'
+type Mode = 'signin' | 'forgot' | 'new-password'
 
 const SUBMIT: Record<Mode, string> = {
   signin: 'התחברות',
-  signup: 'יצירת חשבון',
   forgot: 'שליחת קישור לאיפוס',
   'new-password': 'שמירת הסיסמה',
 }
@@ -19,7 +18,7 @@ function ModeLink({ onClick, children }: { onClick: () => void; children: string
   )
 }
 
-/** Email and password: sign in, create the account, or reset a forgotten password. */
+/** Email and password: sign in, or reset a forgotten password. */
 export function SignInForm({
   recovery = false,
   email: initialEmail = '',
@@ -53,13 +52,6 @@ export function SignInForm({
         const res = await sendPasswordReset(email)
         if (res.error) setError(res.error)
         else setNotice('אם יש חשבון עם המייל הזה, נשלח אליו קישור. פתח אותו ובחר סיסמה חדשה.')
-      } else if (mode === 'signup') {
-        const res = await signUp(email, password)
-        if (res.error) setError(res.error)
-        else if (res.confirm) {
-          setMode('signin')
-          setNotice('נשלח אליך מייל. לחץ על הקישור שבו, חזור לכאן והתחבר עם אותה סיסמה.')
-        } else onSignedIn?.()
       } else {
         const res = mode === 'signin' ? await signIn(email, password) : await saveNewPassword(password)
         if (res.error) setError(res.error)
@@ -70,7 +62,7 @@ export function SignInForm({
     }
   }
 
-  const choosing = mode === 'signup' || mode === 'new-password'
+  const choosing = mode === 'new-password'
   return (
     <form
       className="w-full space-y-3 text-right"
@@ -126,10 +118,7 @@ export function SignInForm({
       {mode === 'new-password' ? null : (
         <div className="flex flex-wrap justify-between gap-x-2">
           {mode === 'signin' ? (
-            <>
-              <ModeLink onClick={() => go('forgot')}>שכחתי סיסמה</ModeLink>
-              {ACCOUNT_SETUP ? <ModeLink onClick={() => go('signup')}>יצירת חשבון</ModeLink> : null}
-            </>
+            <ModeLink onClick={() => go('forgot')}>שכחתי סיסמה</ModeLink>
           ) : (
             <ModeLink onClick={() => go('signin')}>חזרה להתחברות</ModeLink>
           )}

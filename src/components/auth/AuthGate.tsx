@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Loader2 } from 'lucide-react'
-import { ACCOUNT_SETUP, continueWithoutAccount, useAuth } from '../../lib/auth'
+import { useAuth } from '../../lib/auth'
 import { SignInForm } from './SignInForm'
 
 /** Nothing of the app is mounted (and nothing is synced) before sign-in. */
@@ -21,11 +21,6 @@ export function AuthGate({ children }: { children: ReactNode }) {
             </p>
           ) : null}
           <SignInForm recovery={recovery} email={user?.email} />
-          {ACCOUNT_SETUP && !recovery ? (
-            <button type="button" onClick={continueWithoutAccount} className="min-h-11 px-2 text-sm text-muted underline">
-              אחר כך, להיכנס בלי להתחבר
-            </button>
-          ) : null}
         </>
       )}
     </main>
