@@ -3,6 +3,7 @@ import { useAppData } from '../../context/AppDataContext'
 import { useWorkoutSession } from '../../context/WorkoutSessionContext'
 import type { WorkoutDay } from '../../lib/types'
 import { dayAllExercises } from '../../lib/types'
+import { isMiniSession } from '../../lib/trainingSequence'
 import { estimatedCaloriesForDay } from '../../lib/weekPlan'
 import { Button } from '../ui/button'
 
@@ -48,7 +49,7 @@ export function DayPlanSelect({ day }: { day: WorkoutDay }) {
         <option value="empty">ריק (לא נבחר אימון)</option>
         <option value="rest">יום מנוחה</option>
         <optgroup label="מהספרייה">
-          {workoutTemplates.map((t) => (
+          {workoutTemplates.filter((t) => !isMiniSession(t.name) || t.id === value).map((t) => (
             <option key={t.id} value={t.id}>
               {t.name}
             </option>
@@ -67,12 +68,9 @@ export function DayPlanSelect({ day }: { day: WorkoutDay }) {
 export function StartWorkoutButton({
   day,
   className = '',
-  minimal = false,
 }: {
   day: WorkoutDay
   className?: string
-  /** Starts the minimum version (first exercises only). */
-  minimal?: boolean
 }) {
   const { workoutTemplates } = useAppData()
   const { activeWorkout, startFlexibleWorkout } = useWorkoutSession()
@@ -81,10 +79,10 @@ export function StartWorkoutButton({
   const isThisDay = activeWorkout?.dayId === day.id
   const otherActive = !!activeWorkout && !isThisDay
 
-  if (day.isRest || !hasExercises || (minimal && activeWorkout)) return null
+  if (day.isRest || !hasExercises) return null
   return (
     <Button
-      variant={minimal ? 'surface' : 'accent'}
+      variant="accent"
       className={className}
       onClick={() =>
         startFlexibleWorkout({
@@ -92,14 +90,13 @@ export function StartWorkoutButton({
           exercises,
           dayId: day.id,
           dayNumber: day.dayNumber,
-          estimatedCalories: minimal ? null : estimatedCaloriesForDay(day, workoutTemplates),
-          minimal,
+          estimatedCalories: estimatedCaloriesForDay(day, workoutTemplates),
         })
       }
       title={otherActive ? 'יש אימון פעיל אחר — הוא ייפתח' : undefined}
     >
-      {minimal ? null : <Play className="size-3.5" strokeWidth={2} />}
-      {minimal ? 'גרסת מינימום' : isThisDay ? 'המשך אימון' : otherActive ? 'לאימון הפעיל' : 'התחל עכשיו'}
+      <Play className="size-3.5" strokeWidth={2} />
+      {isThisDay ? 'המשך אימון' : otherActive ? 'לאימון הפעיל' : 'התחל עכשיו'}
     </Button>
   )
 }

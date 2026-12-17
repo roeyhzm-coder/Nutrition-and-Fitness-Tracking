@@ -13,8 +13,6 @@ import {
   X,
 } from 'lucide-react'
 import { useWorkoutSession, type WorkoutExtras } from '../../context/WorkoutSessionContext'
-import { LOW_ENERGY_RULE, MINIMAL_EXERCISE_COUNT } from '../../lib/sequenceRules'
-import { isMiniSession } from '../../lib/trainingSequence'
 import { plausibleElapsedMin } from '../../lib/workoutDuration'
 import { useAppData } from '../../context/AppDataContext'
 import { useSkillStageActions } from '../skills/useSkillTree'
@@ -596,7 +594,7 @@ type TrackerPanelProps = {
 }
 
 function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
-  const { activeWorkout, moveActiveExercise, replaceActiveExercise, setMinimalVersion } = useWorkoutSession()
+  const { activeWorkout, moveActiveExercise, replaceActiveExercise } = useWorkoutSession()
   const { skillTree, saveWorkoutExerciseOrder, activeProgram, swapPlanExercise, persistExerciseDefaults } =
     useAppData()
   const swapMemory = useExerciseSwap()
@@ -607,13 +605,7 @@ function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
   const { advanceStage } = useSkillStageActions()
   const workout = activeWorkout!
   const elapsed = useElapsed(workout.startedAt)
-  const minimal = workout.minimal === true
-  // Minimum version: the first exercises, plus anything that already has a done set.
-  const visible = workout.exercises.flatMap((e, i) =>
-    !minimal || i < MINIMAL_EXERCISE_COUNT || e.sets.some((s) => s.done) ? [i] : [],
-  )
-  const visibleKey = visible.join(',')
-  const allSets = visible.flatMap((i) => workout.exercises[i]!.sets)
+  const allSets = workout.exercises.flatMap((e) => e.sets)
   const [jointPain, setJointPain] = useState(false)
   const [jointArea, setJointArea] = useState('')
   const [manualDuration, setManualDuration] = useState('')
@@ -654,19 +646,13 @@ function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
     [exerciseIdsKey],
   )
 
-  const visibleIds = useMemo(
-    () => (visibleKey ? visibleKey.split(',').map((i) => sortableIds[Number(i)]!) : []),
-    [visibleKey, sortableIds],
-  )
-
   const onDropReorder = useCallback(
     (from: number, to: number) => {
       if (from === to) return
-      const order = visibleKey.split(',').map(Number)
-      moveActiveExercise(order[from] ?? from, order[to] ?? to)
+      moveActiveExercise(from, to)
       showOrderAskToast()
     },
-    [moveActiveExercise, showOrderAskToast, visibleKey],
+    [moveActiveExercise, showOrderAskToast],
   )
 
   useEffect(
@@ -810,39 +796,16 @@ function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
               style={{ width: `${allSets.length ? (doneSets / allSets.length) * 100 : 0}%` }}
             />
           </div>
-          <div className="mt-1 flex items-center justify-between gap-2">
-            <p className="text-[11px] text-muted">
+            <p className="mt-1 text-[11px] text-muted">
               {doneSets} / {allSets.length} סטים בוצעו
             </p>
-            {workout.exercises.length > MINIMAL_EXERCISE_COUNT && !isMiniSession(workout.workoutName) ? (
-              <button
-                type="button"
-                aria-pressed={minimal}
-                onClick={() => setMinimalVersion(!minimal)}
-                className={[
-                  'min-h-8 rounded-full px-3 text-[11px] font-bold transition',
-                  minimal ? 'bg-amber-500 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200',
-                ].join(' ')}
-              >
-                {minimal ? 'חזרה לאימון מלא' : 'גרסת מינימום'}
-              </button>
-            ) : null}
-          </div>
         </header>
       </div>
 
       <main className="no-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
-        <SortableList ids={visibleIds} onMove={onDropReorder}>
+        <SortableList ids={sortableIds} onMove={onDropReorder}>
           <ul className="mx-auto max-w-3xl space-y-4 px-4 pt-5 pb-40">
-            {minimal ? (
-              <li className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-900">
-                <p className="font-bold">
-                  גרסת מינימום: {MINIMAL_EXERCISE_COUNT} התרגילים הראשונים, כ-25 דק׳. נספר כאימון שבוצע.
-                </p>
-                <p className="mt-1">{LOW_ENERGY_RULE}</p>
-              </li>
-            ) : null}
-            {visible.map((i) => [workout.exercises[i]!, i] as const).map(([ex, i]) => (
+            {workout.exercises.map((ex, i) => (
               <ExerciseBlock
                 key={sortableIds[i]}
                 exercise={ex}

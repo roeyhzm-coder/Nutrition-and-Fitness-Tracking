@@ -2,10 +2,10 @@ import { useMemo, useState } from 'react'
 import { useAppData } from '../../context/AppDataContext'
 import {
   parseDecimal,
-  parseInteger,
   parsePositiveDecimal,
 } from '../../lib/numericInput'
 import { useTodayKey } from '../../hooks/useTodayKey'
+import { shiftDateKey } from '../../lib/aiCheckin'
 import { CYCLE_NAME } from '../../lib/coach'
 import { sevenDayAverage } from '../../lib/weightAnalytics'
 import { summarizePhase } from '../../lib/phaseHistory'
@@ -18,12 +18,14 @@ import { NumericInput } from '../ui/NumericInput'
 type FinishPhaseModalProps = {
   open: boolean
   onClose: () => void
+  /** Phase picked for the new cycle; by default a cut follows a bulk. */
+  nextPhase?: Phase
 }
 
 type Form = {
   phase: Phase
   phaseName: string
-  totalDays: string
+  targetEndDate: string
   targetWeightKg: string
   targetBodyFatPct: string
 } & Record<keyof MacroTargets, string>
@@ -35,7 +37,7 @@ const MACRO_FIELDS: ReadonlyArray<[keyof MacroTargets, string]> = [
   ['fats', 'שומן (ג׳)'],
 ]
 
-const DURATION_PRESETS = [28, 35, 42, 210]
+const DURATION_PRESETS = [28, 35, 42, 189]
 
 const inputClass = 'mt-1 field'
 
@@ -47,7 +49,7 @@ function parseOptional(raw: string) {
   return parsePositiveDecimal(raw)
 }
 
-export function FinishPhaseModal({ open, onClose }: FinishPhaseModalProps) {
+export function FinishPhaseModal({ open, onClose, nextPhase }: FinishPhaseModalProps) {
   const {
     phase,
     goal,
@@ -60,6 +62,9 @@ export function FinishPhaseModal({ open, onClose }: FinishPhaseModalProps) {
     bodyLogHistory,
   } = useAppData()
   const today = useTodayKey()
+  const openingPhase = nextPhase ?? (phase === 'bulk' ? 'cut' : 'bulk')
+  /** A cut or a maintenance is short; a bulk gets the length of the first one. */
+  const suggestedEnd = (next: Phase) => shiftDateKey(today, next === 'bulk' ? 189 : 35)
   const average = useMemo(() => sevenDayAverage(weightLogs, today).avg, [weightLogs, today])
   const [error, setError] = useState('')
 
@@ -72,9 +77,10 @@ export function FinishPhaseModal({ open, onClose }: FinishPhaseModalProps) {
         weightLogs,
         foodLogs,
         cycleStartWeightKg: coach.cycle.startWeightKg,
+        cycleTargetEndDate: coach.cycle.targetEndDate,
         bodyLog: bodyLogHistory,
       }),
-    [phase, goal, macroTargets, weightLogs, foodLogs, coach.cycle.startWeightKg, bodyLogHistory],
+    [phase, goal, macroTargets, weightLogs, foodLogs, coach.cycle.startWeightKg, coach.cycle.targetEndDate, bodyLogHistory],
   )
 
   /** A cut takes off 2–2.5 kg; the next bulk is one 5 kg step, up to the final goal. */
@@ -89,8 +95,7 @@ export function FinishPhaseModal({ open, onClose }: FinishPhaseModalProps) {
     return {
       phase: next,
       phaseName: '',
-      // A cut is short (4–6 weeks); a bulk runs until its target weight.
-      totalDays: next === 'cut' ? '35' : String(goal.totalDays || 210),
+      targetEndDate: suggestedEnd(next),
       targetWeightKg: suggestedTarget(next),
       targetBodyFatPct: '',
       calories: String(m.calories),
@@ -100,15 +105,13 @@ export function FinishPhaseModal({ open, onClose }: FinishPhaseModalProps) {
     }
   }
 
-  const [form, setForm] = useState<Form>(() =>
-    initialForm(phase === 'bulk' ? 'cut' : 'bulk'),
-  )
+  const [form, setForm] = useState<Form>(() => initialForm(openingPhase))
   const [wasOpen, setWasOpen] = useState(open)
   if (open !== wasOpen) {
     setWasOpen(open)
     if (open) {
       setError('')
-      setForm(initialForm(phase === 'bulk' ? 'cut' : 'bulk'))
+      setForm(initialForm(openingPhase))
     }
   }
 
@@ -118,7 +121,7 @@ export function FinishPhaseModal({ open, onClose }: FinishPhaseModalProps) {
       ...p,
       phase: next,
       targetWeightKg: suggestedTarget(next),
-      totalDays: next === 'cut' ? '35' : String(goal.totalDays || 210),
+      targetEndDate: suggestedEnd(next),
       calories: String(m.calories),
       protein: String(m.protein),
       carbs: String(m.carbs),
@@ -150,11 +153,12 @@ export function FinishPhaseModal({ open, onClose }: FinishPhaseModalProps) {
           if (average != null && target != null && form.phase === 'cut' && target >= average) {
             return setError('בחיטוב, משקל היעד חייב להיות נמוך מהממוצע הנוכחי.')
           }
+          if (form.targetEndDate <= today) return setError('תאריך היעד חייב להיות אחרי היום.')
           finishPhase({
             phase: form.phase,
             phaseName: form.phaseName.trim() || undefined,
-            totalDays: parseInteger(form.totalDays) || 210,
-            targetWeightKg: target,
+            targetEndDate: form.targetEndDate,
+            targetWeightKg: form.phase === 'maintain' ? null : target,
             targetBodyFatPct: parseOptional(form.targetBodyFatPct),
             macros: {
               calories: parseDecimal(form.calories) ?? 0,
@@ -233,13 +237,13 @@ export function FinishPhaseModal({ open, onClose }: FinishPhaseModalProps) {
             />
           </label>
           <label className="block text-xs text-muted">
-            משך משוער (ימים)
-            <NumericInput
-              decimals={0}
-              value={form.totalDays}
-              onChange={(totalDays) => setForm((p) => ({ ...p, totalDays }))}
-              className={inputClass}
+            תאריך יעד לסיום
+            <input
+              type="date"
               required
+              value={form.targetEndDate}
+              onChange={(e) => setForm((p) => ({ ...p, targetEndDate: e.target.value }))}
+              className={inputClass}
             />
           </label>
           <div className="flex gap-1.5">
@@ -247,31 +251,33 @@ export function FinishPhaseModal({ open, onClose }: FinishPhaseModalProps) {
               <button
                 key={d}
                 type="button"
-                onClick={() => setForm((p) => ({ ...p, totalDays: String(d) }))}
+                onClick={() => setForm((p) => ({ ...p, targetEndDate: shiftDateKey(today, d) }))}
                 className={[
-                  'min-h-11 rounded-2xl px-3 text-xs transition',
-                  form.totalDays === String(d)
+                  'min-h-11 min-w-0 flex-1 rounded-2xl px-1 transition',
+                  form.targetEndDate === shiftDateKey(today, d)
                     ? 'bg-blue-600 text-white'
                     : 'bg-slate-100 text-muted hover:text-text',
                 ].join(' ')}
               >
-                {d} ימים
+                <span className="text-xs">{d / 7} שבועות</span>
               </button>
             ))}
           </div>
 
           <div className="grid grid-cols-2 gap-2">
-            <label className="block text-xs text-muted">
-              משקל יעד (ק״ג)
-              <NumericInput
-                value={form.targetWeightKg}
-                onChange={(targetWeightKg) =>
-                  setForm((p) => ({ ...p, targetWeightKg }))
-                }
-                placeholder="לא צוין"
-                className={inputClass}
-              />
-            </label>
+            {form.phase !== 'maintain' ? (
+              <label className="block text-xs text-muted">
+                משקל יעד (ק״ג)
+                <NumericInput
+                  value={form.targetWeightKg}
+                  onChange={(targetWeightKg) =>
+                    setForm((p) => ({ ...p, targetWeightKg }))
+                  }
+                  placeholder="לא צוין"
+                  className={inputClass}
+                />
+              </label>
+            ) : null}
             <label className="block text-xs text-muted">
               אחוז שומן יעד
               <NumericInput

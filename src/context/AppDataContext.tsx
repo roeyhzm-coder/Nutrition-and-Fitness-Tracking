@@ -96,7 +96,7 @@ import {
   unionBodyMeasurements,
   type BodyMeasurement,
 } from '../lib/bodyMeasurements'
-import { AI_CHECKIN_INTERVAL_DAYS, latestDateKey, readLastAiExportAt, shiftDateKey } from '../lib/aiCheckin'
+import { AI_CHECKIN_INTERVAL_DAYS, daysBetween, latestDateKey, readLastAiExportAt, shiftDateKey } from '../lib/aiCheckin'
 import { blockTimeline } from '../lib/blockCycle'
 import { copyAsNewBlock, programBlockNumber } from '../lib/blocks'
 
@@ -229,6 +229,7 @@ import {
   type CoachState,
   CYCLE_NAME,
   CYCLE_NEXT_STEP,
+  cyclePhase,
 } from '../lib/coach'
 import { sevenDayAverage } from '../lib/weightAnalytics'
 import { resolveExerciseAlias, setApprovedMerges } from '../lib/exerciseAliases'
@@ -237,7 +238,6 @@ type RecipesSyncStatus = 'idle' | 'loading' | 'synced' | 'error'
 
 type AppDataContextValue = {
   phase: Phase
-  setPhase: (phase: Phase) => void
   goal: GoalSettings
   setGoal: (goal: GoalSettings) => void
   /** @deprecated alias of goal */
@@ -495,7 +495,8 @@ type AppDataContextValue = {
 export type NewPhaseInput = {
   phase: Phase
   phaseName?: string
-  totalDays: number
+  /** Hard end date of the cycle (YYYY-MM-DD). */
+  targetEndDate: string
   targetWeightKg: number | null
   targetBodyFatPct: number | null
   startWeightKg?: number | null
@@ -651,7 +652,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   useState(migratePlanTargets)
   useState(migrateWeightSeed)
   const defaults = useMemo(() => createDefaultPrograms(), [])
-  const [phase, setPhaseState] = useLocalStorage<Phase>(
+  const [, setPhaseState] = useLocalStorage<Phase>(
     'tn.phase',
     DEFAULT_PHASE,
   )
@@ -804,6 +805,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     setApprovedMerges(Object.values(state.merges).filter((m) => m.status === 'merged'))
     return state
   }, [coachRaw])
+  // Read from the cycle, never from the saved copy: nutrition and the big plan cannot disagree.
+  const phase = cyclePhase(coach.cycle)
   const updateCoach = useCallback(
     (fn: (prev: CoachState) => CoachState) => {
       setCoachRaw((raw) => fn(normalizeCoach(raw)))
@@ -966,13 +969,6 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 
   const workoutDays = activeProgram?.days ?? []
   const macroTargets = macroPresets[phase]
-
-  const setPhase = useCallback(
-    (next: Phase) => {
-      setPhaseState(next)
-    },
-    [setPhaseState],
-  )
 
   const setMacroTargets = useCallback(
     (targets: MacroTargets) => {
@@ -3167,6 +3163,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
           weightLogs,
           foodLogs,
           cycleStartWeightKg: coach.cycle.startWeightKg,
+          cycleTargetEndDate: coach.cycle.targetEndDate,
           cycleTargetWeightKg: phase === 'maintain' ? undefined : coach.cycle.targetWeightKg,
           bodyLog: bodyLogHistory,
         }),
@@ -3188,6 +3185,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
             ...prev.cycle,
             startWeightKg,
             targetWeightKg: next.targetWeightKg ?? startWeightKg,
+            targetEndDate: next.targetEndDate,
             nextStep: CYCLE_NEXT_STEP[next.phase],
             updatedAt,
           },
@@ -3196,7 +3194,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       setGoal({
         ...goal,
         startDate: localDateKey(),
-        totalDays: Math.max(1, Math.round(next.totalDays) || 1),
+        totalDays: Math.max(1, daysBetween(localDateKey(), next.targetEndDate)),
         targetWeightKg: next.targetWeightKg,
         targetBodyFatPct: next.targetBodyFatPct,
         phaseName: next.phaseName?.trim() || CYCLE_NAME[next.phase],
@@ -3213,6 +3211,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       foodLogs,
       coach.cycle.startWeightKg,
       coach.cycle.targetWeightKg,
+      coach.cycle.targetEndDate,
       bodyLogHistory,
       updateCoach,
       setPhaseHistory,
@@ -3270,7 +3269,6 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const value = useMemo(
     () => ({
       phase,
-      setPhase,
       goal,
       setGoal,
       process: goal,
@@ -3394,7 +3392,6 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     }),
     [
       phase,
-      setPhase,
       goal,
       setGoal,
       macroPresets,

@@ -111,7 +111,6 @@ type WorkoutSessionValue = {
    */
   replaceActiveExercise: (exIndex: number, next: Omit<Exercise, 'id'>) => void
   /** Minimum version: only the first exercises are shown; the log is marked as such. */
-  setMinimalVersion: (minimal: boolean) => void
   finishWorkout: (extras?: WorkoutExtras) => WorkoutLog | null
   cancelWorkout: () => void
   workoutLogs: WorkoutLog[]
@@ -122,8 +121,6 @@ type WorkoutSessionValue = {
 export type WorkoutExtras = Partial<Pick<WorkoutMeta, 'jointPain' | 'jointArea' | 'durationMin'>>
 
 export type FlexibleWorkoutSource = {
-  /** Start in the minimum version. */
-  minimal?: boolean
   name: string
   exercises: Exercise[]
   dayId?: string
@@ -504,7 +501,6 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
         estimatedCalories: calories,
         exercises,
         ...(source.dayId ? { linkedDayId: source.dayId } : {}),
-        ...(source.minimal ? { minimal: true } : {}),
       })
     },
     [activeWorkout, activeProgram, exerciseDefaults, workoutLogs, skillTree, setActiveWorkout],
@@ -772,13 +768,6 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
     [persistExerciseNote, setActiveWorkout],
   )
 
-  const setMinimalVersion = useCallback(
-    (minimal: boolean) => {
-      setActiveWorkout((prev) => (prev ? { ...prev, minimal } : prev))
-    },
-    [setActiveWorkout],
-  )
-
   const finishWorkout = useCallback((extras: WorkoutExtras = {}) => {
     if (!activeWorkout) return null
     const completedAt = new Date().toISOString()
@@ -798,7 +787,7 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
     if (!exercises.length) return null
 
     const performedOn = activeWorkout.performedOn || localDateKey()
-    const { linkedDayId, minimal, ...session } = activeWorkout
+    const { linkedDayId, ...session } = activeWorkout
     void linkedDayId
     const log: WorkoutLog = {
       ...session,
@@ -813,13 +802,13 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
     setWorkoutLogs((prev) => [...prev, log])
     void uploadLogs([log])
     const meta: WorkoutMeta = {
-      minimal: minimal === true,
+      minimal: false,
       jointPain: extras.jointPain ?? null,
       jointArea: extras.jointPain ? (extras.jointArea ?? '').trim() : '',
       durationMin: extras.durationMin ?? null,
       updatedAt: completedAt,
     }
-    if (meta.minimal || meta.jointPain != null || meta.durationMin != null) {
+    if (meta.jointPain != null || meta.durationMin != null) {
       updateCoach((prev) => ({ ...prev, workoutMeta: { ...prev.workoutMeta, [log.id]: meta } }))
     }
     setActiveWorkout(null)
@@ -894,7 +883,6 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
       reorderActiveExercises,
       moveActiveExercise,
       replaceActiveExercise,
-      setMinimalVersion,
       finishWorkout,
       cancelWorkout,
       workoutLogs,
@@ -917,7 +905,6 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
       reorderActiveExercises,
       moveActiveExercise,
       replaceActiveExercise,
-      setMinimalVersion,
       finishWorkout,
       cancelWorkout,
       workoutLogs,

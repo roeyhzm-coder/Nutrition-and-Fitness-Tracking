@@ -39,7 +39,6 @@ import type { BodyMeasurement } from './bodyMeasurements'
 import { extractBodyMeasurementsHistory } from './bodyMeasurements'
 import {
   buildRelativeWeeklyConsistency,
-  currentWeekNumber,
   startOfCalendarWeek,
   type ConsistencyDayMarks,
   type ConsistencyWeekNotes,
@@ -52,6 +51,8 @@ import type { SkillTreeState } from './skillTree'
 import { formatSkillTreeSection } from './skillTreeExport'
 import {
   formatBodyLogSection,
+  measuresByBlock,
+  type BlockPeriod,
   formatDatedFat,
   latestBodyStats,
   type BodyLogEntry,
@@ -67,7 +68,10 @@ import { buildStrengthRowsFromLogs, formatStrengthDelta } from './blockStrength'
 import { ANTAGONIST_CUES } from './antagonistPosing'
 import {
   CYCLE_MIN_WEIGH_INS,
+  PACE_TOLERANCE_KG,
+  cyclePace,
   cycleProgress,
+  type CyclePace,
   formatHabitsSection,
   livePhotos,
   PLAN_MILESTONE,
@@ -77,9 +81,9 @@ import {
 } from './coach'
 import { formatDeloadSection } from './deloadSchedule'
 import { LOW_ENERGY_RULE } from './sequenceRules'
+import { formatFocusSessionsSection, restDayFocusSessions } from './focusSessions'
 import {
   dayWorkoutName,
-  isMiniSession,
   MAX_TRAINING_STREAK,
   planForDate,
   sequenceDays,
@@ -119,12 +123,13 @@ function cycleWeights({ coach, weightLogs }: AiExportInput): string {
 function cycleDirective(input: AiExportInput): string {
   const { cycle } = input.coach
   const target = `${cycle.targetWeightKg.toFixed(1)} ק"ג`
+  const until = `תאריך היעד הקבוע הוא ${cycle.targetEndDate}`
   const now =
     input.phase === 'bulk'
-      ? `המחזור הנוכחי הוא עלייה איטית, ${cycle.startWeightKg.toFixed(1)} ➔ ${target}. הוא מסתיים כשממוצע 7 הימים מגיע ל-${target}. אחריו חיטוב קצר של 4–6 שבועות (ירידה של 2–2.5 ק"ג), ואז עלייה איטית חדשה, מדרגה אחת גבוה יותר`
+      ? `המחזור הנוכחי הוא עלייה איטית, ${cycle.startWeightKg.toFixed(1)} ➔ ${target}. ${until}, והוא מסתיים כשממוצע 7 הימים מגיע ל-${target}. אחריו חיטוב קצר של 4–6 שבועות (ירידה של 2–2.5 ק"ג), ואז עלייה איטית חדשה, מדרגה אחת גבוה יותר`
       : input.phase === 'cut'
-        ? `המחזור הנוכחי הוא חיטוב קצר, ${cycle.startWeightKg.toFixed(1)} ➔ ${target}. הוא מסתיים כשממוצע 7 הימים מגיע ל-${target}. אחריו עלייה איטית חדשה, מדרגה אחת גבוה יותר`
-        : 'המחזור הנוכחי הוא תחזוקה. אחריו עלייה איטית חדשה'
+        ? `המחזור הנוכחי הוא חיטוב קצר, ${cycle.startWeightKg.toFixed(1)} ➔ ${target}. ${until}, והוא מסתיים כשממוצע 7 הימים מגיע ל-${target}. אחריו עלייה איטית חדשה, מדרגה אחת גבוה יותר`
+        : `המחזור הנוכחי הוא תחזוקה. ${until}. אחריו עלייה איטית חדשה`
   return `שיטת המדרגות, לפי ממוצע משקל של 7 ימים בלבד. ${now}, וכך עד אבן הדרך ב-2028 והיעד הסופי ב-2030. היקפי מותן וכתפיים הם רקע חודשי ליחס הגוף, ואחוז השומן הוא רקע בלבד. אף אחד מהם אינו תנאי סיום.`
 }
 
@@ -137,7 +142,7 @@ function calibrationDirective(input: AiExportInput): string {
 4. בניתוח או בבנייה של בלוק, שמור על שיטת המאמן (פירמידה הפוכה, עבודה מתפרצת, החזקות איזומטריות וסקילים) ועל הסדר סקיל ← כוח ← היפרטרופיה. עומס של תרגיל קיים לעולם לא יורד מתחת לשיא שבטבלת ההתקדמות. הסט העליון האחרון יכול להיות נמוך מהשיא, וזה לא השיא.
 5. סקילים: לכל היותר 2 מסלולים בפוקוס, והמשתמש בוחר אותם. המסלולים האחרים בתור. אל תוסיף עותק שני של תרגיל שכבר קיים באימון או בשגרה. החלפה היא רק בין תרגילים שונים.
 6. התוכנית היא רצף של אימונים ולא ימי שבוע. אל תשבץ אימונים לימים קבועים. האימון המשולב מבוקר (RIR 1-2, עצימות מבוקרת): המשקלים הקלים בו מכוונים ואינם נסיגה, ואין להעמיס בו משקלי שיא.
-7. שבוע מוצלח הוא יעד הבסיס, ו-${coach.cycle.weeklyBonusTarget} אימונים הם בונוס. גרסת מינימום היא אימון שבוצע. שבוע בתהליך אינו שבוע שהוחמץ.
+7. שבוע מוצלח הוא יעד הבסיס, ו-${coach.cycle.weeklyBonusTarget} אימונים הם בונוס. אימוני פוקוס לימי מנוחה אינם נספרים ביעד. שבוע בתהליך אינו שבוע שהוחמץ.
 8. הדילואד קבוע מראש לפי שבועות הבלוק (בסעיף "דילואד ומבחנים"). אל תציע להזיז אותו. התייחס לכאבי המפרקים שדווחו לפני שאתה מעלה עומס.
 9. לכל תרגיל חדש ציין איור איש-מקל מתאים (Stickman SVG) ופוזינג נגדי קצר בין הסטים: דחיפה ("${ANTAGONIST_CUES.push}"), משיכה ("${ANTAGONIST_CUES.pull}"), יד קדמית ("${ANTAGONIST_CUES.biceps}"), יד אחורית ("${ANTAGONIST_CUES.triceps.replace(/"/g, "'")}"). לרגליים, ליבה, תליות והרחקות לצדדים אין פוזינג (null). בחר רק תרגילים שאפשריים בציוד שברשימה.
 10. ${BLOCK_POLICY}
@@ -308,13 +313,12 @@ function summarizeSets(
   return tokens.join('/')
 }
 
-function formatRecentWorkouts(logs: WorkoutLog[], coach: CoachState): string {
+function formatRecentWorkouts(logs: WorkoutLog[]): string {
   const today = startOfDay()
   return logs
     .filter((log) => isInLastDays(workoutPerformedOn(log), RECENT_WORKOUT_DAYS, today))
     .sort((a, b) => workoutPerformedOn(a).localeCompare(workoutPerformedOn(b)))
     .map((log) => {
-      const meta = coach.workoutMeta[log.id]
       const exercises = (log.exercises ?? [])
         .map((ex) => {
           const sets = summarizeSets(ex.sets ?? [])
@@ -322,7 +326,7 @@ function formatRecentWorkouts(logs: WorkoutLog[], coach: CoachState): string {
         })
         .filter(Boolean)
         .join('; ')
-      return `- ${workoutPerformedOn(log)} · ${log.workoutName.trim() || 'אימון'}${meta?.minimal ? ' (גרסת מינימום)' : ''}${exercises ? `: ${exercises}` : ''}`
+      return `- ${workoutPerformedOn(log)} · ${log.workoutName.trim() || 'אימון'}${exercises ? `: ${exercises}` : ''}`
     })
     .join('\n')
 }
@@ -667,6 +671,8 @@ export type AiExportInput = {
   skillTree: SkillTreeState
   /** Monthly body-fat & circumference log (chronological). */
   bodyLogHistory: BodyLogEntry[]
+  /** Started blocks, for comparing measurements between them. */
+  blockPeriods: BlockPeriod[]
   coach: CoachState
 }
 
@@ -757,9 +763,17 @@ function bodySection(input: AiExportInput): string {
     ]
       .filter(Boolean)
       .join('\n'),
-    formatBodyLogSection(bodyLogHistory, weightLogs),
+    formatBodyLogSection(bodyLogHistory, weightLogs, measuresByBlock(bodyLogHistory, input.blockPeriods)),
     lifestyleLog.length ? `## שינה, צעדים והתאוששות (14 ימים)\n${lifestyleLog.join('\n')}` : '',
   ])
+}
+
+function paceStatus(pace: CyclePace): string {
+  const expected = `משקל צפוי להיום ${pace.expectedKg.toFixed(1)} ק"ג, סטייה מותרת ±${PACE_TOLERANCE_KG} ק"ג`
+  if (pace.status == null || pace.aheadKg == null) return `אין עדיין שקילות (${expected})`
+  const kg = Math.abs(pace.aheadKg).toFixed(1)
+  const label = pace.status === 'on_pace' ? 'בקצב' : pace.status === 'ahead' ? `מקדים ב-${kg} ק"ג` : `מאחור ב-${kg} ק"ג`
+  return `${label} (${expected})`
 }
 
 /** 3. The long plan, the active cycle with its end condition, then finished cycles and blocks. */
@@ -778,7 +792,7 @@ function cycleSection(input: AiExportInput): string {
       .filter(Boolean)
       .join(' · '),
   }
-  const week = currentWeekNumber(goal.startDate, input.weekStartsOn)
+  const pace = cyclePace(c, goal.startDate, average.avg, localDateKey())
   const history = phaseHistory.map((h) => {
     const name = h.name?.trim() || PHASE_LABELS[h.phase]
     const change = h.startWeightKg != null && h.endWeightKg != null ? ` (${fmtSigned(h.endWeightKg - h.startWeightKg, 1)})` : ''
@@ -793,7 +807,9 @@ function cycleSection(input: AiExportInput): string {
     ].join('\n'),
     [
       '## המחזור הנוכחי',
-      `- ${goal.phaseName || DEFAULT_PHASE_NAME} (${PHASE_LABELS[phase]}) | התחלה: ${goal.startDate} | שבוע ${week}`,
+      `- ${goal.phaseName || DEFAULT_PHASE_NAME} (${PHASE_LABELS[phase]}) | התחלה: ${goal.startDate} | תאריך יעד קבוע: ${c.targetEndDate}`,
+      `- שבוע ${pace.week}/${pace.weeks} | ${pace.daysLeft >= 0 ? `נותרו ${pace.daysLeft} ימים` : `תאריך היעד עבר לפני ${-pace.daysLeft} ימים`}`,
+      phase !== 'maintain' ? `- קצב מול המסלול הליניארי: ${paceStatus(pace)}` : '',
       phase !== 'maintain'
         ? `- התקדמות לפי ממוצע משקל 7 ימים: ${cycleWeights(input)}${progress.remaining ? ` (נותרו ${progress.remaining.toFixed(1)} ק"ג)` : ''}`
         : '',
@@ -817,7 +833,7 @@ function cycleSection(input: AiExportInput): string {
 
 /** 5. One weekly count for everything: the tracker's. The running week is never a miss. */
 function consistencySection(input: AiExportInput): string {
-  const { goal, coach, weekStartsOn, workoutLogs } = input
+  const { goal, coach, weekStartsOn } = input
   const target = goal.weeklyWorkoutTarget || DEFAULT_WEEKLY_WORKOUTS
   const bonus = Math.max(target + 1, coach.cycle.weeklyBonusTarget)
   const rows = buildWeeklyCountRows({
@@ -833,7 +849,6 @@ function consistencySection(input: AiExportInput): string {
   const met = finished.filter((r) => r.completed >= r.target).length
   const bonusWeeks = rows.filter((r) => r.completed >= bonus).length
   const lastFour = finished.slice(-4)
-  const minimal = workoutLogs.filter((l) => coach.workoutMeta[l.id]?.minimal)
   const weekStart = startOfCalendarWeek(new Date(), weekStartsOn)
   const activities = formatActivitiesSummary(
     aggregateActivities(input.activityLogs.filter((a) => new Date(a.loggedAt) >= weekStart)),
@@ -852,7 +867,6 @@ function consistencySection(input: AiExportInput): string {
       lastFour.length
         ? `- ממוצע ב-${lastFour.length} השבועות האחרונים: ${(lastFour.reduce((n, r) => n + r.completed, 0) / lastFour.length).toFixed(1)} אימונים בשבוע`
         : '',
-      `- גרסאות מינימום (נספרות כאימון): ${minimal.length ? `${minimal.length} · ${minimal.map((l) => `${workoutPerformedOn(l)} ${l.workoutName}`).join(' · ')}` : 'אין'}`,
       activities !== NA ? `- פעילויות נוספות השבוע: ${activities}` : '',
     ]
       .filter(Boolean)
@@ -868,7 +882,7 @@ function consistencySection(input: AiExportInput): string {
   ])
 }
 
-/** 6. Active plan as a sequence, the mini-sessions, and what was really done lately. */
+/** 6. Active plan as a sequence, the rest-day focus sessions, and what was really done lately. */
 function planSection(input: AiExportInput, days: WorkoutDay[], programName: string): string {
   const { coach, workoutLogs } = input
   const sequence = sequenceDays(days)
@@ -883,8 +897,8 @@ function planSection(input: AiExportInput, days: WorkoutDay[], programName: stri
     const name = sessionRoleLabel(dayWorkoutName(day), day.sessions[0]?.sessionIntensity)
     return `### אימון ${at + 1} ברצף: ${name}\n${lists.flat().join('\n')}`
   })
-  const minis = input.workoutTemplates.filter((t) => isMiniSession(t.name) && t.exercises.length)
-  const recent = formatRecentWorkouts(workoutLogs, coach)
+  const focusSessions = restDayFocusSessions(coach, { templates: input.workoutTemplates, logs: workoutLogs })
+  const recent = formatRecentWorkouts(workoutLogs)
   const waiting = plan.next ?? plan.day
   return joinSections([
     sequence.length
@@ -901,12 +915,7 @@ function planSection(input: AiExportInput, days: WorkoutDay[], programName: stri
           .filter((l, i) => l !== '' || i === 6)
           .join('\n')
       : '',
-    minis.length
-      ? [
-          '## מיני-סשנים לימי מנוחה (כ-15 דק׳, עצימות נמוכה, לא נספרים כאימון)',
-          ...minis.map((t) => `### ${t.name}\n${t.exercises.map((ex, i) => line(ex, i)).join('\n')}`),
-        ].join('\n')
-      : '',
+    formatFocusSessionsSection(focusSessions, input.skillTree),
     recent ? `## אימונים אחרונים (עד ${RECENT_WORKOUT_DAYS} ימים)\n${recent}` : '',
   ])
 }

@@ -468,3 +468,10 @@ export function defaultsFromHistory(
     completedAt: best.log.completedAt,
   }
 }
+
+/** Saved working weight of an exercise: "10 ק״ג", "25 / 22.5 ק״ג", or its text label ("משקל גוף"). */
+export function exerciseWeightLabel(ex: ExerciseDefaultsSource): string {
+  const weights = defaultsFromExercise(ex).defaultSets.flatMap((s) => (s.weightKg ? [s.weightKg] : []))
+  const distinct = weights.filter((kg, i) => i === 0 || kg !== weights[i - 1])
+  return distinct.length ? `${distinct.join(' / ')} ק״ג` : (ex.weight ?? '').trim()
+}

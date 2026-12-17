@@ -35,6 +35,8 @@ import { useSkillStageActions, useSkillTreeEvaluation } from '../skills/useSkill
 import { Button } from '../ui/button'
 import { Modal } from '../ui/Modal'
 import { NumericInput } from '../ui/NumericInput'
+import { blockMeasureDue } from '../../lib/bodyLog'
+import { BodyLogForm } from '../profile/BodyLogHistory'
 
 export type BenchmarkMode = 'start' | 'end'
 
@@ -92,6 +94,10 @@ export function BlockAssessmentModal({
   const { writeRecipes } = useSkillStageActions()
   const timeline = blockTimeline(skillTree)
   const isStart = mode === 'start'
+  // Finishing a block asks for a closing measurement, whatever the planned end date is.
+  const measureDue =
+    blockMeasureDue(bodyLogHistory, isStart ? { ...timeline, daysLeft: Infinity } : { ...timeline, endDate: localDateKey(), daysLeft: 0 }) !=
+    null
   const currentBaseline = baselineForBlock(skillTree.blockBaselines, skillTree.blockStartDate)
 
   const candidates = useMemo(
@@ -423,6 +429,19 @@ export function BlockAssessmentModal({
               : 'טרם נרשם בסיס פתיחה לבלוק הזה. הזן את משקל העבודה המקסימלי × חזרות / שניות החזקה שבדקת עכשיו — זה יהיה הבסיס הרשמי לכל השוואה.'
             : 'הבסיס = מבדק הפתיחה (או שיאי הבלוק הקודם; אחרת הסט הטוב באימון הראשון), השיא = הסט הטוב ביותר בבלוק. הזן תוצאת מבדק חדשה כדי לעדכן את השיא. בשמירה, השיאים הופכים אוטומטית לבסיס הפתיחה של הבלוק הבא.'}
         </p>
+
+        {measureDue ? (
+          <details className="rounded-2xl border border-amber-200 bg-amber-50/60 px-3">
+            <summary className="min-h-11 cursor-pointer py-3 text-xs font-bold text-amber-900">
+              {isStart ? 'מדידת היקפים מלאה לפתיחת הבלוק' : 'מדידת היקפים מלאה לסיום הבלוק'}
+            </summary>
+            <div className="pb-3">
+              <BodyLogForm full />
+            </div>
+          </details>
+        ) : (
+          <p className="text-xs font-semibold text-emerald-700">✓ מדידת היקפים מלאה נרשמה לבלוק</p>
+        )}
 
         <section className="space-y-2">
           <h3 className="text-sm font-extrabold text-slate-900">

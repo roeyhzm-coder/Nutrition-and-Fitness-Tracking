@@ -7,7 +7,8 @@ import { dayWorkoutName, isMiniSession } from '../../lib/trainingSequence'
 import { dayAllExercises, type WorkoutDay } from '../../lib/types'
 import { parseDayMark } from '../../lib/weeklyConsistency'
 import { Card } from '../ui/Card'
-import { EquipmentNotice, LowEnergyRule, MiniSessions, SequenceWarnings, TodayChoice } from './SequenceParts'
+import { EquipmentNotice, LowEnergyRule, SequenceWarnings, TodayChoice } from './SequenceParts'
+import { RestDayFocus } from './FocusSessionsCard'
 import { StartWorkoutButton } from './WeeklyPlanParts'
 import { WorkoutCompletedBadge } from './WorkoutCompletedBadge'
 
@@ -27,7 +28,7 @@ function WorkoutSummary({ day, position, total }: { day: WorkoutDay; position: n
   )
 }
 
-/** Next workout of the sequence, whatever the weekday, with the minimum version and rest-day options. */
+/** Next workout of the sequence, whatever the weekday, with the rest-day options. */
 export function TodayWorkoutCard() {
   const { consistencyDayMarks, focusTracks } = useAppData()
   const { workoutLogs } = useWorkoutSession()
@@ -62,10 +63,7 @@ export function TodayWorkoutCard() {
             <>
               <WorkoutSummary day={plan.day} position={positionOf(plan.day)} total={sequence.length} />
               <SequenceWarnings warnings={warnings} />
-              <div className="flex gap-2">
-                <StartWorkoutButton day={plan.day} className="flex-1" />
-                <StartWorkoutButton day={plan.day} minimal />
-              </div>
+              <StartWorkoutButton day={plan.day} className="w-full" />
             </>
           ) : rest ? (
             <>
@@ -74,7 +72,7 @@ export function TodayWorkoutCard() {
                   הבא ברצף: <span className="font-semibold text-text">{dayWorkoutName(plan.next)}</span>
                 </p>
               ) : null}
-              <MiniSessions />
+              <RestDayFocus />
             </>
           ) : (
             <p className="text-sm text-muted">אין עדיין אימונים בתוכנית הפעילה.</p>

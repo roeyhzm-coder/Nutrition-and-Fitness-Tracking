@@ -87,16 +87,11 @@ function LogItem({ log }: { log: WorkoutLog }) {
             {' · '}
             {logBlockNumber(log) != null ? `בלוק ${logBlockNumber(log)}` : log.programName}
           </p>
-          {meta?.minimal || meta?.jointPain ? (
+          {meta?.jointPain ? (
             <span className="mt-1 flex flex-wrap gap-1 text-[10px] font-bold">
-              {meta.minimal ? (
-                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-900">גרסת מינימום</span>
-              ) : null}
-              {meta.jointPain ? (
-                <span className="rounded-full bg-rose-100 px-2 py-0.5 text-rose-800">
-                  כאב מפרק{meta.jointArea ? `: ${meta.jointArea}` : ''}
-                </span>
-              ) : null}
+              <span className="rounded-full bg-rose-100 px-2 py-0.5 text-rose-800">
+                כאב מפרק{meta.jointArea ? `: ${meta.jointArea}` : ''}
+              </span>
             </span>
           ) : null}
         </button>

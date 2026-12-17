@@ -10,8 +10,10 @@ import { exerciseFigureKind } from '../src/components/ExerciseStickmanSvg'
 import { buildBenchmarkCandidates, withBlockBaseline } from '../src/lib/blockCycle'
 import { blockWorkouts, copyAsNewBlock, logBlockNumber, nextBlockNumber, summarizeBlocks } from '../src/lib/blocks'
 import { blockNumberInName, currentWorkoutName, renumberWorkoutNames } from '../src/lib/workoutNames'
-import { bodyLogHistory, isQuarterlyDue, quarterlyDueDate, shoulderWaistRatio, type BodyLogState } from '../src/lib/bodyLog'
-import { createDefaultCoach, cycleProgress, mergeCoach, normalizeCoach, planProgress, outsideVolumeLine, liveHabits } from '../src/lib/coach'
+import { blockMeasureDue, BODY_LOG_FIELDS, bodyLogHistory, measuresByBlock, normalizeBodyLog, shoulderWaistRatio, upsertBodyLogEntry, type BodyLogEntry, type BodyLogState } from '../src/lib/bodyLog'
+import { completionsInLastDays, focusTracks, removeFocusSession, restDayFocusSessions, setFocusDone, splitByFocus, withFocusSession } from '../src/lib/focusSessions'
+import { groupTemplates } from '../src/lib/workoutLibrary'
+import { createDefaultCoach, cyclePace, cyclePhase, cycleProgress, paceLabel, mergeCoach, normalizeCoach, planProgress, outsideVolumeLine, liveHabits } from '../src/lib/coach'
 import { formatDeloadSection } from '../src/lib/deloadSchedule'
 import { antagonistCue, ANTAGONIST_CUES } from '../src/lib/antagonistPosing'
 import { blockTimeline } from '../src/lib/blockCycle'
@@ -30,7 +32,7 @@ import { similarNames } from '../src/lib/similarNames'
 import { resolveExerciseAlias } from '../src/lib/exerciseAliases'
 import { createDefaultSkillTree } from '../src/lib/skillTree'
 import { dayWorkoutName, planForDate, sequenceDays, sequenceWarnings } from '../src/lib/trainingSequence'
-import { localDateKey, normalizeProfile, type WeightEntry, type WorkoutLog } from '../src/lib/types'
+import { calcNavyBodyFatPct, localDateKey, normalizeProfile, type WeightEntry, type WorkoutLog } from '../src/lib/types'
 import { computeWeightTrend, weeklyWeightChange } from '../src/lib/weightAnalytics'
 import { workoutDurationMin } from '../src/lib/workoutDuration'
 
@@ -181,8 +183,61 @@ const toWeight = normalizeCoach(byWaist)
 check('a saved waist cycle becomes a weight cycle', toWeight.cycle.targetWeightKg === 76 && !/מותן/.test(toWeight.cycle.nextStep) && toWeight.goal.text.startsWith('שלי\nשיטת המדרגות') && toWeight.goal.text.endsWith('\nסוף') && !/רצופות/.test(toWeight.goal.text))
 const userTarget = normalizeCoach(JSON.parse(JSON.stringify({ ...toWeight, cycle: { ...toWeight.cycle, targetWeightKg: 77.5, updatedAt: '2026-12-18T08:00:00.000Z' } })))
 check('an edited target weight is kept and wins the merge', userTarget.cycle.targetWeightKg === 77.5 && mergeCoach(toWeight, userTarget).cycle.targetWeightKg === 77.5)
-const measured = (date: string) => [{ date, chestCm: 89, armCm: 33, thighCm: 60, calfCm: 34 }] as unknown as Parameters<typeof isQuarterlyDue>[0]
-check('quarterly fields wait three months', isQuarterlyDue([], '2026-12-17') && quarterlyDueDate(measured('2026-12-17')) === '2027-03-17' && !isQuarterlyDue(measured('2026-12-17'), '2027-02-17') && isQuarterlyDue(measured('2026-12-17'), '2027-03-15'))
+// --- hard end date and pace
+const firstCycle = coach.cycle
+const paceOn = (avg: number | null, day = '2026-12-17') => cyclePace(firstCycle, '2026-10-08', avg, day)
+check('the cycle ends on 2027-04-15: week 11 of 27, 189 days, 119 left', firstCycle.targetEndDate === '2027-04-15' && paceOn(73).totalDays === 189 && paceOn(73).week === 11 && paceOn(73).weeks === 27 && paceOn(73).daysLeft === 119)
+check('expected weight follows the straight line', paceOn(73).expectedKg.toFixed(2) === '72.85' && paceOn(73, '2027-04-15').expectedKg === 76 && paceOn(73, '2027-04-15').week === 27)
+check('within 0.35 kg is on pace, beyond it is ahead or behind', paceOn(73.2).status === 'on_pace' && paceOn(72.51).status === 'on_pace' && paceOn(73.6).status === 'ahead' && paceOn(72.4).status === 'behind' && paceOn(null).status === null)
+check('pace wording', paceLabel(paceOn(73)) === '✓ בקצב הנכון ליעד' && paceLabel(paceOn(73.6)) === '↑ מקדים ב-0.7 ק"ג מהמסלול' && paceLabel(paceOn(72)) === '↓ מאחור ב-0.9 ק"ג מהמסלול')
+const cutPace = (avg: number) => cyclePace({ startWeightKg: 76, targetWeightKg: 73.5, targetEndDate: '2027-05-20' }, '2027-04-15', avg, '2027-05-02')
+check('in a cut, lighter than the line is ahead', cutPace(73.9).status === 'ahead' && cutPace(75.9).status === 'behind')
+check('the phase is the direction of the cycle', cyclePhase(firstCycle) === 'bulk' && cyclePhase({ startWeightKg: 76, targetWeightKg: 73.5 }) === 'cut' && cyclePhase({ startWeightKg: 76, targetWeightKg: 76 }) === 'maintain')
+const noEnd = JSON.parse(JSON.stringify({ ...coach, cycle: { ...coach.cycle, targetWeightKg: 77, targetEndDate: undefined, updatedAt: '2026-12-17T08:00:00.000Z' } }))
+check('a saved cycle without an end date gets 2027-04-15 and keeps its edits', normalizeCoach(noEnd).cycle.targetEndDate === '2027-04-15' && normalizeCoach(noEnd).cycle.targetWeightKg === 77)
+const movedEnd = normalizeCoach({ ...coach, cycle: { ...coach.cycle, targetEndDate: '2027-05-01', updatedAt: '2026-12-18T08:00:00.000Z' } })
+check('an edited end date wins the merge both ways', mergeCoach(coach, movedEnd).cycle.targetEndDate === '2027-05-01' && mergeCoach(movedEnd, coach).cycle.targetEndDate === '2027-05-01')
+
+// --- body fat and block measurements
+const male = calcNavyBodyFatPct({ sex: 'male', waistCm: 78.5, neckCm: 34, heightCm: 182 })
+check('Navy, male 182 / 78.5 / 34', male != null && Math.abs(male - 13.8) < 0.1, String(male))
+const female = calcNavyBodyFatPct({ sex: 'female', waistCm: 70, neckCm: 32, hipCm: 95, heightCm: 165 })
+const femaleExpected = 495 / (1.29579 - 0.35004 * Math.log10(70 + 95 - 32) + 0.221 * Math.log10(165)) - 450
+check('Navy, female needs the hips', female != null && Math.abs(female - femaleExpected) < 0.01 && calcNavyBodyFatPct({ sex: 'female', waistCm: 70, neckCm: 32, heightCm: 165 }) === null, String(female))
+check('every typed measurement has a guide', BODY_LOG_FIELDS.every((f) => f.cadence === 'calculated' || !!f.howTo))
+const measuredOn = (date: string, extra: Partial<BodyLogEntry> = {}) => ({ date, waistCm: 77, chestCm: 98, armCm: 35, thighCm: 55, calfCm: 36, ...extra }) as BodyLogEntry
+const block3 = { startDate: '2026-11-15', endDate: '2027-02-06', daysLeft: 51 }
+check('a block without a full opening measurement asks for one', blockMeasureDue([], block3) === 'start' && blockMeasureDue([measuredOn('2026-10-01')], block3) === 'start' && blockMeasureDue([measuredOn('2026-11-10')], block3) === null)
+check('the last week asks for the closing measurement', blockMeasureDue([measuredOn('2026-11-16')], { ...block3, daysLeft: 5 }) === 'end' && blockMeasureDue([measuredOn('2027-02-02')], { ...block3, daysLeft: 5 }) === null)
+const byBlock = measuresByBlock(
+  [measuredOn('2026-08-20', { armCm: 33 }), measuredOn('2026-11-15'), measuredOn('2026-12-15', { armCm: 35.5 })],
+  [{ name: 'בלוק 3', startDate: '2026-11-15' }, { name: 'בלוק 2', startDate: '2026-08-16' }],
+)
+const armOf = (i: number) => byBlock[i]?.fields.find((f) => f.key === 'armCm')
+check('measurements are compared block by block', byBlock.map((b) => b.name).join() === 'בלוק 3,בלוק 2' && armOf(0)?.change === 0.5 && armOf(0)?.first === 35 && armOf(1)?.change === 2 && armOf(0)?.vsPreviousBlock === 0.5)
+const hipEntry = upsertBodyLogEntry({}, { date: '2026-12-17', note: '', bodyFatPct: null, waistCm: 70, neckCm: 32, hipCm: 95, chestCm: null, armCm: null, shouldersCm: null, thighCm: null, calfCm: null })
+check('the hip measurement is stored and synced', Object.values(normalizeBodyLog(JSON.parse(JSON.stringify(hipEntry))))[0]?.hipCm === 95)
+
+// --- rest-day focus sessions
+const focusTree = createDefaultSkillTree('2026-12-17')
+const seeded = restDayFocusSessions(coach)
+check('handstand and split focus sessions are ready', seeded.length === 2 && seeded.every((s) => s.enabled && s.exercises.length === 2) && ['sk-handstand', 'sk-splits'].every((id) => seeded.some((s) => s.skillTrackId === id)))
+check('both belong to tracks in focus', splitByFocus(seeded, focusTree).active.length === 2, focusTracks(focusTree).map((b) => b.id).join())
+const splitSession = seeded.find((s) => s.skillTrackId === 'sk-splits')!
+const phone = setFocusDone(coach, splitSession.id, '2026-12-17', true)
+const laptop = withFocusSession(coach, { ...splitSession, enabled: false, exercises: [{ ...splitSession.exercises[1]!, sets: 5, repsOrDuration: '30 שניות' }] })
+const bothDevices = normalizeCoach(JSON.parse(JSON.stringify(mergeCoach(phone, laptop))))
+const splitMerged = restDayFocusSessions(bothDevices).find((s) => s.id === splitSession.id)!
+check('an edit on one device and a completion on another both survive', !splitMerged.enabled && splitMerged.exercises.length === 1 && splitMerged.exercises[0]!.sets === 5 && same0(splitMerged.completedDates, ['2026-12-17']))
+check('completions: last 14 days, undo', completionsInLastDays(splitMerged, '2026-12-30') === 1 && completionsInLastDays(splitMerged, '2026-12-31') === 0 && restDayFocusSessions(setFocusDone(bothDevices, splitSession.id, '2026-12-17', false)).find((s) => s.id === splitSession.id)!.completedDates.length === 0)
+check('a deleted session stays deleted after a merge', restDayFocusSessions(normalizeCoach(mergeCoach(removeFocusSession(coach, splitSession.id), coach))).length === 1)
+check('a completion is not a workout and does not move the sequence', same0(phone.workoutMeta, coach.workoutMeta) && same0(phone.dayChoices, coach.dayChoices))
+check('past mini-sessions count as completed days', restDayFocusSessions(coach, { logs: [log('2026-12-10', 'מיני-סשן: שפגאט רחב', [])] }).find((s) => s.id === splitSession.id)!.completedDates[0] === '2026-12-10')
+
+// --- library by block
+const groups = groupTemplates(SEED_WORKOUT_TEMPLATES, 3)
+check('library groups', groups.map((g) => g.label).join(' | ') === 'בלוק 3 (פעיל) | בלוק 2 | בלוק 1 | אחר / מותאם אישית', groups.map((g) => `${g.label}: ${g.templates.length}`).join(' | '))
+check('no focus session in the library', groups.every((g) => g.templates.every((t) => !t.name.startsWith('מיני'))) && groups[0]!.templates.length === 5 && groups[0]!.templates.every((t) => t.exercises.length === 6))
 const two = weeklyWeightChange(weights([71.4, 71.2, 71.0]), today)
 check('dashboard weight numbers', two.average?.toFixed(2) === '71.40' && two.change?.toFixed(2) === '0.20')
 
@@ -251,24 +306,26 @@ const finished = createHistoryEntry(summarizePhase({
 }))
 check('a finished cycle keeps name, dates, 7-day weights and waist', finished.name === 'עלייה איטית' && finished.endDate === today && finished.startWeightKg === 71 && finished.endWeightKg === 76.1 && finished.startWaistCm === 77.5 && finished.endWaistCm === 79.5)
 check('a finished cycle survives the synced state', same0(normalizeCoach(JSON.parse(JSON.stringify({ ...coach, phases: { x: { entry: finished, updatedAt: '2026-12-17T10:00:00.000Z' } } }))).phases.x?.entry, finished))
+const exportCoach = setFocusDone(withFocusSession(coach, { ...splitSession, exercises: [{ ...splitSession.exercises[1]!, name: 'פנקייק ערוך', sets: 4 }] }), splitSession.id, today, true)
 const prompt = buildAiExportPrompt({
   setLogs, weightLogs: weights([71.4, 71.2, 71.0]), foodLogs: [], macroTargets: DEFAULT_MACRO_BULK, goal, phase: 'bulk',
   workoutDays: days, workoutTemplates: SEED_WORKOUT_TEMPLATES, profile: once, activityLogs: [], lifestyleLogs: {}, phaseHistory: [finished],
   workoutLogs: logs, activeProgramId: 'program-block-3', activeProgramName: 'בלוק 3', routines: [], focusTracks: [],
   consistencyDayMarks: {}, consistencyWeekNotes: {}, weekStartsOn: 0, savedMeals: [], recipes: [],
   morningRoutine: createDefaultMorningState(), skillTree: tree,
-  bodyLogHistory: bodyLogHistory(bodyLog, { weightLogs: [], blockStartDate: tree.blockStartDate }), coach,
+  bodyLogHistory: bodyLogHistory(bodyLog, { weightLogs: [], blockStartDate: tree.blockStartDate }), coach: exportCoach,
+  blockPeriods: [{ name: 'בלוק 3', startDate: tree.blockStartDate }],
 })
 const order = [
   coach.goal.text.trim().split('\n')[0]!, '## מדדי גוף', '## מגמת משקל', '## התוכנית הגדולה', '## המחזור הנוכחי', '## רקע מתודולוגי', '## עקביות אימונים',
-  '## התוכנית הפעילה', '## מיני-סשנים', '=== התקדמות כוח', '=== עץ מיומנויות', '## שגרת בוקר', '## הרגלי אורח חיים קבועים',
+  '## התוכנית הפעילה', '## אימוני פוקוס לימי מנוחה', '=== התקדמות כוח', '=== עץ מיומנויות', '## שגרת בוקר', '## הרגלי אורח חיים קבועים',
   '## דילואד ומבחנים', '## הנחיית כיול ל-AI',
 ]
 const at = order.map((s) => prompt.indexOf(s))
 check('export sections exist, in the agreed order', at.every((n, i) => n >= 0 && (i === 0 ? n === 0 : n > at[i - 1]!)), at.join(','))
 check('goal text is exported word for word', prompt.includes(coach.goal.text.trim()))
 check('cycle ends by the 7-day average weight only', prompt.includes('תנאי סיום יחיד: ממוצע 7 ימים של 76.0 ק"ג') && prompt.includes('71.0 ➔ 71.4 / 76.0 ק"ג') && !/תנאי סיום יחיד: מותן|מדידות רצופות|מתוך 80 ס/.test(prompt))
-check('plan and measurement rhythm are exported', /- יום \d+ מתוך 1361 \| 2026-10-08 עד 2030-06-30/.test(prompt) && prompt.includes('כל 3 חודשים: חזה, זרוע, ירך ושוק'))
+check('plan and measurement rhythm are exported', /- יום \d+ מתוך 1361 \| 2026-10-08 עד 2030-06-30/.test(prompt) && prompt.includes('בכל שינוי בלוק (תחילת/סיום בלוק)') && !/כל 3 חודשים/.test(prompt) && prompt.includes('### השוואת מדידות לפי בלוקים'))
 check('pace, policy and equipment are exported', prompt.includes('קצב תקין בעלייה: 0.10–0.20 ק"ג בשבוע') && prompt.split('לא להציע להחליף אימון שלם באמצע בלוק.').length === 3 && prompt.includes('אין מקום לתרגילים עם רגליים ישרות קדימה'))
 check('no old values anywhere', !/תחנ|80–83|8–9%|2029|1,?180|0\.25|6–8 שבועות/.test(prompt), prompt.match(/.*(תחנ|80–83|8–9%|2029|1,?180|0\.25|6–8 שבועות).*/g)?.join(' || '))
 check('short workout names with the block number', prompt.includes('משיכה A3 ← דחיפה A3 ← משיכה B3 ← דחיפה B3 ← משולב 3') && !/דחיפה ורגליים [AB]|משיכה [AB](?!\d)/.test(prompt))
@@ -276,7 +333,10 @@ check('no 3-phase skeleton', !/Blueprint|210 ימים|פריצה למשקל שי
 check('body fat carries date and weight', /13\.0?% · נמדד \d+\.\d+\.\d{4} ב-71\.3 ק"ג/.test(prompt))
 const current = buildWeeklyCountRows({ setLogs, phaseStart: goal.startDate, target: 4, dayMarks: {}, weekNotes: {}, weekStartsOn: 0 }).find((r) => r.inProgress)!
 check('the running week is neutral', prompt.includes(`השבוע הנוכחי (שבוע ${current.week}): ${current.completed}/4, בתהליך`))
-check('minimum versions are listed', prompt.includes('גרסאות מינימום (נספרות כאימון): 1'))
+check('the minimum version is gone from the export', !/מינימום היא|גרסת מינימום|גרסאות מינימום|מיני-סשנים/.test(prompt))
+const exportPace = cyclePace(coach.cycle, goal.startDate, 71.4, today)
+check('hard end date, week, days left and pace are exported', prompt.includes('תאריך יעד קבוע: 2027-04-15') && prompt.includes(`- שבוע ${exportPace.week}/27 | נותרו ${exportPace.daysLeft} ימים`) && /קצב מול המסלול הליניארי: (בקצב|מקדים|מאחור)/.test(prompt))
+check('focus sessions are exported as edited, with their completions', prompt.includes('### שפגאט רחב (מסלול: ') && prompt.includes('פעיל · בוצע 1 פעמים ב-14 הימים האחרונים\n1. פנקייק ערוך — 4 × 45 שניות'))
 
 check('past cycles are exported, one line each', prompt.includes('## היסטוריית מחזורים קודמים\n- עלייה איטית (מסה): ') && prompt.includes('ממוצע 7 ימים: 71.0 ➔ 76.1 ק״ג (+5.1) | מותן (רקע): 77.5 ➔ 79.5 ס״מ'))
 check('fixed deload weeks and this week are exported', prompt.includes('דילואד קבוע בבלוק 3: שבועות 6 ו-11 · שבוע מבחנים: 12 · סטטוס השבוע הנוכחי: שבוע 5 מתוך 12') && !/סימני דילואד|לפי סימנים/.test(prompt))

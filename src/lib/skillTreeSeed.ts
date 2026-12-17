@@ -99,10 +99,10 @@ export const SKILL_TRACK_CATEGORY: Readonly<Record<string, { kind: SkillTrackCat
   'sk-one-arm': { kind: 'pull', badge: 'משיכה' },
   'sk-muscle-up': { kind: 'pull', badge: 'משיכה + משולב' },
   'sk-core-flag': { kind: 'pull', badge: 'ליבה באימוני משיכה' },
-  'sk-handstand': { kind: 'push', badge: 'אימוני דחיפה + בוקר B + מיני-סשן' },
+  'sk-handstand': { kind: 'push', badge: 'אימוני דחיפה + בוקר B' },
   'sk-planche': { kind: 'push', badge: 'אימוני דחיפה' },
   'sk-pistol': { kind: 'push', badge: 'רגליים באימוני דחיפה' },
-  'sk-splits': { kind: 'mobility', badge: 'ערב B + מיני-סשן' },
+  'sk-splits': { kind: 'mobility', badge: 'ערב B' },
   'sk-front-split': { kind: 'mobility', badge: 'גמישות' },
 }
 const LEGACY_BRANCHES = ['st-muscle-up', 'st-front-lever', 'st-hspu-planche', 'st-one-arm', 'st-physique']
@@ -617,7 +617,7 @@ export function seedSkillNodes(): SkillNode[] {
     ] as const).map(([order, status, cm, name]) =>
       tier(sp, order, status, `${name}: עד ${cm} ס"מ מהרצפה`, {
         prereq: order === 1 ? '' : 'השלב הקודם',
-        note: 'מתורגל בשגרת ערב B ובמיני-סשן שפגאט רחב. מודדים מרחק מפשעה מהרצפה.',
+        note: 'מתורגל בשגרת ערב B ובאימון הפוקוס של יום מנוחה. מודדים מרחק מפשעה מהרצפה.',
         measure: gap(`שפגאט רחב: מרחק מהרצפה (שלב ${order})`, '', null, cm),
       }),
     ),

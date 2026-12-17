@@ -100,26 +100,29 @@ export function GoalsEditorCard() {
           window.setTimeout(() => setSaved(false), 2000)
         }}
       >
-        <div className="grid grid-cols-2 gap-2">
-          {field('calories', 'קלוריות יומיות', 2)}
-          {field('protein', 'חלבון (ג׳)', 2)}
-          {field('carbs', 'פחמימות (ג׳)', 2)}
-          {field('fats', 'שומן (ג׳)', 2)}
+        <div className="grid grid-cols-2 items-end gap-2">
+          {field('protein', 'חלבון ליום (ג׳)', 2)}
+          <label className="block text-xs text-muted">
+            אימונים בשבוע
+            <NumericInput
+              decimals={0}
+              value={form.weeklyWorkoutTarget}
+              onChange={(weeklyWorkoutTarget) =>
+                setForm((prev) => ({ ...prev, weeklyWorkoutTarget }))
+              }
+            />
+          </label>
         </div>
-        <label className="block text-xs text-muted">
-          יעד אימונים שבועי (בסיס, מעליו בונוס)
-          <NumericInput
-            decimals={0}
-            value={form.weeklyWorkoutTarget}
-            onChange={(weeklyWorkoutTarget) =>
-              setForm((prev) => ({ ...prev, weeklyWorkoutTarget }))
-            }
-          />
-        </label>
-        <p className="text-[10px] text-muted">
-          יעדי המאקרו נשמרים למחזור הפעיל ({PHASE_LABELS[phase]}). יעד האימונים
-          משמש את מעקב העקביות בדשבורד.
-        </p>
+        <details>
+          <summary className="min-h-11 cursor-pointer py-3 text-xs font-semibold text-muted">
+            יעדי מאקרו ברקע (אופציונלי — לא נספרים)
+          </summary>
+          <div className="grid grid-cols-3 gap-2 pb-1">
+            {field('calories', 'קלוריות', 2)}
+            {field('carbs', 'פחמימות (ג׳)', 2)}
+            {field('fats', 'שומן (ג׳)', 2)}
+          </div>
+        </details>
         <Button type="submit" className="w-full" variant="accent">
           {saved ? 'נשמר ✓' : 'שמור יעדים'}
         </Button>

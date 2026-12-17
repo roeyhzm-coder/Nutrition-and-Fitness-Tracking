@@ -8,7 +8,7 @@
  * history without writing anything until the user edits an entry.
  */
 
-import { daysBetween, shiftDateKey } from './aiCheckin'
+import { shiftDateKey } from './aiCheckin'
 import type { WeightEntry } from './types'
 import { localDateKey, uid } from './types'
 
@@ -20,6 +20,7 @@ export type BodyLogField =
   | 'bodyFatPct'
   | 'waistCm'
   | 'neckCm'
+  | 'hipCm'
   | 'chestCm'
   | 'armCm'
   | 'shouldersCm'
@@ -33,6 +34,8 @@ export type BodyLogEntry = {
   bodyFatPct: number | null
   waistCm: number | null
   neckCm: number | null
+  /** Women only (the female Navy formula). */
+  hipCm: number | null
   chestCm: number | null
   armCm: number | null
   shouldersCm: number | null
@@ -59,42 +62,97 @@ export const BODY_LOG_FIELDS: readonly {
   /** Lower is the desired direction (fat, waist). */
   lowerIsBetter: boolean
   max: number
-  /** Body fat is calculated, never typed. */
-  cadence: 'calculated' | 'monthly' | 'quarterly'
+  /** Body fat is calculated, never typed; `block` = at the start and end of every block. */
+  cadence: 'calculated' | 'monthly' | 'block'
   howTo?: string
 }[] = [
   { key: 'bodyFatPct', label: 'אחוז שומן (%)', short: 'שומן', unit: '%', lowerIsBetter: true, max: 70, cadence: 'calculated' },
-  { key: 'waistCm', label: 'היקף מותן (ס"מ)', short: 'מותן', unit: 'ס"מ', lowerIsBetter: true, max: 250, cadence: 'monthly', howTo: 'בגובה הטבור, בסוף נשיפה רגילה' },
-  { key: 'neckCm', label: 'היקף צוואר (ס"מ)', short: 'צוואר', unit: 'ס"מ', lowerIsBetter: false, max: 80, cadence: 'monthly', howTo: 'מתחת לגרוגרת' },
-  { key: 'chestCm', label: 'היקף חזה (ס"מ)', short: 'חזה', unit: 'ס"מ', lowerIsBetter: false, max: 250, cadence: 'quarterly', howTo: 'בגובה הפטמות' },
-  { key: 'armCm', label: 'היקף זרוע (ס"מ)', short: 'זרוע', unit: 'ס"מ', lowerIsBetter: false, max: 100, cadence: 'quarterly', howTo: 'בכיווץ, בנקודה העבה' },
-  { key: 'shouldersCm', label: 'היקף כתפיים (ס"מ)', short: 'כתפיים', unit: 'ס"מ', lowerIsBetter: false, max: 250, cadence: 'monthly', howTo: 'סביב החלק הרחב ביותר, ידיים רפויות' },
-  { key: 'thighCm', label: 'היקף ירך (ס"מ)', short: 'ירך', unit: 'ס"מ', lowerIsBetter: false, max: 150, cadence: 'quarterly', howTo: 'בנקודה העבה' },
-  { key: 'calfCm', label: 'היקף שוק (ס"מ)', short: 'שוק', unit: 'ס"מ', lowerIsBetter: false, max: 100, cadence: 'quarterly', howTo: 'בנקודה העבה' },
+  { key: 'waistCm', label: 'היקף מותן (ס"מ)', short: 'מותן', unit: 'ס"מ', lowerIsBetter: true, max: 250, cadence: 'monthly', howTo: 'בגובה הטבור בדיוק, בסוף נשיפה טבעית, בטן רפויה (לא להכניס בטן), סרט מאוזן בלי ללחוץ.' },
+  { key: 'neckCm', label: 'היקף צוואר (ס"מ)', short: 'צוואר', unit: 'ס"מ', lowerIsBetter: false, max: 80, cadence: 'monthly', howTo: 'מתחת לגרוגרת (תפוח אדם), מבט ישר קדימה, סרט צמוד בעדינות בלי ללחוץ.' },
+  { key: 'hipCm', label: 'היקף ירכיים (ס"מ)', short: 'ירכיים', unit: 'ס"מ', lowerIsBetter: true, max: 250, cadence: 'monthly', howTo: 'סביב החלק הרחב ביותר של הישבן, רגליים צמודות, סרט מאוזן בלי ללחוץ.' },
+  { key: 'shouldersCm', label: 'היקף כתפיים (ס"מ)', short: 'כתפיים', unit: 'ס"מ', lowerIsBetter: false, max: 250, cadence: 'monthly', howTo: 'סביב החלק הרחב ביותר של שרירי הכתפיים (הדלתא), ידיים רפויות לצדי הגוף.' },
+  { key: 'chestCm', label: 'היקף חזה (ס"מ)', short: 'חזה', unit: 'ס"מ', lowerIsBetter: false, max: 250, cadence: 'block', howTo: 'בקו הפטמות, עמידה זקופה, בסוף נשיפה רגילה, סרט מאוזן מסביב לגב.' },
+  { key: 'armCm', label: 'היקף זרוע (ס"מ)', short: 'זרוע', unit: 'ס"מ', lowerIsBetter: false, max: 100, cadence: 'block', howTo: 'שיא שריר היד הקדמית (בייספס) במצב מכווץ, זרוע ב-90 מעלות (למדוד תמיד את אותה יד).' },
+  { key: 'thighCm', label: 'היקף ירך (ס"מ)', short: 'ירך', unit: 'ס"מ', lowerIsBetter: false, max: 150, cadence: 'block', howTo: 'סביב החלק הרחב ביותר של הירך העליונה בעמידה רגועה (משקל שווה על שתי הרגליים).' },
+  { key: 'calfCm', label: 'היקף שוק (ס"מ)', short: 'שוק', unit: 'ס"מ', lowerIsBetter: false, max: 100, cadence: 'block', howTo: 'סביב החלק הרחב ביותר של השוק בעמידה רגועה, שריר רפוי.' },
 ]
 
-const QUARTER_DAYS = 90
-/** Measuring a few days early must not push the quarterly set a whole month ahead. */
-const QUARTER_GRACE_DAYS = 5
+/** A measurement this close to a block's start or end still belongs to it. */
+const BLOCK_MEASURE_WINDOW_DAYS = 7
 
-/**
- * When chest, arm, thigh and calf are due again: three months after the oldest
- * of their latest readings. Null = one of them was never measured.
- */
-export function quarterlyDueDate(history: readonly BodyLogEntry[]): string | null {
+/** Date of the last full set: the oldest among the latest chest, arm, thigh and calf readings. */
+export function lastFullMeasureDate(history: readonly BodyLogEntry[]): string | null {
   const latest: string[] = []
   for (const f of BODY_LOG_FIELDS) {
-    if (f.cadence !== 'quarterly') continue
+    if (f.cadence !== 'block') continue
     const dates = history.filter((e) => e[f.key] != null).map((e) => e.date)
     if (!dates.length) return null
     latest.push(dates.sort().at(-1)!)
   }
-  return shiftDateKey(latest.sort()[0]!, QUARTER_DAYS)
+  return latest.sort()[0] ?? null
 }
 
-export function isQuarterlyDue(history: readonly BodyLogEntry[], date: string): boolean {
-  const due = quarterlyDueDate(history)
-  return due == null || daysBetween(date, due) <= QUARTER_GRACE_DAYS
+/** Whether the block still waits for its opening or its closing full measurement. */
+export function blockMeasureDue(
+  history: readonly BodyLogEntry[],
+  block: { startDate: string; endDate: string; daysLeft: number },
+): 'start' | 'end' | null {
+  const last = lastFullMeasureDate(history)
+  if (last == null || last < shiftDateKey(block.startDate, -BLOCK_MEASURE_WINDOW_DAYS)) return 'start'
+  if (block.daysLeft <= BLOCK_MEASURE_WINDOW_DAYS && last < shiftDateKey(block.endDate, -BLOCK_MEASURE_WINDOW_DAYS)) return 'end'
+  return null
+}
+
+export type BlockPeriod = { name: string; startDate: string }
+
+export type BlockMeasures = BlockPeriod & {
+  fields: {
+    key: BodyLogField
+    short: string
+    unit: '%' | 'ס"מ'
+    lowerIsBetter: boolean
+    first: number
+    last: number
+    /** Last minus first reading of the block; null with a single reading. */
+    change: number | null
+    /** Last reading minus the last reading of the previous block that has one. */
+    vsPreviousBlock: number | null
+  }[]
+}
+
+/** First and last reading of every field in each block, newest block first. */
+export function measuresByBlock(history: readonly BodyLogEntry[], periods: readonly BlockPeriod[]): BlockMeasures[] {
+  const ordered = [...periods].sort((a, b) => a.startDate.localeCompare(b.startDate))
+  const round = (n: number) => Math.round(n * 100) / 100
+  const previous: Partial<Record<BodyLogField, number>> = {}
+  const out = ordered.map((period, i): BlockMeasures => {
+    const from = shiftDateKey(period.startDate, -BLOCK_MEASURE_WINDOW_DAYS)
+    // The measurement on the day blocks change closes one and opens the next.
+    const to = ordered[i + 1]?.startDate ?? '9999-12-31'
+    const entries = history.filter((e) => e.date >= from && e.date <= to)
+    const fields = BODY_LOG_FIELDS.flatMap((f) => {
+      const values = entries.flatMap((e) => e[f.key] ?? [])
+      if (!values.length) return []
+      const first = values[0]!
+      const last = values.at(-1)!
+      const before = previous[f.key]
+      previous[f.key] = last
+      return [
+        {
+          key: f.key,
+          short: f.short,
+          unit: f.unit,
+          lowerIsBetter: f.lowerIsBetter,
+          first,
+          last,
+          change: values.length > 1 ? round(last - first) : null,
+          vsPreviousBlock: before == null ? null : round(last - before),
+        },
+      ]
+    })
+    return { name: period.name, startDate: period.startDate, fields }
+  })
+  return out.filter((b) => b.fields.length).reverse()
 }
 
 /** Block-start baseline (13.5%) and the current reading (13.0%) seeded on every device. */
@@ -128,7 +186,7 @@ function iso(value: unknown): string {
 }
 
 function emptyMeasures(): Pick<BodyLogEntry, BodyLogField> {
-  return { bodyFatPct: null, waistCm: null, neckCm: null, chestCm: null, armCm: null, shouldersCm: null, thighCm: null, calfCm: null }
+  return { bodyFatPct: null, waistCm: null, neckCm: null, hipCm: null, chestCm: null, armCm: null, shouldersCm: null, thighCm: null, calfCm: null }
 }
 
 function noExtras(): Pick<BodyLogEntry, 'navyFatPct' | 'weightKg'> {
@@ -192,6 +250,7 @@ export function upsertBodyLogEntry(state: BodyLogState, input: BodyLogInput & { 
     bodyFatPct: input.bodyFatPct,
     waistCm: input.waistCm,
     neckCm: input.neckCm,
+    hipCm: input.hipCm,
     // The edit form has no Navy / weight inputs: keep what the entry already holds.
     navyFatPct: input.navyFatPct !== undefined ? input.navyFatPct : (prev?.navyFatPct ?? null),
     weightKg: input.weightKg !== undefined ? input.weightKg : (prev?.weightKg ?? null),
@@ -493,7 +552,7 @@ export function formatFatWithNavy(entry: Pick<BodyLogEntry, 'bodyFatPct' | 'navy
 }
 
 /** AI export: ONE unified chronological table (newest first) of body fat + weight + every circumference. */
-export function formatBodyLogSection(history: BodyLogEntry[], weightLogs: WeightEntry[] = []): string {
+export function formatBodyLogSection(history: BodyLogEntry[], weightLogs: WeightEntry[] = [], blocks: BlockMeasures[] = []): string {
   if (!history.length) return ''
   const deltas = bodyLogDeltas(history)
   const stats = latestBodyStats(history)
@@ -520,17 +579,34 @@ export function formatBodyLogSection(history: BodyLogEntry[], weightLogs: Weight
   }
   const rows = [...history].reverse().map((entry) => {
     const weight = entry.weightKg ?? weightOnDate(weightLogs, entry.date)
-    return `| ${entry.date} | ${fatCell(entry)} | ${weight != null ? `${weight} ק"ג` : '—'} | ${cell(entry, 'waistCm', 'ס"מ')} | ${cell(entry, 'neckCm', 'ס"מ')} | ${cell(entry, 'chestCm', 'ס"מ')} | ${cell(entry, 'armCm', 'ס"מ')} | ${cell(entry, 'shouldersCm', 'ס"מ')} | ${cell(entry, 'thighCm', 'ס"מ')} | ${cell(entry, 'calfCm', 'ס"מ')} | ${ratioCell(entry)} | ${entry.note || '—'} |`
+    return `| ${entry.date} | ${fatCell(entry)} | ${weight != null ? `${weight} ק"ג` : '—'} | ${cell(entry, 'waistCm', 'ס"מ')} | ${cell(entry, 'neckCm', 'ס"מ')}${entry.hipCm != null ? ` (ירכיים ${formatMeasure(entry.hipCm, 'ס"מ')})` : ''} | ${cell(entry, 'chestCm', 'ס"מ')} | ${cell(entry, 'armCm', 'ס"מ')} | ${cell(entry, 'shouldersCm', 'ס"מ')} | ${cell(entry, 'thighCm', 'ס"מ')} | ${cell(entry, 'calfCm', 'ס"מ')} | ${ratioCell(entry)} | ${entry.note || '—'} |`
   })
   return [
     '## היסטוריית מדידות גוף ואחוזי שומן (טבלה מאוחדת — מקור אמת יחיד)',
-    '- כל חודש: מותן, צוואר וכתפיים. כל 3 חודשים: חזה, זרוע, ירך ושוק, ולכן "—" בהם ברוב החודשים הוא תקין.',
+    '- כל חודש: מותן, צוואר וכתפיים. היקפים מלאים (חזה, זרוע, ירך ושוק) נמדדים בכל שינוי בלוק (תחילת/סיום בלוק), ולכן "—" בהם באמצע בלוק הוא תקין.',
     '- אחוז השומן מחושב בשיטת חיל הים (מותן, צוואר וגובה). זו הערכה רועשת: להסתכל על המגמה ולא על מדידה בודדת.',
     fatTrend,
     '| תאריך | אחוז שומן (שינוי מהקודם) | משקל | מותן | צוואר | חזה | זרוע | כתפיים | ירך | שוק | יחס כתפיים:מותן | הערה |',
     '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
     ...rows,
+    ...(blocks.length ? formatBlockMeasures(blocks) : []),
   ]
     .filter(Boolean)
     .join('\n')
+}
+
+function formatBlockMeasures(blocks: BlockMeasures[]): string[] {
+  return [
+    '\n### השוואת מדידות לפי בלוקים (פתיחה ➔ אחרונה בבלוק)',
+    ...blocks.map(
+      (b) =>
+        `- ${b.name} (${b.startDate}): ${b.fields
+          .map((f) => {
+            const last = formatMeasure(f.last, f.unit)
+            if (f.change != null) return `${f.short} ${formatMeasure(f.first, f.unit)} ➔ ${last} (${formatSigned(f.change, f.unit)})`
+            return f.vsPreviousBlock != null ? `${f.short} ${last} (${formatSigned(f.vsPreviousBlock, f.unit)} מהבלוק הקודם)` : `${f.short} ${last}`
+          })
+          .join(' · ')}`,
+    ),
+  ]
 }

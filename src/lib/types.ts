@@ -325,11 +325,9 @@ export function normalizeProfile(
   const heightCm = nullablePositiveNumber(next.heightCm)
   const waistCircumferenceCm = nullablePositiveNumber(next.waistCircumferenceCm)
   const neckCircumferenceCm = nullablePositiveNumber(next.neckCircumferenceCm)
-  const computedFat = calcMaleNavyBodyFatPct(
-    waistCircumferenceCm,
-    neckCircumferenceCm,
-    heightCm,
-  )
+  // The profile has no hip measurement, so a woman's value is the one saved with the last measurement.
+  const computedFat =
+    next.sex === 'female' ? null : calcMaleNavyBodyFatPct(waistCircumferenceCm, neckCircumferenceCm, heightCm)
   // Rev 1 (2026-12-16): creatine joins the existing supplements field, once.
   const supplements = next.supplements ?? ''
   const addCreatine = !((profile?.planRev ?? 0) >= 1) && !/קריאטין|creatine/i.test(supplements)
@@ -626,8 +624,6 @@ export type ActiveWorkout = Omit<WorkoutLog, 'completedAt'> & {
    * ad-hoc workouts.
    */
   linkedDayId?: string
-  /** Minimum version: only the first exercises are shown (see WorkoutSessionContext). */
-  minimal?: boolean
 }
 
 export type WorkoutTemplate = {
@@ -771,6 +767,26 @@ export function normalizeGoal(input: Partial<GoalSettings> | null | undefined): 
   }
 }
 
+export type NavyInput = {
+  sex?: Sex | null
+  waistCm: number | null | undefined
+  neckCm: number | null | undefined
+  /** Women only. */
+  hipCm?: number | null
+  heightCm: number | null | undefined
+}
+
+/** US Navy body fat in centimeters: the male formula, or the female one (which also needs the hips). */
+export function calcNavyBodyFatPct({ sex, waistCm, neckCm, hipCm, heightCm }: NavyInput): number | null {
+  if (sex !== 'female') return calcMaleNavyBodyFatPct(waistCm, neckCm, heightCm)
+  if (!waistCm || !neckCm || !hipCm || !heightCm) return null
+  const girth = waistCm + hipCm - neckCm
+  if (!(girth > 0) || !(heightCm > 0)) return null
+  const pct = 495 / (1.29579 - 0.35004 * Math.log10(girth) + 0.221 * Math.log10(heightCm)) - 450
+  if (!Number.isFinite(pct) || pct <= 0 || pct >= 75) return null
+  return Math.round(pct * 100) / 100
+}
+
 /** US Navy / Hodgdon male formula using centimeters. */
 export function calcMaleNavyBodyFatPct(
   waistCm: number | null | undefined,
@@ -801,11 +817,7 @@ export function calcMaleNavyBodyFatPct(
   return Math.round(pct * 100) / 100
 }
 
-export function navyBodyFatValidationMessage(
-  waistCm: number | null | undefined,
-  neckCm: number | null | undefined,
-  heightCm: number | null | undefined,
-): string | null {
+export function navyBodyFatValidationMessage({ sex, waistCm, neckCm, hipCm, heightCm }: NavyInput): string | null {
   const waistFilled = waistCm != null
   const neckFilled = neckCm != null
   if (!waistFilled && !neckFilled) return null
@@ -815,13 +827,14 @@ export function navyBodyFatValidationMessage(
   if (waistCm! <= 0 || neckCm! <= 0) {
     return 'ההיקפים חייבים להיות מספרים חיוביים.'
   }
+  if (sex === 'female' && hipCm == null) return null
   if (waistCm! <= neckCm!) {
     return 'היקף המותניים חייב להיות גדול מהיקף הצוואר.'
   }
   if (heightCm == null || heightCm <= 0) {
     return 'חסר גובה בפרופיל — לא ניתן לחשב אחוז שומן.'
   }
-  if (calcMaleNavyBodyFatPct(waistCm, neckCm, heightCm) == null) {
+  if (calcNavyBodyFatPct({ sex, waistCm, neckCm, hipCm, heightCm }) == null) {
     return 'לא ניתן לחשב אחוז שומן מהמדידות שהוזנו.'
   }
   return null

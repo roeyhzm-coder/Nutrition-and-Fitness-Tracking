@@ -464,7 +464,7 @@ function normalizeNode(raw: unknown, key: string, seed?: SkillNode): SkillNode |
     id,
     branchId,
     title: str(o.title, 200),
-    note: str(o.note, 500),
+    note: str(o.note, 500).replace('ובמיני-סשן שפגאט רחב', 'ובאימון הפוקוס של יום מנוחה'),
     order: num(o.order) ?? 0,
     // Legacy nodes (before tiers) carried `isActiveInCurrentBlock`.
     tierStatus: pick(

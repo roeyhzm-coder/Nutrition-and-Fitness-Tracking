@@ -3,7 +3,7 @@ import { Flag, Pencil } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
 import { useTodayKey } from '../../hooks/useTodayKey'
 import { useCycleProgress } from '../../hooks/useCycleProgress'
-import { PLAN_MILESTONE, planProgress, PLAN_POINTS, type BigPlan, type TrainingCycle } from '../../lib/coach'
+import { daysLeftLabel, formatFullDate, paceLabel, PLAN_MILESTONE, planProgress, PLAN_POINTS, type BigPlan, type TrainingCycle } from '../../lib/coach'
 import { displayDecimal, formatKg, formatPct, parsePositiveDecimal } from '../../lib/numericInput'
 import { parseLocalDateKey, PHASE_LABELS } from '../../lib/types'
 import { Button } from '../ui/button'
@@ -15,7 +15,7 @@ import { ProgressBar } from '../ui/ProgressBar'
 import { FinishPhaseModal } from './FinishPhaseModal'
 import { PhaseHistoryList } from './PhaseHistoryList'
 
-type NumberKey = Exclude<keyof TrainingCycle, 'nextStep' | 'updatedAt'>
+type NumberKey = Exclude<keyof TrainingCycle, 'nextStep' | 'targetEndDate' | 'updatedAt'>
 type PlanDate = Exclude<keyof BigPlan, 'updatedAt'>
 
 const NUMBER_FIELDS: readonly [NumberKey, string][] = [
@@ -40,19 +40,25 @@ function PlanForm({ onDone }: { onDone: () => void }) {
   const [plan, setPlan] = useState(coach.plan)
   const [name, setName] = useState(goal.phaseName)
   const [startDate, setStartDate] = useState(goal.startDate)
+  const [endDate, setEndDate] = useState(coach.cycle.targetEndDate)
   const [nextStep, setNextStep] = useState(coach.cycle.nextStep)
   const [values, setValues] = useState(
     () => Object.fromEntries(NUMBER_FIELDS.map(([k]) => [k, displayDecimal(coach.cycle[k])])) as Record<NumberKey, string>,
   )
   const [error, setError] = useState('')
 
+  // Maintenance holds the start weight, so it has no target of its own.
+  const fields = NUMBER_FIELDS.filter(([key]) => phase !== 'maintain' || key !== 'targetWeightKg')
+
   function save() {
     const numbers = {} as Record<NumberKey, number>
-    for (const [key, label] of NUMBER_FIELDS) {
+    for (const [key, label] of fields) {
       const n = parsePositiveDecimal(values[key])
       if (n == null) return setError(`חסר ערך תקין: ${label}`)
       numbers[key] = n
     }
+    if (phase === 'maintain') numbers.targetWeightKg = numbers.startWeightKg
+    if (startDate >= endDate) return setError('תאריך היעד של המחזור חייב להיות אחרי תחילת המחזור.')
     if (!(plan.startDate < plan.milestoneDate && plan.milestoneDate < plan.targetDate)) {
       return setError('התאריכים צריכים להיות לפי הסדר: התחלה, אבן דרך, יעד סופי.')
     }
@@ -68,7 +74,7 @@ function PlanForm({ onDone }: { onDone: () => void }) {
     updateCoach((prev) => ({
       ...prev,
       plan: { ...plan, updatedAt },
-      cycle: { ...numbers, nextStep: nextStep.trim(), updatedAt },
+      cycle: { ...numbers, targetEndDate: endDate, nextStep: nextStep.trim(), updatedAt },
     }))
     onDone()
   }
@@ -98,12 +104,16 @@ function PlanForm({ onDone }: { onDone: () => void }) {
         שם המחזור
         <input value={name} onChange={(e) => setName(e.target.value)} className="mt-1 field" />
       </label>
-      <label className="block text-xs text-muted">
-        תחילת המחזור
-        <input type="date" required value={startDate} onChange={(e) => setStartDate(e.target.value)} className="mt-1 field" />
-      </label>
       <div className="grid grid-cols-2 gap-2">
-        {NUMBER_FIELDS.map(([key, label]) => (
+        <label className="block min-w-0 text-xs text-muted">
+          תחילת המחזור
+          <input type="date" required value={startDate} onChange={(e) => setStartDate(e.target.value)} className="mt-1 field" />
+        </label>
+        <label className="block min-w-0 text-xs text-muted">
+          תאריך יעד לסיום
+          <input type="date" required value={endDate} onChange={(e) => setEndDate(e.target.value)} className="mt-1 field" />
+        </label>
+        {fields.map(([key, label]) => (
           <label key={key} className="block text-xs text-muted">
             {label}
             <NumericInput value={values[key]} onChange={(v) => setValues((p) => ({ ...p, [key]: v }))} />
@@ -146,7 +156,7 @@ export function BigPlanCard() {
   const [finishing, setFinishing] = useState(false)
   const { cycle, plan } = coach
   const progress = planProgress(plan, today)
-  const { progress: weight, name, week, hasTarget } = useCycleProgress()
+  const { progress: weight, pace, name, hasTarget } = useCycleProgress()
   const targets: Record<(typeof PLAN_POINTS)[number][0], [number | null, number | null]> = {
     milestoneDate: [PLAN_MILESTONE.weightKg, PLAN_MILESTONE.bodyFatPct],
     targetDate: [goal.masterTargetWeightKg, goal.masterTargetBodyFatPct],
@@ -191,7 +201,7 @@ export function BigPlanCard() {
 
       <p className="mt-3 border-t border-slate-200 pt-3 text-sm font-semibold tabular-nums text-text">
         {name} · {weight.current?.toFixed(1) ?? '—'}
-        {hasTarget ? ` מתוך ${cycle.targetWeightKg.toFixed(1)}` : ''} ק״ג (ממוצע 7 ימים)
+        {hasTarget ? ` מתוך ${cycle.targetWeightKg.toFixed(1)}` : ''} ק״ג · עד {formatFullDate(cycle.targetEndDate)}
       </p>
       {hasTarget && weight.reached ? (
         <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900">
@@ -202,8 +212,10 @@ export function BigPlanCard() {
       <details className="mt-1">
         <summary className="min-h-11 cursor-pointer py-3 text-xs font-semibold text-blue-600">פרטי המחזור</summary>
         <dl className="space-y-1.5 text-sm">
-          <Row label={PHASE_LABELS[phase]} value={`שבוע ${week}`} />
+          <Row label={PHASE_LABELS[phase]} value={`שבוע ${pace.week} מתוך ${pace.weeks}`} />
           <Row label="התחלה" value={dateHe(goal.startDate)} />
+          <Row label="תאריך יעד" value={`${formatFullDate(cycle.targetEndDate)} · ${daysLeftLabel(pace.daysLeft)}`} />
+          {hasTarget ? <Row label="קצב" value={paceLabel(pace)} /> : null}
           <Row label="משקל התחלה" value={`${cycle.startWeightKg.toFixed(1)} ק״ג`} />
           {hasTarget ? <Row label="משקל יעד" value={`${cycle.targetWeightKg.toFixed(1)} ק״ג`} /> : null}
           <Row
@@ -224,7 +236,7 @@ export function BigPlanCard() {
         ) : null}
         <Button className="mt-3 w-full" variant="surface" onClick={() => setEditing(true)}>
           <Pencil className="size-4" strokeWidth={1.75} />
-          עריכת משקל היעד ופרטי המחזור
+          עריכת משקל ותאריך היעד
         </Button>
         <Button className="mt-3 w-full" variant="surface" onClick={() => setFinishing(true)}>
           <Flag className="size-4" strokeWidth={1.75} />

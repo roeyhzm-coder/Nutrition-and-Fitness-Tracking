@@ -36,6 +36,7 @@ export function summarizePhase(input: {
   foodLogs: FoodLogEntry[]
   /** 7-day average the cycle opened with. */
   cycleTargetWeightKg?: number
+  cycleTargetEndDate?: string
   cycleStartWeightKg?: number | null
   bodyLog?: readonly { date: string; waistCm: number | null }[]
   endDate?: string
@@ -90,7 +91,9 @@ export function summarizePhase(input: {
     phase: input.phase,
     startDate,
     endDate,
-    plannedDays: input.goal.totalDays,
+    plannedDays: input.cycleTargetEndDate
+      ? Math.max(1, daysBetween(startDate, input.cycleTargetEndDate) - 1)
+      : input.goal.totalDays,
     actualDays: daysBetween(startDate, endDate),
     name: input.goal.phaseName,
     startWeightKg,

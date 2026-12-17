@@ -2,8 +2,9 @@ import { Link, useNavigate } from 'react-router-dom'
 import { Ruler } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
 import { useTodayKey } from '../../hooks/useTodayKey'
-import { latestDateKey, shiftDateKey } from '../../lib/aiCheckin'
-import { isQuarterlyDue } from '../../lib/bodyLog'
+import { latestDateKey } from '../../lib/aiCheckin'
+import { blockTimeline } from '../../lib/blockCycle'
+import { blockMeasureDue } from '../../lib/bodyLog'
 import { AiReviewBadge } from '../ai/AiReviewBadge'
 
 const BODY_PRESETS = [14, 30, 60] as const
@@ -19,16 +20,15 @@ function bodyLabel(remaining: number): string {
  * the monthly body log, so logging a measurement resets it automatically.
  */
 export function MeasurementReminder() {
-  const { goal, profile, setProfile, bodyLogHistory } = useAppData()
+  const { goal, profile, setProfile, bodyLogHistory, skillTree } = useAppData()
   const navigate = useNavigate()
   const today = useTodayKey()
   const lastMeasured =
     [...bodyLogHistory].reverse().find((e) => e.date <= today)?.date ?? null
   const bodyAnchor = latestDateKey(profile.bodyCheckAnchorAt, lastMeasured) ?? goal.startDate
 
-  const nextDate = shiftDateKey(bodyAnchor, profile.bodyCheckIntervalDays)
-  const toMeasure = isQuarterlyDue(bodyLogHistory, nextDate > today ? nextDate : today)
-    ? 'מותן, צוואר וכתפיים, וגם חזה, זרוע, ירך ושוק (פעם ב-3 חודשים)'
+  const toMeasure = blockMeasureDue(bodyLogHistory, blockTimeline(skillTree, today))
+    ? 'מותן, צוואר וכתפיים, וגם היקפים מלאים (חזה, זרוע, ירך ושוק) לשינוי הבלוק'
     : 'מותן, צוואר וכתפיים'
 
   return (

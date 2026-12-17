@@ -5,6 +5,7 @@ import { liveBlockReports } from '../../lib/blockReport'
 import { type BackupData, backupDataFromFile, backupSummary, readBackupData, restoreBackup } from '../../lib/backup'
 import { localDateKey } from '../../lib/types'
 import { useAppData } from '../../context/AppDataContext'
+import { useBlockPeriods } from '../../hooks/useBlockPeriods'
 import { useWorkoutSession } from '../../context/WorkoutSessionContext'
 import { morningExportEntities } from '../../lib/morningExport'
 import { skillTreeExportEntities } from '../../lib/skillTreeExport'
@@ -43,6 +44,7 @@ export function AiExportPanel() {
     weekStartsOn,
   } = useAppData()
   const { workoutLogs } = useWorkoutSession()
+  const blockPeriods = useBlockPeriods()
   const [copied, setCopied] = useState(false)
 
   const prompt = useMemo(
@@ -73,6 +75,7 @@ export function AiExportPanel() {
         morningRoutine,
         skillTree,
         bodyLogHistory,
+        blockPeriods,
         coach,
       }),
     [
@@ -101,6 +104,7 @@ export function AiExportPanel() {
       morningRoutine,
       skillTree,
       bodyLogHistory,
+      blockPeriods,
       coach,
     ],
   )

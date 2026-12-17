@@ -3,6 +3,7 @@ import { useAppData } from '../../context/AppDataContext'
 import { useCycleProgress } from '../../hooks/useCycleProgress'
 import { useTodayKey } from '../../hooks/useTodayKey'
 import { blockTimeline, formatDateHe } from '../../lib/blockCycle'
+import { daysLeftLabel, formatFullDate, paceHint, paceLabel, type CyclePace } from '../../lib/coach'
 import { Card } from '../ui/Card'
 import { ProgressBar } from '../ui/ProgressBar'
 
@@ -17,7 +18,7 @@ function Section({
   label: ReactNode
   badge?: string
   bar: ReactNode
-  note: string
+  note: ReactNode
 }) {
   return (
     <section className="space-y-2">
@@ -29,19 +30,25 @@ function Section({
         ) : null}
       </div>
       {bar}
-      <p className="text-xs leading-relaxed text-muted">{note}</p>
+      <div className="text-xs leading-relaxed text-muted">{note}</div>
     </section>
   )
+}
+
+const PACE_CLASS: Record<NonNullable<CyclePace['status']>, string> = {
+  on_pace: 'bg-emerald-50 text-emerald-800 ring-emerald-200',
+  ahead: 'bg-amber-50 text-amber-900 ring-amber-200',
+  behind: 'bg-sky-50 text-sky-900 ring-sky-200',
 }
 
 /** The next few months in one card: the weight cycle and the training block. */
 export function CurrentFocusCard() {
   const { skillTree } = useAppData()
-  const { cycle, progress, name, week, hasTarget, bulk } = useCycleProgress()
+  const { cycle, progress, pace, name, hasTarget, bulk } = useCycleProgress()
   const t = blockTimeline(skillTree, useTodayKey())
-  const badge = !hasTarget
-    ? undefined
-    : progress.remaining == null
+  const hint = paceHint(pace, bulk)
+  const toGo =
+    progress.remaining == null
       ? 'אין עדיין שקילות'
       : progress.reached
         ? 'הגעת ליעד ✓'
@@ -53,25 +60,37 @@ export function CurrentFocusCard() {
     <Card title="מיקוד ותקופה נוכחית">
       <div className="space-y-5">
         <Section
-          title={`המחזור הנוכחי (${name} · לפי משקל בלבד)`}
-          label={`${name} · שבוע ${week}`}
-          badge={badge}
+          title="המחזור הנוכחי (לפי ממוצע 7 ימים)"
+          label={`${name} · שבוע ${pace.week} מתוך ${pace.weeks}`}
+          badge={`עד ${formatFullDate(cycle.targetEndDate)} (${daysLeftLabel(pace.daysLeft)})`}
           bar={
             <div className="space-y-2">
-              <p className="text-sm tabular-nums text-slate-700">
-                <bdi dir="ltr">
-                  {cycle.startWeightKg.toFixed(1)} ➔{' '}
-                  <span className="font-display text-lg font-extrabold text-text">{progress.current?.toFixed(1) ?? '—'}</span>
-                  {hasTarget ? ` / ${cycle.targetWeightKg.toFixed(1)}` : ''}
-                </bdi>{' '}
-                ק״ג
+              <p className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm tabular-nums text-slate-700">
+                <span>
+                  <bdi dir="ltr">
+                    {cycle.startWeightKg.toFixed(1)} ➔{' '}
+                    <span className="font-display text-lg font-extrabold text-text">{progress.current?.toFixed(1) ?? '—'}</span>
+                    {hasTarget ? ` / ${cycle.targetWeightKg.toFixed(1)}` : ''}
+                  </bdi>{' '}
+                  ק״ג
+                </span>
+                {hasTarget ? <span className="text-xs font-semibold text-slate-700">{toGo}</span> : null}
               </p>
               {hasTarget ? <ProgressBar value={progress.fraction * 100} max={100} /> : null}
             </div>
           }
           note={
-            bulk ? (
-              `קצב יעד: ${cycle.rateMinKg.toFixed(2)}–${cycle.rateMaxKg.toFixed(2)} ק״ג בשבוע · בסיום: חיטוב קצר (4–6 שבועות)`
+            hasTarget ? (
+              <>
+                {pace.status ? (
+                  <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold ring-1 ${PACE_CLASS[pace.status]}`}>
+                    {paceLabel(pace)}
+                  </span>
+                ) : null}
+                <p className="mt-1.5">
+                  {hint ? `${hint} ` : ''}המסלול להיום: <span className="tabular-nums">{pace.expectedKg.toFixed(1)}</span> ק״ג.
+                </p>
+              </>
             ) : (
               `בסיום: ${cycle.nextStep}`
             )

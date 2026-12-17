@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
-import { CalendarRange, ChevronDown, ChevronLeft, GitBranch, Library, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { ArrowLeftRight, CalendarRange, ChevronDown, ChevronLeft, GitBranch, Library, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { SkillTreePanel } from '../components/skills/SkillTreePanel'
 import { SegmentedTabs, type SegmentedOption } from '../components/ui/SegmentedTabs'
 import { PageHeader } from '../components/layout/PageHeader'
@@ -8,13 +8,9 @@ import { SetLogger } from '../components/workouts/SetLogger'
 import { BlockArchive } from '../components/workouts/BlockArchive'
 import { officialBlockForProgram } from '../data/workouts'
 import { WorkoutLibrary } from '../components/workouts/WorkoutLibrary'
-import { ActivityLogCard } from '../components/workouts/ActivityLogCard'
-import {
-  ExerciseDetails,
-  PlanExerciseNotes,
-  ExerciseFormFields,
-  ExerciseMedia,
-} from '../components/workouts/ExerciseFields'
+import { ExerciseSummary } from '../components/workouts/ExerciseSummary'
+import { FocusSessionsCard } from '../components/workouts/FocusSessionsCard'
+import { PlanExerciseNotes, ExerciseFormFields } from '../components/workouts/ExerciseFields'
 import { Button } from '../components/ui/button'
 import { IconButton } from '../components/ui/IconButton'
 import { Modal } from '../components/ui/Modal'
@@ -36,7 +32,6 @@ import { BlockStatusCard } from '../components/workouts/BlockStatusCard'
 import {
   ExerciseLibrarySheet,
   ExerciseSwapSheet,
-  SwapButton,
   useFlashToast,
 } from '../components/workouts/ExerciseLibrarySheets'
 import { type LibraryExercise } from '../data/exerciseLibrary'
@@ -166,7 +161,7 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
   const dayId = pickedDayId ?? currentDayId
   const day = workoutDays.find((d) => d.id === dayId) ?? workoutDays[0]
   const [activeExerciseId, setActiveExerciseId] = useState<string | null>(null)
-  const [dayDetailsOpen, setDayDetailsOpen] = useState(false)
+  const [dayDetailsOpen, setDayDetailsOpen] = useState(true)
   const [editDayOpen, setEditDayOpen] = useState(false)
   const [editExercise, setEditExercise] = useState<Exercise | null>(null)
   const [addOpen, setAddOpen] = useState(false)
@@ -179,11 +174,12 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
   useEffect(() => {
     setDayId(null)
     setActiveExerciseId(null)
-    setDayDetailsOpen(false)
+    setDayDetailsOpen(true)
   }, [activeProgram?.id])
 
+  // Every workout opens with its exercises already in view.
   useEffect(() => {
-    setDayDetailsOpen(false)
+    setDayDetailsOpen(true)
     setActiveExerciseId(null)
   }, [dayId])
 
@@ -197,9 +193,6 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
     () => (day ? focusSkillItems(skillTree, skillKindOfDay(day)) : []),
     [day, skillTree],
   )
-
-  const activeExercise =
-    allExercises.find((e) => e.id === activeExerciseId) ?? null
 
   function openAddExercise(sessionId?: string | null) {
     setAddSessionId(sessionId ?? null)
@@ -218,41 +211,53 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
     const expanded = activeExerciseId === ex.id
     return (
       <li key={ex.id} className="rounded-2xl border border-slate-200 bg-white p-3">
-        {/* Row 1 — figure + title across the full width (tap: log sets). */}
+        <ExerciseSummary
+          exercise={ex}
+          actions={
+            <span className="-me-1 -mt-1 flex shrink-0">
+              {/* Skill-stage rows are owned by the Skill Tree (focus toggle). */}
+              {ex.skillStageId ? null : (
+                <IconButton label={`החלף ${ex.name}`} tone="accent" className="!size-9" onClick={() => openSwap(ex, session)}>
+                  <ArrowLeftRight className="size-4" strokeWidth={2} />
+                </IconButton>
+              )}
+              <IconButton label={`ערוך ${ex.name}`} tone="accent" className="!size-9" onClick={() => openEditExercise(ex)}>
+                <Pencil className="size-4" strokeWidth={1.75} />
+              </IconButton>
+            </span>
+          }
+        />
         <button
           type="button"
-          className="flex min-h-11 w-full items-center gap-3 text-right"
+          className="-mb-2 flex min-h-10 w-full items-center gap-1 text-blue-700"
           aria-expanded={expanded}
           onClick={() => setActiveExerciseId(expanded ? null : ex.id)}
         >
-          <ExerciseMedia exercise={ex} />
-          <span className="min-w-0 flex-1 text-[15px] font-bold leading-snug text-text">{ex.name}</span>
+          <span className="text-xs font-semibold">הערות ורישום סט</span>
+          <ChevronDown className={`size-3.5 transition-transform ${expanded ? 'rotate-180' : ''}`} strokeWidth={2} />
         </button>
-        {/* Row 2 — chips, full width. */}
-        <ExerciseDetails exercise={ex} session={session} />
-        {/* Row 3 — actions: swap on the start side, edit / delete on the end. */}
-        <div className="mt-2 flex w-full flex-wrap items-center gap-1.5">
-          <div className="flex items-center gap-1.5">
-            {/* Skill-stage rows are owned by the Skill Tree (focus toggle). */}
-            {ex.skillStageId ? null : <SwapButton onClick={() => openSwap(ex, session)} />}
-          </div>
-          <div className="ms-auto flex items-center gap-0.5">
-            <IconButton label="עריכת תרגיל" tone="accent" onClick={() => openEditExercise(ex)}>
-              <Pencil className="size-3.5" strokeWidth={1.75} />
-            </IconButton>
-            <IconButton label="מחק תרגיל" tone="danger" onClick={() => deleteExercise(day!.id, ex.id)}>
+        {expanded ? (
+          <div className="space-y-2">
+            {ex.progression ? (
+              <p className="rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs text-emerald-900" dir="auto">
+                <span className="font-bold">התקדמות: </span>
+                {ex.progression}
+              </p>
+            ) : null}
+            <PlanExerciseNotes exercise={ex} />
+            <SetLogger exercise={ex} dayId={day!.id} onLog={addQuickSet} />
+            <button
+              type="button"
+              onClick={() => {
+                if (window.confirm(`למחוק את "${ex.name}" מהאימון?`)) deleteExercise(day!.id, ex.id)
+              }}
+              className="inline-flex min-h-11 items-center gap-1.5 text-xs font-semibold text-red-600"
+            >
               <Trash2 className="size-3.5" strokeWidth={1.75} />
-            </IconButton>
+              מחיקת התרגיל מהאימון
+            </button>
           </div>
-        </div>
-        {ex.progression ? (
-          <p className="mt-2 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs text-emerald-900" dir="auto">
-            <span className="font-bold">התקדמות: </span>
-            {ex.progression}
-          </p>
         ) : null}
-        {/* Row 4 — notes, full width. */}
-        <PlanExerciseNotes exercise={ex} />
       </li>
     )
   }
@@ -266,7 +271,8 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
       >
         <div className="mb-2 flex items-center gap-1">
           <div className="min-w-0 flex-1">
-            <p className="font-semibold text-text">{session.name}</p>
+            {/* A single workout already has its name in the card header. */}
+            {day!.sessions.length > 1 ? <p className="font-semibold text-text">{session.name}</p> : null}
             {intensity ? (
               <span
                 className={`mt-0.5 inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${intensity.className}`}
@@ -274,9 +280,7 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
                 {intensity.label}
               </span>
             ) : null}
-            <p className="text-xs text-muted">
-              {session.exercises.length} תרגילים
-            </p>
+            {day!.sessions.length > 1 ? <p className="text-xs text-muted">{session.exercises.length} תרגילים</p> : null}
           </div>
           <IconButton
             label="הוסף תרגיל לאימון"
@@ -305,7 +309,6 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
           {tabs}
           <BlockWeekBanner />
           <BlockStatusCard />
-          <ActivityLogCard />
           <WeeklyPlanEditor />
         </div>
       </>
@@ -341,25 +344,6 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
         {tabs}
         <BlockWeekBanner />
         <TodayWorkoutCard />
-        <button
-          type="button"
-          onClick={() => setLibraryOpen(true)}
-          className="flex min-h-12 w-full items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-right shadow-sm shadow-slate-200/70 transition hover:border-indigo-200 active:scale-[0.99]"
-        >
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
-            <Library className="size-4.5" strokeWidth={2} />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-sm font-bold text-slate-900">מאגר תרגילים</span>
-            <span className="block truncate text-[11px] text-muted">איורים, מנוחה ושריר · הוספת תרגיל משלך</span>
-          </span>
-          <ChevronLeft className="size-4 shrink-0 text-slate-400" strokeWidth={2} />
-        </button>
-        <WorkoutLibrary
-          currentDayId={day.id}
-          currentDayExercises={allExercises}
-          expandSignal={librarySignal}
-        />
 
         <section aria-label="רצף האימונים" className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
           {sequence.map((d, i) => {
@@ -454,7 +438,6 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
           {day.isRest || (plan.source !== 'done' && day.id === plan.day?.id) ? null : (
             <div className="flex flex-wrap gap-2 border-b border-slate-200 px-4 py-3">
               <StartWorkoutButton day={day} className="flex-1" />
-              <StartWorkoutButton day={day} minimal />
             </div>
           )}
 
@@ -494,23 +477,34 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
                   </p>
                 ) : (
                   <>
-                    <button
-                      type="button"
-                      className="min-h-11 text-sm text-muted hover:text-text"
-                      onClick={() => {
-                        setDayFocus(day.focus)
-                        setEditDayOpen(true)
-                      }}
-                    >
-                      {day.focus || 'הוסף מיקוד ליום…'}
-                    </button>
-
-                    <Button variant="surface" onClick={() => openAddExercise(null)}>
-                      <Plus className="size-3.5" strokeWidth={1.75} />
-                      תרגיל
-                    </Button>
-
                     <div className="space-y-3">
+                      {day.sessions.map(renderSession)}
+
+                      {(day.exercises.length > 0 || day.sessions.length === 0) && (
+                        <section className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-2.5 sm:p-4">
+                          <div className="mb-2 flex items-center justify-between">
+                            <p className="text-sm font-semibold text-text">
+                              תרגילים עצמאיים
+                            </p>
+                            <IconButton
+                              label="הוסף תרגיל"
+                              tone="accent"
+                              onClick={() => openAddExercise(null)}
+                            >
+                              <Plus className="size-3.5" strokeWidth={1.75} />
+                            </IconButton>
+                          </div>
+                          {day.exercises.length === 0 ? (
+                            <p className="text-sm text-muted">
+                              אין תרגילים עצמאיים. בחר אימון מהספרייה או הוסף תרגיל בודד.
+                            </p>
+                          ) : (
+                            <ul className="space-y-2">
+                              {day.exercises.map((ex) => renderExerciseRow(ex))}
+                            </ul>
+                          )}
+                        </section>
+                      )}
                       {skillItems.length ? (
                         <section className="rounded-2xl border border-indigo-200 bg-indigo-50/70 p-4">
                           <p className="text-sm font-extrabold text-indigo-900">
@@ -551,33 +545,6 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
                           </ul>
                         </section>
                       ) : null}
-                      {day.sessions.map(renderSession)}
-
-                      {(day.exercises.length > 0 || day.sessions.length === 0) && (
-                        <section className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-2.5 sm:p-4">
-                          <div className="mb-2 flex items-center justify-between">
-                            <p className="text-sm font-semibold text-text">
-                              תרגילים עצמאיים
-                            </p>
-                            <IconButton
-                              label="הוסף תרגיל"
-                              tone="accent"
-                              onClick={() => openAddExercise(null)}
-                            >
-                              <Plus className="size-3.5" strokeWidth={1.75} />
-                            </IconButton>
-                          </div>
-                          {day.exercises.length === 0 ? (
-                            <p className="text-sm text-muted">
-                              אין תרגילים עצמאיים. בחר אימון מהספרייה או הוסף תרגיל בודד.
-                            </p>
-                          ) : (
-                            <ul className="space-y-2">
-                              {day.exercises.map((ex) => renderExerciseRow(ex))}
-                            </ul>
-                          )}
-                        </section>
-                      )}
                     </div>
                   </>
                 )}
@@ -586,19 +553,31 @@ function WorkoutPlanView({ tabs }: { tabs: ReactNode }) {
           </div>
         </section>
 
-        {activeExercise && !day.isRest && dayDetailsOpen ? (
-          <SetLogger
-            exercise={activeExercise}
-            dayId={day.id}
-            onLog={addQuickSet}
-          />
-        ) : null}
+        <FocusSessionsCard />
+        <WorkoutLibrary
+          currentDayId={day.id}
+          currentDayExercises={allExercises}
+          expandSignal={librarySignal}
+        />
+        <button
+          type="button"
+          onClick={() => setLibraryOpen(true)}
+          className="flex min-h-12 w-full items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-right shadow-sm shadow-slate-200/70 transition hover:border-indigo-200 active:scale-[0.99]"
+        >
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+            <Library className="size-4.5" strokeWidth={2} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-bold text-slate-900">מאגר תרגילים</span>
+            <span className="block truncate text-[11px] text-muted">איורים, מנוחה ושריר · הוספת תרגיל משלך</span>
+          </span>
+          <ChevronLeft className="size-4 shrink-0 text-slate-400" strokeWidth={2} />
+        </button>
 
         <WorkoutHistoryCard collapseAfter={3} />
         <div id="block">
           <BlockStatusCard />
         </div>
-        <ActivityLogCard />
         <WeeklyPlanEditor />
       </div>
 

@@ -1,10 +1,13 @@
-import { useEffect, useState } from 'react'
-import { ChevronDown, Library, Pencil, Plus } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { ArrowLeftRight, ChevronDown, Pencil } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
+import { withStoredDefaults } from '../../lib/exerciseDefaultsStore'
+import { programBlockNumber } from '../../lib/blocks'
+import { groupTemplates } from '../../lib/workoutLibrary'
 import type { Exercise, WorkoutTemplate } from '../../lib/types'
 import { Button } from '../ui/button'
 import { IconButton } from '../ui/IconButton'
-import { Modal } from '../ui/Modal'
+import { ExerciseSummary } from './ExerciseSummary'
 import { TemplateEditor } from './TemplateEditor'
 
 type WorkoutLibraryProps = {
@@ -26,11 +29,15 @@ export function WorkoutLibrary({
     deleteWorkoutTemplate,
     assignTemplateToDay,
     saveDayAsTemplate,
+    activeProgram,
+    workoutPrograms,
+    exerciseDefaults,
   } = useAppData()
 
   const [expanded, setExpanded] = useState(false)
   const [highlight, setHighlight] = useState(false)
-  const [listOpen, setListOpen] = useState(false)
+  const [openGroup, setOpenGroup] = useState<string | null>(null)
+  const [openTemplateId, setOpenTemplateId] = useState<string | null>(null)
   const [editorOpen, setEditorOpen] = useState(false)
   const [creating, setCreating] = useState(false)
   const [activeTemplate, setActiveTemplate] = useState<WorkoutTemplate | null>(
@@ -38,28 +45,36 @@ export function WorkoutLibrary({
   )
   const [toast, setToast] = useState<string | null>(null)
 
+  const activeBlock = activeProgram ? programBlockNumber(activeProgram) : null
+  const groups = useMemo(() => groupTemplates(workoutTemplates, activeBlock), [workoutTemplates, activeBlock])
+  const total = groups.reduce((n, g) => n + g.templates.length, 0)
+  /** Saved weights of a block live under its program. */
+  const blockIdOf = (block: number | null) =>
+    block == null ? null : (workoutPrograms.find((p) => programBlockNumber(p) === block)?.id ?? null)
+
   const currentDay = workoutDays.find((d) => d.id === currentDayId)
 
   useEffect(() => {
     if (!expandSignal) return
     setExpanded(true)
+    setOpenGroup((prev) => prev ?? `block-${activeBlock}`)
     setHighlight(true)
     const handle = window.setTimeout(() => setHighlight(false), 1800)
     return () => window.clearTimeout(handle)
+    // Runs once per request, with the block that is active then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [expandSignal])
 
   function openCreate() {
     setCreating(true)
     setActiveTemplate(null)
     setEditorOpen(true)
-    setListOpen(false)
   }
 
   function openEdit(t: WorkoutTemplate) {
     setCreating(false)
     setActiveTemplate(t)
     setEditorOpen(true)
-    setListOpen(false)
   }
 
   function replaceOnCurrentDay(t: WorkoutTemplate) {
@@ -69,31 +84,58 @@ export function WorkoutLibrary({
     window.setTimeout(() => setToast(null), 2200)
   }
 
-  function templateRow(t: WorkoutTemplate) {
+  function templateRow(t: WorkoutTemplate, block: number | null) {
+    const open = openTemplateId === t.id
+    const blockId = blockIdOf(block)
     return (
-      <li
-        key={t.id}
-        className="flex items-stretch overflow-hidden rounded-2xl bg-slate-50"
-      >
-        <button
-          type="button"
-          className="min-h-11 min-w-0 flex-1 px-4 py-3 text-right text-sm transition hover:bg-slate-100"
-          onClick={() => replaceOnCurrentDay(t)}
-        >
-          <p className="truncate font-medium text-text">{t.name}</p>
-          <p className="text-xs text-muted">
-            {t.exercises.length} תרגילים
-            {' · '}
-            לחץ להחלפת היום
-          </p>
-        </button>
-        <IconButton
-          label={`ערוך ${t.name}`}
-          tone="accent"
-          onClick={() => openEdit(t)}
-        >
-          <Pencil className="size-3.5" strokeWidth={1.75} />
-        </IconButton>
+      <li key={t.id} className="rounded-2xl border border-slate-200 bg-white">
+        <div className="flex items-center">
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => setOpenTemplateId(open ? null : t.id)}
+            className="flex min-h-14 min-w-0 flex-1 items-center gap-2 px-3 py-2 text-right"
+          >
+            <ChevronDown
+              className={`size-4 shrink-0 text-muted transition-transform ${open ? 'rotate-180' : ''}`}
+              strokeWidth={2}
+            />
+            <span className="min-w-0">
+              <span className="block text-sm font-bold text-text">{t.name}</span>
+              <span className="block text-xs text-muted">{t.exercises.length} תרגילים</span>
+            </span>
+          </button>
+          <IconButton label={`ערוך ${t.name}`} tone="accent" className="me-1" onClick={() => openEdit(t)}>
+            <Pencil className="size-4" strokeWidth={1.75} />
+          </IconButton>
+        </div>
+        {open ? (
+          <div className="space-y-2 border-t border-slate-200 p-3">
+            {t.exercises.length ? (
+              <ul className="space-y-3">
+                {t.exercises.map((ex) => (
+                  <li key={ex.id}>
+                    <ExerciseSummary exercise={withStoredDefaults(ex, exerciseDefaults, blockId)} />
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-xs text-muted">אין תרגילים באימון זה.</p>
+            )}
+            {currentDay && t.exercises.length ? (
+              <Button
+                variant="surface"
+                className="w-full"
+                onClick={() => {
+                  if (window.confirm(`להחליף את האימון ב"${currentDay.title}" ב"${t.name}"?`)) replaceOnCurrentDay(t)
+                }}
+              >
+                <ArrowLeftRight className="size-3.5" strokeWidth={2} />
+                החלף את {currentDay.title} באימון הזה
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
       </li>
     )
   }
@@ -120,7 +162,7 @@ export function WorkoutLibrary({
               ספריית אימונים
             </h2>
             <p className="mt-0.5 text-xs text-muted">
-              {workoutTemplates.length} תבניות
+              {total} אימונים לפי בלוקים
               {!expanded ? ' · לחץ לפתיחה' : ''}
             </p>
           </div>
@@ -141,7 +183,7 @@ export function WorkoutLibrary({
           <div className="overflow-hidden">
             <div className="space-y-3 border-t border-slate-200 p-5">
               <p className="text-xs text-muted">
-                לחיצה על תבנית מחליפה את האימון ביום הנבחר. עיפרון לעריכה.
+                לחיצה על בלוק פותחת את האימונים שלו, ולחיצה על אימון את התרגילים.
               </p>
               {toast ? (
                 <p
@@ -166,47 +208,46 @@ export function WorkoutLibrary({
                 <Button variant="accent" onClick={openCreate}>
                   תבנית חדשה
                 </Button>
-                <IconButton
-                  label="ספרייה מלאה"
-                  tone="accent"
-                  onClick={() => setListOpen(true)}
-                >
-                  <Library className="size-4" strokeWidth={1.75} />
-                </IconButton>
               </div>
-              {workoutTemplates.length > 0 ? (
-                <ul className="space-y-2">
-                  {workoutTemplates.map(templateRow)}
-                </ul>
-              ) : (
-                <p className="text-sm text-muted">אין תבניות עדיין.</p>
-              )}
+              <ul className="space-y-2">
+                {groups.map((g) => {
+                  const open = openGroup === g.id
+                  return (
+                    <li key={g.id} className="rounded-2xl bg-slate-100">
+                      <button
+                        type="button"
+                        aria-expanded={open}
+                        onClick={() => setOpenGroup(open ? null : g.id)}
+                        className="flex min-h-12 w-full items-center justify-between gap-2 px-3 text-right"
+                      >
+                        <span className="text-sm font-bold text-text">{g.label}</span>
+                        <span className="flex items-center gap-1.5 text-xs tabular-nums text-muted">
+                          {g.templates.length}
+                          <ChevronDown
+                            className={`size-4 transition-transform ${open ? 'rotate-180' : ''}`}
+                            strokeWidth={2}
+                          />
+                        </span>
+                      </button>
+                      {open ? (
+                        <div className="px-2 pb-2">
+                          {g.templates.length ? (
+                            <ul className="space-y-2">{g.templates.map((t) => templateRow(t, g.block))}</ul>
+                          ) : (
+                            <p className="px-1 pb-1 text-xs text-muted">
+                              {g.block == null ? 'אין אימונים מותאמים עדיין.' : 'האימונים של הבלוק הזה נמצאים ברצף למעלה.'}
+                            </p>
+                          )}
+                        </div>
+                      ) : null}
+                    </li>
+                  )
+                })}
+              </ul>
             </div>
           </div>
         </div>
       </section>
-
-      <Modal
-        open={listOpen}
-        title="ספריית תבניות"
-        onClose={() => setListOpen(false)}
-        wide
-      >
-        <div className="mb-3 flex justify-end">
-          <IconButton
-            label="תבנית חדשה"
-            tone="accent"
-            onClick={openCreate}
-          >
-            <Plus className="size-4" strokeWidth={1.75} />
-          </IconButton>
-        </div>
-        {workoutTemplates.length === 0 ? (
-          <p className="text-sm text-muted">אין תבניות. צור תבנית חדשה.</p>
-        ) : (
-          <ul className="space-y-2">{workoutTemplates.map(templateRow)}</ul>
-        )}
-      </Modal>
 
       <TemplateEditor
         open={editorOpen}

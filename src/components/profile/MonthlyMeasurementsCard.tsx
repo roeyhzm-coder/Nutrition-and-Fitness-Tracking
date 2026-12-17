@@ -1,14 +1,62 @@
 import { useMemo } from 'react'
 import { useAppData } from '../../context/AppDataContext'
-import { BODY_LOG_FIELDS, bodyLogDeltas, formatMeasure, formatSigned, shoulderWaistTrend } from '../../lib/bodyLog'
+import { useBlockPeriods } from '../../hooks/useBlockPeriods'
+import { useTodayKey } from '../../hooks/useTodayKey'
+import { blockTimeline } from '../../lib/blockCycle'
+import { blockMeasureDue, BODY_LOG_FIELDS, bodyLogDeltas, measuresByBlock, formatMeasure, formatSigned, shoulderWaistTrend } from '../../lib/bodyLog'
 import { Card } from '../ui/Card'
 import { BodyLogForm, BodyLogHistoryButton, deltaTone, formatDayHe } from './BodyLogHistory'
 
 const RECENT = 3
 
-/** Trend, the monthly form, latest readings and the full history table. */
+/** Opening and latest reading of every field, block by block. */
+function BlockComparison() {
+  const { bodyLogHistory } = useAppData()
+  const periods = useBlockPeriods()
+  const blocks = useMemo(() => measuresByBlock(bodyLogHistory, periods), [bodyLogHistory, periods])
+  if (!blocks.length) return null
+  return (
+    <details className="mb-3 rounded-2xl border border-slate-200 px-3">
+      <summary className="min-h-11 cursor-pointer py-3 text-xs font-bold text-text">השוואת מדידות לפי בלוקים</summary>
+      <ol className="space-y-3 pb-3">
+        {blocks.map((b) => (
+          <li key={`${b.name}-${b.startDate}`}>
+            <p className="text-xs font-bold text-text">
+              {b.name} <span className="font-normal text-muted">· מ-{formatDayHe(b.startDate)}</span>
+            </p>
+            <ul className="mt-1 divide-y divide-slate-100 text-xs">
+              {b.fields.map((f) => {
+                const delta = f.change ?? f.vsPreviousBlock
+                return (
+                  <li key={f.key} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 py-1.5">
+                    <span className="text-muted">{f.short}</span>
+                    <span className="flex items-center gap-1.5 tabular-nums text-text">
+                      <bdi dir="ltr" className="font-semibold">
+                        {f.change != null ? `${f.first} ➔ ${f.last}` : f.last}
+                      </bdi>
+                      {delta != null ? (
+                        <span className={`rounded-full px-1.5 py-0.5 text-[11px] font-bold ${deltaTone(delta, f.lowerIsBetter)}`}>
+                          <bdi dir={delta === 0 ? 'rtl' : 'ltr'}>{formatSigned(delta, f.unit)}</bdi>
+                          {f.change == null ? ' מהבלוק הקודם' : ''}
+                        </span>
+                      ) : null}
+                    </span>
+                  </li>
+                )
+              })}
+            </ul>
+          </li>
+        ))}
+      </ol>
+    </details>
+  )
+}
+
+/** Trend, the live calculator, latest readings and the full history table. */
 export function MonthlyMeasurementsCard() {
-  const { bodyLogHistory, latestBody, coach } = useAppData()
+  const { bodyLogHistory, latestBody, coach, skillTree } = useAppData()
+  const timeline = blockTimeline(skillTree, useTodayKey())
+  const due = blockMeasureDue(bodyLogHistory, timeline)
   const ratios = useMemo(() => shoulderWaistTrend(bodyLogHistory), [bodyLogHistory])
   const deltas = useMemo(() => bodyLogDeltas(bodyLogHistory), [bodyLogHistory])
   const recent = useMemo(() => [...bodyLogHistory].reverse().slice(0, RECENT), [bodyLogHistory])
@@ -18,7 +66,14 @@ export function MonthlyMeasurementsCard() {
       : null
 
   return (
-    <Card title="מדידות חודשיות">
+    <Card title="מדידות גוף ומחשבון אחוז שומן">
+      {due ? (
+        <p className="mb-3 rounded-2xl bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
+          {due === 'start'
+            ? `${timeline.label} התחיל בלי מדידת היקפים מלאה. כדאי למדוד כשנוח.`
+            : `${timeline.label} מסתיים: כדאי למדוד היקפים מלאים לסיכום.`}
+        </p>
+      ) : null}
       <div className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl bg-slate-50 px-3 py-2.5">
         <p className="font-display text-lg font-extrabold tabular-nums text-text" dir="ltr">
           {latestBody.baselineFatPct != null && latestBody.bodyFatPct != null
@@ -98,6 +153,7 @@ export function MonthlyMeasurementsCard() {
         <p className="mb-3 text-sm text-muted">אין מדידות עדיין.</p>
       )}
 
+      <BlockComparison />
       <BodyLogHistoryButton />
     </Card>
   )

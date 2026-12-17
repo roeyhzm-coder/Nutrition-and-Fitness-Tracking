@@ -9,7 +9,9 @@
  */
 
 import { GOAL_DEFINITION_SEED, withStairStepMethod, withUpdatedGoal } from '../data/goalDefinition'
+import { SEED_FOCUS_SESSIONS, type FocusExercise, type StoredFocusSession } from '../data/focusSessionSeed'
 import { daysBetween } from './aiCheckin'
+import type { FocusCompletion } from './focusSessions'
 import { localDateKey, uid, type Phase, type PhaseHistoryEntry, type SetLog } from './types'
 
 export const COACH_STORAGE_KEY = 'tn.coach.v1'
@@ -32,6 +34,8 @@ export type TrainingCycle = {
   startWeightKg: number
   /** The cycle ends when the 7-day average weight reaches this. */
   targetWeightKg: number
+  /** Hard date to reach the target weight by; the pace is judged against it. */
+  targetEndDate: string
   nextStep: string
   rateMinKg: number
   rateMaxKg: number
@@ -142,6 +146,9 @@ export type CoachState = {
   phases: Record<string, { entry: PhaseHistoryEntry | null; updatedAt: string }>
   /** Single sets logged from the plan screen, outside a full workout. */
   quickSets: Record<string, { set: SetLog; updatedAt: string }>
+  /** Rest-day focus sessions, and their completed days keyed `session|date`. */
+  focusSessions: Record<string, StoredFocusSession>
+  focusDone: Record<string, FocusCompletion>
   weekStart: { day: number; updatedAt: string }
 }
 
@@ -207,6 +214,7 @@ export function createDefaultCoach(): CoachState {
     cycle: {
       startWeightKg: 71,
       targetWeightKg: 76,
+      targetEndDate: '2027-04-15',
       nextStep: CYCLE_NEXT_STEP.bulk,
       rateMinKg: 0.1,
       rateMaxKg: 0.2,
@@ -222,6 +230,8 @@ export function createDefaultCoach(): CoachState {
     deletedLogs: {},
     phases: {},
     quickSets: {},
+    focusSessions: Object.fromEntries(SEED_FOCUS_SESSIONS.map((s) => [s.id, s])),
+    focusDone: {},
     weekStart: { day: 0, updatedAt: EPOCH },
   }
 }
@@ -282,6 +292,33 @@ function parseHabit(o: Raw, key: string): LifeHabit | null {
   }
 }
 
+function parseFocusExercise(raw: unknown, index: number): FocusExercise | null {
+  const o = obj(raw)
+  const name = str(o.name, 160).trim()
+  if (!name) return null
+  return {
+    id: str(o.id, 80) || `ex-${index + 1}`,
+    name,
+    sets: Math.max(1, Math.round(positive(o.sets, 1))),
+    repsOrDuration: str(o.repsOrDuration, 120),
+    notes: str(o.notes, 500),
+  }
+}
+
+function parseFocusSession(o: Raw, key: string): StoredFocusSession | null {
+  const title = str(o.title, 80).trim()
+  if (!title) return null
+  return {
+    id: key,
+    skillTrackId: str(o.skillTrackId, 80),
+    title,
+    enabled: o.enabled !== false,
+    exercises: (Array.isArray(o.exercises) ? o.exercises : []).flatMap((e, i) => parseFocusExercise(e, i) ?? []),
+    ...(o.deleted === true ? { deleted: true } : {}),
+    updatedAt: stamp(o.updatedAt),
+  }
+}
+
 export function normalizeCoach(raw: unknown): CoachState {
   const base = createDefaultCoach()
   const o = obj(raw)
@@ -318,6 +355,7 @@ export function normalizeCoach(raw: unknown): CoachState {
     cycle: {
       startWeightKg: positive(c.startWeightKg, base.cycle.startWeightKg),
       targetWeightKg: positive(c.targetWeightKg, base.cycle.targetWeightKg),
+      targetEndDate: dateKey(c.targetEndDate, base.cycle.targetEndDate),
       nextStep: old || (byWaist && str(c.nextStep, 160).includes('מותן')) ? base.cycle.nextStep : str(c.nextStep, 160, base.cycle.nextStep),
       rateMinKg: old ? base.cycle.rateMinKg : positive(c.rateMinKg, base.cycle.rateMinKg),
       rateMaxKg: old ? base.cycle.rateMaxKg : positive(c.rateMaxKg, base.cycle.rateMaxKg),
@@ -385,6 +423,8 @@ export function normalizeCoach(raw: unknown): CoachState {
         updatedAt: stamp(q.updatedAt),
       }
     }),
+    focusSessions: { ...base.focusSessions, ...parseMap(o.focusSessions, parseFocusSession) },
+    focusDone: parseMap(o.focusDone, (d) => ({ done: d.done === true, updatedAt: stamp(d.updatedAt) })),
     weekStart: {
       day: Number.isInteger(day) && day >= 0 && day <= 6 ? day : 0,
       updatedAt: stamp(w.updatedAt),
@@ -419,6 +459,8 @@ export function mergeCoach(local: CoachState, remote: CoachState): CoachState {
     deletedLogs: mergeMap(local.deletedLogs, remote.deletedLogs),
     phases: mergeMap(local.phases, remote.phases),
     quickSets: mergeMap(local.quickSets, remote.quickSets),
+    focusSessions: mergeMap(local.focusSessions, remote.focusSessions),
+    focusDone: mergeMap(local.focusDone, remote.focusDone),
     weekStart: newer(local.weekStart, remote.weekStart),
   }
 }
@@ -462,6 +504,86 @@ export function cycleProgress(
     fraction: remaining === 0 ? 1 : span ? Math.max(0, Math.min(1, (average.avg - cycle.startWeightKg) / span)) : 0,
     reached: remaining === 0 && average.count >= CYCLE_MIN_WEIGH_INS,
   }
+}
+
+/** Kg from the straight line that still count as "on pace". */
+export const PACE_TOLERANCE_KG = 0.35
+
+/** The nutrition phase is the direction of the cycle, so the two can never disagree. */
+export function cyclePhase(cycle: Pick<TrainingCycle, 'startWeightKg' | 'targetWeightKg'>): Phase {
+  if (cycle.targetWeightKg > cycle.startWeightKg) return 'bulk'
+  return cycle.targetWeightKg < cycle.startWeightKg ? 'cut' : 'maintain'
+}
+
+export type CyclePace = {
+  totalDays: number
+  daysLeft: number
+  week: number
+  weeks: number
+  expectedKg: number
+  /** Kg ahead (+) or behind (−) of the line, in the direction of the target; null without a weigh-in. */
+  aheadKg: number | null
+  status: 'on_pace' | 'ahead' | 'behind' | null
+}
+
+/** The cycle against the straight line from its start weight to the target on `targetEndDate`. */
+export function cyclePace(
+  cycle: Pick<TrainingCycle, 'startWeightKg' | 'targetWeightKg' | 'targetEndDate'>,
+  startDate: string,
+  average: number | null,
+  today: string,
+): CyclePace {
+  const totalDays = Math.max(1, daysBetween(startDate, cycle.targetEndDate))
+  const elapsed = Math.max(0, Math.min(totalDays, daysBetween(startDate, today)))
+  const weeks = Math.ceil(totalDays / 7)
+  const span = cycle.targetWeightKg - cycle.startWeightKg
+  const expectedKg = cycle.startWeightKg + span * (elapsed / totalDays)
+  const diff = average == null ? null : average - expectedKg
+  const aheadKg = diff == null ? null : span < 0 ? -diff : diff
+  return {
+    totalDays,
+    daysLeft: daysBetween(today, cycle.targetEndDate),
+    week: Math.min(weeks, Math.floor(elapsed / 7) + 1),
+    weeks,
+    expectedKg,
+    aheadKg,
+    status:
+      aheadKg == null
+        ? null
+        : Math.abs(aheadKg) <= PACE_TOLERANCE_KG + 1e-9
+          ? 'on_pace'
+          : aheadKg > 0
+            ? 'ahead'
+            : 'behind',
+  }
+}
+
+/** One wording for the screens and the export. */
+export function paceLabel(pace: CyclePace): string {
+  if (pace.status == null || pace.aheadKg == null) return 'אין עדיין שקילות'
+  if (pace.status === 'on_pace') return '✓ בקצב הנכון ליעד'
+  const kg = Math.abs(pace.aheadKg).toFixed(1)
+  return pace.status === 'ahead' ? `↑ מקדים ב-${kg} ק"ג מהמסלול` : `↓ מאחור ב-${kg} ק"ג מהמסלול`
+}
+
+/** What to do about the pace, for a gain or a cut. */
+export function paceHint(pace: CyclePace, bulk: boolean): string | null {
+  if (pace.status === 'ahead') return bulk ? 'כדאי להאט מעט: להוריד מנת פחמימה קטנה.' : 'הירידה מהירה מדי: להוסיף מעט אוכל.'
+  if (pace.status === 'behind') return bulk ? 'כדאי להוסיף מעט אוכל ביום.' : 'כדאי להוריד מעט אוכל ביום.'
+  return null
+}
+
+/** "עוד 119 ימים" / "היום" / "התאריך עבר לפני 3 ימים" */
+export function daysLeftLabel(days: number): string {
+  if (days > 1) return `עוד ${days} ימים`
+  if (days === 1) return 'עוד יום אחד'
+  if (days === 0) return 'היום'
+  return days === -1 ? 'התאריך עבר אתמול' : `התאריך עבר לפני ${-days} ימים`
+}
+
+/** 2027-04-15 → 15.04.2027 */
+export function formatFullDate(date: string): string {
+  return date.split('-').reverse().join('.')
 }
 
 // ---------------------------------------------------------------------------

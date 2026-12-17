@@ -16,6 +16,7 @@ import { useAppData } from '../../context/AppDataContext'
 import { outgoingLabel, planSlotSwap, type SlotPreview } from '../../lib/skillSlotSwap'
 import {
   bumpValue,
+  isStageInPlan,
   percent,
   progressText,
   trackCategory,
@@ -27,6 +28,7 @@ import {
   type SkillValue,
 } from '../../lib/skillTree'
 import { ExerciseStickmanSvg, exerciseFigureKind } from '../ExerciseStickmanSvg'
+import { TrainingHome } from './TrainingHome'
 import { SkillIcon } from './SkillIcon'
 
 /** Figure for a tier: the exercise it puts in the plan, then its measures, then the title. */
@@ -359,6 +361,10 @@ export function SkillBranchCard({
   const allMastered = evaluation.complete
   const currentTier = activeNode ?? nextNode
   const category = trackCategory(branch.id)
+  const { workoutDays } = useAppData()
+  // Stages without a workout slot count as scheduled elsewhere, so a slot is required here.
+  const inStrength = !!activeNode?.node.slots.some((s) => s.target === 'pull' || s.target === 'push' || s.target === 'combo') &&
+    isStageInPlan(activeNode.node, workoutDays)
   const nextOrder = nodes.reduce((max, n) => Math.max(max, n.node.order), 0) + 1
 
   const actions = (
@@ -448,6 +454,8 @@ export function SkillBranchCard({
             <Pencil className="size-3.5" strokeWidth={1.75} />
           </button>
         </div>
+
+        {inFocus ? <TrainingHome trackId={branch.id} title={branch.title} inStrength={inStrength} /> : null}
 
         <ol className="flex items-center gap-1" aria-label="שלבי המסלול">
           {nodes.map((n) => (

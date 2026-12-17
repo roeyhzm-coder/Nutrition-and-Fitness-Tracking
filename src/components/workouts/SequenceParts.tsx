@@ -1,10 +1,9 @@
-import { Info, Moon, Play, TriangleAlert } from 'lucide-react'
-import { useAppData } from '../../context/AppDataContext'
+import { Info, Moon, TriangleAlert } from 'lucide-react'
 import { useWorkoutSession } from '../../context/WorkoutSessionContext'
 import { useTrainingSequence } from '../../hooks/useTrainingSequence'
 import { HEAVY_HANDLES_ADVICE, reachedHeaviestHandles } from '../../lib/blockCycle'
 import { LOW_ENERGY_RULE } from '../../lib/sequenceRules'
-import { dayWorkoutName, isMiniSession } from '../../lib/trainingSequence'
+import { dayWorkoutName } from '../../lib/trainingSequence'
 
 /** Soft scheduling hints: shown, never blocking. */
 export function SequenceWarnings({ warnings }: { warnings: string[] }) {
@@ -37,35 +36,6 @@ export function LowEnergyRule() {
       </summary>
       <p className="mt-1 leading-relaxed">{LOW_ENERGY_RULE}</p>
     </details>
-  )
-}
-
-/** Rest-day mini-sessions (~15 minutes): logged, but not counted as a workout. */
-export function MiniSessions() {
-  const { workoutTemplates } = useAppData()
-  const { startFlexibleWorkout, activeWorkout } = useWorkoutSession()
-  const minis = workoutTemplates.filter((t) => isMiniSession(t.name) && t.exercises.length > 0)
-  if (!minis.length) return null
-  return (
-    <div className="space-y-1.5">
-      <p className="text-xs font-semibold text-muted">מיני-סשן ליום מנוחה · כ-15 דק׳, בעצימות נמוכה</p>
-      {minis.map((t) => (
-        <button
-          key={t.id}
-          type="button"
-          onClick={() =>
-            startFlexibleWorkout({ name: t.name, exercises: t.exercises, estimatedCalories: t.estimatedCalories ?? null })
-          }
-          className="flex min-h-12 w-full items-center gap-3 rounded-2xl border border-cyan-200 bg-cyan-50 px-3 text-right text-sm font-semibold text-cyan-900 transition hover:bg-cyan-100"
-        >
-          <Play className="size-4 shrink-0" strokeWidth={2} />
-          <span className="min-w-0 flex-1">{t.name.replace(/^מיני-סשן:\s*/, '')}</span>
-          <span className="shrink-0 text-[11px] font-medium text-cyan-700">
-            {activeWorkout ? 'יש אימון פעיל' : `${t.exercises.length} תרגילים`}
-          </span>
-        </button>
-      ))}
-    </div>
   )
 }
 
