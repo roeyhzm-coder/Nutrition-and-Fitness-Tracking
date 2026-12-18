@@ -1,6 +1,6 @@
 /**
  * Synced coaching state: goal definition, current cycle, fixed habits, sequence
- * overrides, workout extras (minimum version / joint pain), weekly signals,
+ * overrides, workout extras (minimum version / real duration), weekly signals,
  * approved name merges and progress photos.
  *
  * Rides inside `consistency_day_marks` under COACH_PAYLOAD_KEY, like the other
@@ -92,6 +92,7 @@ export type LifeHabit = {
 /** Extras of one logged workout, keyed by the log id. */
 export type WorkoutMeta = {
   minimal: boolean
+  /** Retired check-in: old entries stay readable; nothing asks for it or shows it any more. */
   jointPain: boolean | null
   jointArea: string
   /** Actual duration when the start / end stamps cannot give it. */

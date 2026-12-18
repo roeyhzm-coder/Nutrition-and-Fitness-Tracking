@@ -72,8 +72,6 @@ export const MORNING_PAYLOAD_KEY = '__morningRoutine'
 export const SKILL_TREE_PAYLOAD_KEY = '__skillTree'
 /** Reserved key for the monthly body-fat & circumference log (see lib/bodyLog). */
 export const BODY_LOG_PAYLOAD_KEY = '__bodyLog'
-/** Retired feature: the key is still stripped, so old rows never look like a training day. */
-const ANTAGONIST_PAYLOAD_KEY = '__antagonistPosing'
 /** Reserved key for the user's custom Exercise Library entries (see lib/exerciseLibraryStore). */
 export const EXERCISE_LIBRARY_PAYLOAD_KEY = '__exerciseLibrary'
 /** Reserved key for goal, cycle, habits, sequence choices and photos (see lib/coach). */
@@ -108,11 +106,12 @@ export function splitConsistencyPayload(raw: unknown): {
     [MORNING_PAYLOAD_KEY]: morning,
     [SKILL_TREE_PAYLOAD_KEY]: skillTree,
     [BODY_LOG_PAYLOAD_KEY]: bodyLog,
-    [ANTAGONIST_PAYLOAD_KEY]: _retired,
     [EXERCISE_LIBRARY_PAYLOAD_KEY]: exerciseLibrary,
     [COACH_PAYLOAD_KEY]: coach,
-    ...marks
+    ...rest
   } = raw as Record<string, unknown>
+  // Reserved keys of retired features ("__…") are dropped: they never look like a training day.
+  const marks = Object.fromEntries(Object.entries(rest).filter(([key]) => !key.startsWith('__')))
   return {
     marks: marks as ConsistencyDayMarks,
     notes: rawNotes === undefined ? undefined : parseWeekNotes(rawNotes),

@@ -624,6 +624,12 @@ export type ActiveWorkout = Omit<WorkoutLog, 'completedAt'> & {
    * ad-hoc workouts.
    */
   linkedDayId?: string
+  /**
+   * Set when the user reordered or swapped exercises in this session. From then
+   * on the session's lineup is the source of truth: the plan and template follow
+   * it, never the other way round.
+   */
+  lineupEditedAt?: string
 }
 
 export type WorkoutTemplate = {

@@ -291,11 +291,9 @@ type SwapSheetProps = {
   existingNames: string[]
   /** Called once per tap; the caller swaps in place, toasts and closes. */
   onPick: (item: LibraryExercise) => void
-  /** Active workout only: also save the swap in the workout's template and plan. */
-  permanent?: { value: boolean; onChange: (value: boolean) => void }
 }
 
-export function ExerciseSwapSheet({ open, onClose, oldName, existingNames, onPick, permanent }: SwapSheetProps) {
+export function ExerciseSwapSheet({ open, onClose, oldName, existingNames, onPick }: SwapSheetProps) {
   const library = useExerciseLibrary()
   const [query, setQuery] = useState('')
   const [group, setGroup] = useState<GroupFilter>('all')
@@ -336,17 +334,6 @@ export function ExerciseSwapSheet({ open, onClose, oldName, existingNames, onPic
         <span className="min-w-0 truncate font-bold text-slate-900">{oldName}</span>
         {contextGroup ? <span className="shrink-0 text-slate-400">· {contextGroup}</span> : null}
       </p>
-      {permanent ? (
-        <label className="mt-1 flex min-h-11 cursor-pointer items-center gap-2 px-1 text-xs font-semibold text-slate-600">
-          <input
-            type="checkbox"
-            checked={permanent.value}
-            onChange={(e) => permanent.onChange(e.target.checked)}
-            className="size-4 accent-indigo-600"
-          />
-          שמור קבוע בתבנית האימון
-        </label>
-      ) : null}
       <SearchBox value={query} onChange={setQuery} />
     </>
   )

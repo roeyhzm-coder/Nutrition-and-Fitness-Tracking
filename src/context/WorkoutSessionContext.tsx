@@ -117,8 +117,8 @@ type WorkoutSessionValue = {
   deleteWorkoutLog: (id: string) => void
 }
 
-/** Optional quick answers when a workout is saved. */
-export type WorkoutExtras = Partial<Pick<WorkoutMeta, 'jointPain' | 'jointArea' | 'durationMin'>>
+/** Optional quick answer when a workout is saved: its real length, when the timer is meaningless. */
+export type WorkoutExtras = Partial<Pick<WorkoutMeta, 'durationMin'>>
 
 export type FlexibleWorkoutSource = {
   name: string
@@ -309,6 +309,39 @@ function seedLoggedExercise(ex: Exercise, metric = resolveExerciseMetric(ex)): L
   }
 }
 
+const ACTIVE_WORKOUT_KEY = 'tn.activeWorkout.v1'
+
+function readStoredWorkout(): ActiveWorkout | null {
+  try {
+    const raw = localStorage.getItem(ACTIVE_WORKOUT_KEY)
+    return raw == null ? null : (JSON.parse(raw) as ActiveWorkout | null)
+  } catch {
+    return null
+  }
+}
+
+/** Written in the same call as the edit: leaving the screen or reloading never loses it. */
+function writeStoredWorkout(workout: ActiveWorkout | null): void {
+  try {
+    localStorage.setItem(ACTIVE_WORKOUT_KEY, JSON.stringify(workout))
+  } catch (err) {
+    console.error('[WorkoutSession] could not persist the active workout', err)
+  }
+}
+
+/** The plan exercises of the session, in its order (Skill Tree extras are not plan rows). */
+function sessionLineup(workout: ActiveWorkout): Exercise[] {
+  return workout.exercises
+    .filter((ex) => !ex.exerciseId.startsWith(SKILL_EXERCISE_PREFIX))
+    .map((ex) => ({
+      ...loggedAsExercise(ex),
+      ...(ex.rest ? { rest: ex.rest } : {}),
+      ...(ex.imageUrl ? { imageUrl: ex.imageUrl } : {}),
+      ...(ex.mediaUrl ? { mediaUrl: ex.mediaUrl } : {}),
+      ...(ex.defaultMetric ? { metric: ex.defaultMetric } : {}),
+    }))
+}
+
 export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
   const {
     activeProgram,
@@ -322,10 +355,47 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
     updateCoach,
     updateExercise,
     reportSyncError,
+    saveWorkoutLineup,
   } = useAppData()
-  const [activeWorkout, setActiveWorkout] = useLocalStorage<ActiveWorkout | null>(
-    'tn.activeWorkout.v1',
-    null,
+  const [activeWorkout, setActiveWorkoutState] = useState<ActiveWorkout | null>(readStoredWorkout)
+  // Latest workout, also between an edit and its render: async actions and
+  // back-to-back edits always build on the newest lineup.
+  const activeWorkoutRef = useRef<ActiveWorkout | null>(activeWorkout)
+  const setActiveWorkout = useCallback(
+    (update: ActiveWorkout | null | ((prev: ActiveWorkout | null) => ActiveWorkout | null)) => {
+      const prev = activeWorkoutRef.current
+      const next = typeof update === 'function' ? update(prev) : update
+      if (next === prev) return
+      activeWorkoutRef.current = next
+      writeStoredWorkout(next)
+      setActiveWorkoutState(next)
+    },
+    [],
+  )
+  /** The day's plan session(s) and template take the session's lineup (no-op when they match). */
+  const syncPlanLineup = useCallback(
+    (workout: ActiveWorkout) => {
+      saveWorkoutLineup({
+        programId: workout.programId,
+        dayId: workout.linkedDayId ?? null,
+        workoutName: workout.workoutName,
+        exercises: sessionLineup(workout),
+      })
+    },
+    [saveWorkoutLineup],
+  )
+  /** A user edit of the lineup: saved in the session at once, then in the plan. */
+  const editLineup = useCallback(
+    (fn: (prev: ActiveWorkout) => ActiveWorkout) => {
+      const prev = activeWorkoutRef.current
+      if (!prev) return
+      const changed = fn(prev)
+      if (changed === prev) return
+      const next = { ...changed, lineupEditedAt: new Date().toISOString() }
+      setActiveWorkout(next)
+      syncPlanLineup(next)
+    },
+    [setActiveWorkout, syncPlanLineup],
   )
   const [storedLogs, setWorkoutLogs] = useLocalStorage<WorkoutLog[]>('tn.workoutLogs.v1', [])
   // Approved name merges are applied on read: the stored logs stay untouched, so a merge can be undone.
@@ -357,10 +427,6 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
     [reportSyncError],
   )
   const [trackerOpen, setTrackerOpen] = useState(false)
-  // Latest workout for async actions, so a value typed right before tapping
-  // "save as default" is never read from a stale render closure.
-  const activeWorkoutRef = useRef<ActiveWorkout | null>(activeWorkout)
-  activeWorkoutRef.current = activeWorkout
   const activeWorkoutId = activeWorkout?.id
   const programDays = activeProgram?.days
 
@@ -407,8 +473,11 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
       const linkedDay = prev.linkedDayId
         ? programDays?.find((d) => d.id === prev.linkedDayId)
         : undefined
-      // Skill Tree stages in focus for this template type always come first.
-      const lineup = linkedDay && !linkedDay.isRest ? dayLineupWithSkills(linkedDay, skillTree) : []
+      // Once the user reordered or swapped, the session's lineup is the plan:
+      // a plan copy that differs (an older cloud copy, another device) never
+      // rebuilds it; finishing the workout writes the lineup to the plan again.
+      const lineup =
+        linkedDay && !linkedDay.isRest && !prev.lineupEditedAt ? dayLineupWithSkills(linkedDay, skillTree) : []
       const reconciled = lineup.length
         ? reconcileWorkoutExercises(prev.exercises, lineup, (ex) => hydrateLoggedExercise(ex, ctx))
         : null
@@ -599,8 +668,7 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
 
   const reorderActiveExercises = useCallback(
     (orderedExerciseIds: string[]) => {
-      setActiveWorkout((prev) => {
-        if (!prev) return prev
+      editLineup((prev) => {
         const byId = new Map(prev.exercises.map((ex) => [ex.exerciseId, ex]))
         const next: LoggedExercise[] = []
         const seen = new Set<string>()
@@ -617,13 +685,12 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
         return { ...prev, exercises: next }
       })
     },
-    [setActiveWorkout],
+    [editLineup],
   )
 
   const moveActiveExercise = useCallback(
     (from: number, to: number) => {
-      setActiveWorkout((prev) => {
-        if (!prev) return prev
+      editLineup((prev) => {
         const count = prev.exercises.length
         if (from === to || from < 0 || to < 0 || from >= count || to >= count) return prev
         const exercises = [...prev.exercises]
@@ -632,13 +699,12 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
         return { ...prev, exercises }
       })
     },
-    [setActiveWorkout],
+    [editLineup],
   )
 
   const replaceActiveExercise = useCallback(
     (exIndex: number, next: Omit<Exercise, 'id'>) => {
-      setActiveWorkout((prev) => {
-        if (!prev) return prev
+      editLineup((prev) => {
         const old = prev.exercises[exIndex]
         if (!old) return prev
         const ctx: ExerciseDefaultsContext = {
@@ -646,16 +712,15 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
           stored: exerciseDefaults,
           logs: workoutLogs,
         }
+        // Same id: the plan row at this place becomes the new exercise (see workoutLineup).
         const logged = hydrateLoggedExercise({ ...next, id: old.exerciseId }, ctx)
-        const updated = {
+        return {
           ...prev,
           exercises: prev.exercises.map((ex, i) => (i === exIndex ? logged : ex)),
         }
-        activeWorkoutRef.current = updated
-        return updated
       })
     },
-    [exerciseDefaults, workoutLogs, setActiveWorkout],
+    [exerciseDefaults, workoutLogs, editLineup],
   )
 
   const removeSet = useCallback(
@@ -681,9 +746,7 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
     (exerciseId: string, fn: (ex: LoggedExercise) => LoggedExercise) => {
       setActiveWorkout((prev) => {
         if (!prev) return prev
-        const next = updateLoggedExerciseById(prev, exerciseId, fn)
-        activeWorkoutRef.current = next
-        return next
+        return updateLoggedExerciseById(prev, exerciseId, fn)
       })
     },
     [setActiveWorkout],
@@ -754,14 +817,12 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
       // Every copy of this exercise in the session shares the name-keyed note.
       setActiveWorkout((prev) => {
         if (!prev) return prev
-        const next = {
+        return {
           ...prev,
           exercises: prev.exercises.map((ex) =>
             ex.name === logged.name ? { ...ex, notes: trimmed || undefined } : ex,
           ),
         }
-        activeWorkoutRef.current = next
-        return next
       })
       return persistExerciseNote(logged.name, trimmed)
     },
@@ -786,8 +847,10 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
       .filter((ex) => ex.sets.length > 0)
     if (!exercises.length) return null
 
+    // The plan keeps the lineup this workout ended with (also if a pull replaced it meanwhile).
+    if (activeWorkout.lineupEditedAt) syncPlanLineup(activeWorkout)
     const performedOn = activeWorkout.performedOn || localDateKey()
-    const { linkedDayId, ...session } = activeWorkout
+    const { linkedDayId, lineupEditedAt: _edited, ...session } = activeWorkout
     void linkedDayId
     const log: WorkoutLog = {
       ...session,
@@ -803,12 +866,12 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
     void uploadLogs([log])
     const meta: WorkoutMeta = {
       minimal: false,
-      jointPain: extras.jointPain ?? null,
-      jointArea: extras.jointPain ? (extras.jointArea ?? '').trim() : '',
+      jointPain: null,
+      jointArea: '',
       durationMin: extras.durationMin ?? null,
       updatedAt: completedAt,
     }
-    if (meta.jointPain != null || meta.durationMin != null) {
+    if (meta.durationMin != null) {
       updateCoach((prev) => ({ ...prev, workoutMeta: { ...prev.workoutMeta, [log.id]: meta } }))
     }
     setActiveWorkout(null)
@@ -841,6 +904,7 @@ export function WorkoutSessionProvider({ children }: { children: ReactNode }) {
     setActiveWorkout,
     setConsistencyDayMark,
     setWorkoutLogs,
+    syncPlanLineup,
     updateCoach,
     uploadLogs,
   ])

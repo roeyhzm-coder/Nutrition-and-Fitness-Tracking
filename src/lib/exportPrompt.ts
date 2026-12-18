@@ -65,7 +65,6 @@ import {
 } from './blockCycle'
 import { focusSkillItems } from './skillWorkout'
 import { buildStrengthRowsFromLogs, formatStrengthDelta } from './blockStrength'
-import { ANTAGONIST_CUES } from './antagonistPosing'
 import {
   CYCLE_MIN_WEIGH_INS,
   PACE_TOLERANCE_KG,
@@ -143,8 +142,8 @@ function calibrationDirective(input: AiExportInput): string {
 5. סקילים: לכל היותר 2 מסלולים בפוקוס, והמשתמש בוחר אותם. המסלולים האחרים בתור. אל תוסיף עותק שני של תרגיל שכבר קיים באימון או בשגרה. החלפה היא רק בין תרגילים שונים.
 6. התוכנית היא רצף של אימונים ולא ימי שבוע. אל תשבץ אימונים לימים קבועים. האימון המשולב מבוקר (RIR 1-2, עצימות מבוקרת): המשקלים הקלים בו מכוונים ואינם נסיגה, ואין להעמיס בו משקלי שיא.
 7. שבוע מוצלח הוא יעד הבסיס, ו-${coach.cycle.weeklyBonusTarget} אימונים הם בונוס. אימוני פוקוס לימי מנוחה אינם נספרים ביעד. שבוע בתהליך אינו שבוע שהוחמץ.
-8. הדילואד קבוע מראש לפי שבועות הבלוק (בסעיף "דילואד ומבחנים"). אל תציע להזיז אותו. התייחס לכאבי המפרקים שדווחו לפני שאתה מעלה עומס.
-9. לכל תרגיל חדש ציין איור איש-מקל מתאים (Stickman SVG) ופוזינג נגדי קצר בין הסטים: דחיפה ("${ANTAGONIST_CUES.push}"), משיכה ("${ANTAGONIST_CUES.pull}"), יד קדמית ("${ANTAGONIST_CUES.biceps}"), יד אחורית ("${ANTAGONIST_CUES.triceps.replace(/"/g, "'")}"). לרגליים, ליבה, תליות והרחקות לצדדים אין פוזינג (null). בחר רק תרגילים שאפשריים בציוד שברשימה.
+8. הדילואד קבוע מראש לפי שבועות הבלוק (בסעיף "דילואד ומבחנים"). אל תציע להזיז אותו.
+9. לכל תרגיל חדש ציין איור איש-מקל מתאים (Stickman SVG). בחר רק תרגילים שאפשריים בציוד שברשימה.
 10. ${BLOCK_POLICY}
 11. התעלם תמיד ממשך האימון (דקות) — הטיימר נשאר לעיתים פתוח ברקע ואין לו משמעות.`
 }
@@ -960,7 +959,7 @@ export function buildAiExportPrompt(input: AiExportInput): string {
     formatMorningRoutineSection(morningRoutine, input.weekStartsOn),
     formatHabitsSection(coach),
     routines ? `## שגרות נוספות\n${routines}` : '',
-    formatDeloadSection({ tree: skillTree, logs: workoutLogs, meta: coach.workoutMeta }),
+    formatDeloadSection({ tree: skillTree }),
     formatAiReviewSchedule({
       mainAnchor: input.profile.lastAiExportAt ?? input.goal.startDate,
       mainIntervalDays: input.profile.aiCheckinIntervalDays,

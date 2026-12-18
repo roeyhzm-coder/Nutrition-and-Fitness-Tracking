@@ -87,13 +87,6 @@ function LogItem({ log }: { log: WorkoutLog }) {
             {' · '}
             {logBlockNumber(log) != null ? `בלוק ${logBlockNumber(log)}` : log.programName}
           </p>
-          {meta?.jointPain ? (
-            <span className="mt-1 flex flex-wrap gap-1 text-[10px] font-bold">
-              <span className="rounded-full bg-rose-100 px-2 py-0.5 text-rose-800">
-                כאב מפרק{meta.jointArea ? `: ${meta.jointArea}` : ''}
-              </span>
-            </span>
-          ) : null}
         </button>
         <ChevronDown
           className={`mt-1 size-4 shrink-0 text-muted transition ${open ? 'rotate-180' : ''}`}

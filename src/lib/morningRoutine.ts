@@ -89,7 +89,7 @@ export type EveningItem = {
   id: EveningItemId
   name: string
   prescription: string
-  /** Compact antagonist / finisher cue under the prescription. */
+  /** Compact finisher cue under the prescription. */
   cue: string
   dayType: EveningDayType
   updatedAt: string

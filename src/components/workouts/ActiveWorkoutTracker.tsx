@@ -56,14 +56,6 @@ import { MetricToggle } from './MetricToggle'
 import { ExerciseSwapSheet, SwapButton, useFlashToast } from './ExerciseLibrarySheets'
 import { type LibraryExercise } from '../../data/exerciseLibrary'
 import { useExerciseSwap } from './useExerciseSwap'
-import { antagonistCue } from '../../lib/antagonistPosing'
-
-const ORDER_TOAST_MS = 5000
-const ORDER_SAVED_MS = 1500
-
-type OrderToast =
-  | { kind: 'ask'; key: number }
-  | { kind: 'saved'; key: number }
 
 const inputClass =
   'field px-2 text-center tabular-nums'
@@ -320,8 +312,6 @@ function ExerciseBlock({
   const setGridClass =
     'grid grid-cols-[1.75rem_minmax(0,1.15fr)_minmax(0,1fr)_2.5rem_2.5rem] items-center gap-1.5 sm:gap-2'
 
-  const posing = antagonistCue(exercise.name)
-
   return (
     <li
       {...rowProps}
@@ -394,12 +384,6 @@ function ExerciseBlock({
       <p className="mt-2 text-[11px] leading-snug text-muted">
         ברירת מחדל: {formatDefaultSummary(exercise, defaults)}
       </p>
-      {posing ? (
-        <p className="mt-1 text-[11px] leading-snug text-slate-600">
-          <span className="font-bold">פוזינג נגדי: </span>
-          {posing}
-        </p>
-      ) : null}
       <ExerciseNotesAccordion
         notes={exercise.notes}
         onSave={(notes) => saveExerciseNote(index, notes)}
@@ -595,19 +579,14 @@ type TrackerPanelProps = {
 
 function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
   const { activeWorkout, moveActiveExercise, replaceActiveExercise } = useWorkoutSession()
-  const { skillTree, saveWorkoutExerciseOrder, activeProgram, swapPlanExercise, persistExerciseDefaults } =
-    useAppData()
+  const { skillTree, activeProgram, swapPlanExercise, persistExerciseDefaults } = useAppData()
   const swapMemory = useExerciseSwap()
   const flash = useFlashToast()
   const [swapIndex, setSwapIndex] = useState<number | null>(null)
-  /** On every time the sheet opens: a swap is permanent unless the user says otherwise. */
-  const [swapPermanent, setSwapPermanent] = useState(true)
   const { advanceStage } = useSkillStageActions()
   const workout = activeWorkout!
   const elapsed = useElapsed(workout.startedAt)
   const allSets = workout.exercises.flatMap((e) => e.sets)
-  const [jointPain, setJointPain] = useState(false)
-  const [jointArea, setJointArea] = useState('')
   const [manualDuration, setManualDuration] = useState('')
   // The timer is useless when a workout is typed in afterwards: ask for the real length.
   const askDuration = plausibleElapsedMin(workout.startedAt, new Date().toISOString()) == null
@@ -615,30 +594,11 @@ function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
   const skillItems = focusSkillItems(skillTree)
   const [skillToast, setSkillToast] = useState<string | null>(null)
   const skillToastTimer = useRef<number | null>(null)
-  const [orderToast, setOrderToast] = useState<OrderToast | null>(null)
-  const orderToastTimer = useRef<number | null>(null)
   const sessionIntensity = intensityFromWorkoutName(workout.workoutName)
   const intensityMeta = getSessionIntensityMeta({
     name: workout.workoutName,
     sessionIntensity: sessionIntensity ?? undefined,
   })
-
-  const clearOrderToastTimer = useCallback(() => {
-    if (orderToastTimer.current != null) {
-      window.clearTimeout(orderToastTimer.current)
-      orderToastTimer.current = null
-    }
-  }, [])
-
-  const showOrderAskToast = useCallback(() => {
-    clearOrderToastTimer()
-    const key = Date.now()
-    setOrderToast({ kind: 'ask', key })
-    orderToastTimer.current = window.setTimeout(() => {
-      setOrderToast((prev) => (prev?.kind === 'ask' && prev.key === key ? null : prev))
-      orderToastTimer.current = null
-    }, ORDER_TOAST_MS)
-  }, [clearOrderToastTimer])
 
   const exerciseIdsKey = workout.exercises.map((ex) => ex.exerciseId).join('\u0000')
   const sortableIds = useMemo(
@@ -646,19 +606,17 @@ function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
     [exerciseIdsKey],
   )
 
+  /** The new order is the workout's order from now on: this session, its plan day and its template. */
   const onDropReorder = useCallback(
     (from: number, to: number) => {
-      if (from === to) return
-      moveActiveExercise(from, to)
-      showOrderAskToast()
+      if (from !== to) moveActiveExercise(from, to)
     },
-    [moveActiveExercise, showOrderAskToast],
+    [moveActiveExercise],
   )
 
   useEffect(
     () => () => {
       if (skillToastTimer.current != null) window.clearTimeout(skillToastTimer.current)
-      if (orderToastTimer.current != null) window.clearTimeout(orderToastTimer.current)
     },
     [],
   )
@@ -688,11 +646,10 @@ function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
     ) {
       return
     }
-    setSwapPermanent(true)
     setSwapIndex(index)
   }
 
-  /** In place, same position: in this workout and, unless unchecked, in its template and plan. */
+  /** In place, same position: in this workout, its plan day and its template, for good. */
   function pickSwap(item: LibraryExercise) {
     if (swapIndex == null || !swapEx) return
     const next = swapMemory.incoming(item)
@@ -702,13 +659,6 @@ function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
     const snapshot = swapEx.fixedPrescription ? undefined : defaultsFromLoggedSets(swapEx.sets, currentMetric(swapEx))
     const keepOutgoing = () => {
       if (snapshot) void persistExerciseDefaults(oldName, snapshot, { blockId: workout.programId })
-    }
-    replaceActiveExercise(swapIndex, next)
-    setSwapIndex(null)
-    if (!swapPermanent) {
-      keepOutgoing()
-      flash.show(`הוחלף ל-${item.name} ✓ · לאימון זה בלבד`)
-      return
     }
     const linkedDay = workout.linkedDayId
       ? activeProgram?.days.find((d) => d.id === workout.linkedDayId)
@@ -725,32 +675,10 @@ function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
       keepId: true,
     })
     if (!res.replaced) keepOutgoing()
-    flash.show(
-      res.replaced
-        ? `הוחלף ל-${item.name} ✓ · נשמר קבוע בתבנית`
-        : `הוחלף ל-${item.name} ✓ · לאימון זה (לא נמצא בתוכנית)`,
-    )
-  }
-
-  function saveOrderAsDefault() {
-    clearOrderToastTimer()
-    const orderedNames = workout.exercises.map((ex) => ex.name)
-    const linkedDay = workout.linkedDayId
-      ? activeProgram?.days.find((d) => d.id === workout.linkedDayId)
-      : null
-    const session =
-      linkedDay?.sessions.find((s) => s.name === workout.workoutName) ?? linkedDay?.sessions[0]
-    saveWorkoutExerciseOrder({
-      workoutName: workout.workoutName,
-      sourceTemplateId: session?.sourceTemplateId,
-      orderedNames,
-    })
-    const key = Date.now()
-    setOrderToast({ kind: 'saved', key })
-    orderToastTimer.current = window.setTimeout(() => {
-      setOrderToast((prev) => (prev?.kind === 'saved' && prev.key === key ? null : prev))
-      orderToastTimer.current = null
-    }, ORDER_SAVED_MS)
+    // After the plan swap: the session's lineup (and so the plan's order) is written on top of it.
+    replaceActiveExercise(swapIndex, next)
+    setSwapIndex(null)
+    flash.show(`הוחלף ל-${item.name} ✓ · נשמר קבוע באימון`)
   }
 
   return (
@@ -826,52 +754,6 @@ function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
         </SortableList>
       </main>
 
-      {orderToast ? (
-        <div
-          role="status"
-          className="fixed inset-x-4 bottom-[calc(8rem+env(safe-area-inset-bottom,0px))] z-40 mx-auto max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white px-3 py-2.5 shadow-xl shadow-slate-300/40"
-        >
-          {orderToast.kind === 'ask' ? (
-            <>
-              <div className="flex items-center gap-2">
-                <p className="min-w-0 flex-1 text-xs font-bold leading-snug text-text">
-                  סדר התרגילים עודכן · לשמור כברירת מחדל?
-                </p>
-                <button
-                  type="button"
-                  onClick={saveOrderAsDefault}
-                  className="shrink-0 rounded-full bg-blue-600 px-3 py-1.5 text-[11px] font-extrabold text-white transition hover:bg-blue-700 active:scale-[0.97]"
-                >
-                  שמור כברירת מחדל
-                </button>
-                <button
-                  type="button"
-                  aria-label="סגור"
-                  onClick={() => {
-                    clearOrderToastTimer()
-                    setOrderToast(null)
-                  }}
-                  className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted transition hover:bg-slate-100 hover:text-text"
-                >
-                  <X className="size-3.5" strokeWidth={2.25} />
-                </button>
-              </div>
-              <div className="mt-2 h-0.5 overflow-hidden rounded-full bg-slate-100">
-                <div
-                  key={orderToast.key}
-                  className="h-full origin-right rounded-full bg-sky-500"
-                  style={{
-                    animation: `tn-order-toast-shrink ${ORDER_TOAST_MS}ms linear forwards`,
-                  }}
-                />
-              </div>
-            </>
-          ) : (
-            <p className="text-center text-xs font-bold text-emerald-700">נשמר כברירת מחדל ✓</p>
-          )}
-        </div>
-      ) : null}
-
       {skillToast ? (
         <p
           role="status"
@@ -887,7 +769,6 @@ function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
         oldName={swapEx?.name ?? ''}
         existingNames={workout.exercises.map((e) => e.name)}
         onPick={pickSwap}
-        permanent={{ value: swapPermanent, onChange: setSwapPermanent }}
       />
       {flash.node}
 
@@ -913,36 +794,10 @@ function TrackerPanel({ onMinimize, onFinish, onCancel }: TrackerPanelProps) {
             variant="accent"
             className="w-full py-3"
             disabled={doneSets === 0}
-            onClick={() =>
-              onFinish({ jointPain: jointPain || null, jointArea, durationMin: askDuration ? parseInteger(manualDuration) : null })
-            }
+            onClick={() => onFinish({ durationMin: askDuration ? parseInteger(manualDuration) : null })}
           >
             סיים אימון ושמור ({doneSets} סטים)
           </Button>
-          {doneSets > 0 ? (
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                aria-pressed={jointPain}
-                onClick={() => setJointPain((on) => !on)}
-                className={[
-                  'min-h-9 shrink-0 rounded-full px-3 text-xs font-semibold transition',
-                  jointPain ? 'bg-rose-600 text-white' : 'text-muted hover:text-text',
-                ].join(' ')}
-              >
-                דיווח כאב מפרק
-              </button>
-              {jointPain ? (
-                <input
-                  value={jointArea}
-                  onChange={(e) => setJointArea(e.target.value)}
-                  placeholder="איפה? (מרפק, כתף, שורש כף יד)"
-                  aria-label="איפה כואב"
-                  className="field min-w-0 flex-1"
-                />
-              ) : null}
-            </div>
-          ) : null}
         </div>
       </footer>
     </div>

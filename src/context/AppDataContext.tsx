@@ -232,6 +232,7 @@ import {
   cyclePhase,
 } from '../lib/coach'
 import { sevenDayAverage } from '../lib/weightAnalytics'
+import { applyWorkoutLineup, type WorkoutLineupInput } from '../lib/workoutLineup'
 import { resolveExerciseAlias, setApprovedMerges } from '../lib/exerciseAliases'
 
 type RecipesSyncStatus = 'idle' | 'loading' | 'synced' | 'error'
@@ -381,14 +382,12 @@ type AppDataContextValue = {
     patch: Partial<Pick<WorkoutTemplate, 'name' | 'exercises' | 'estimatedCalories'>>,
   ) => void
   /**
-   * Permanently save a new exercise order onto the matching library template
-   * and the active block's sessions with the same workout name / sourceTemplateId.
+   * Active workout edit (reorder / swap / add / remove): the day's plan session(s)
+   * and their library template take this exact lineup at once, with a fresh
+   * `updatedAt`, and the cloud copy is written immediately. Returns whether the
+   * plan changed.
    */
-  saveWorkoutExerciseOrder: (input: {
-    workoutName: string
-    sourceTemplateId?: string | null
-    orderedNames: string[]
-  }) => void
+  saveWorkoutLineup: (input: WorkoutLineupInput) => boolean
   /**
    * 1-tap Exercise Library swap: replace `oldName` IN PLACE (same index) in
    * every session of this workout (all weekdays of the active program) and
@@ -737,6 +736,13 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     () => workoutProgramsRaw.map(normalizeWorkoutProgram),
     [workoutProgramsRaw],
   )
+  /**
+   * Newest plan, also between a write and the render that shows it: two plan edits
+   * of one tap (swap, then the new lineup) build on each other instead of the last
+   * render's copy.
+   */
+  const planRef = useRef({ programs: workoutPrograms, templates: workoutTemplates })
+  planRef.current = { programs: workoutPrograms, templates: workoutTemplates }
 
   /** Device cache of the sets inside the workout logs (those are the synced source). */
   const [setLogsRaw, setSetLogs] = useLocalStorage<SetLog[]>('tn.setLogs', [])
@@ -1330,72 +1336,24 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     [persistTemplateDefaults, setWorkoutTemplates, workoutTemplates],
   )
 
-  const saveWorkoutExerciseOrder = useCallback(
-    (input: {
-      workoutName: string
-      sourceTemplateId?: string | null
-      orderedNames: string[]
-    }) => {
-      const names = input.orderedNames.map(canonicalExerciseKey).filter(Boolean)
-      if (!names.length) return
+  const saveWorkoutLineup = useCallback(
+    (input: WorkoutLineupInput): boolean => {
+      const result = applyWorkoutLineup(planRef.current, input)
+      if (!result.changed) return false
       // Never let a pull land between this edit and its cloud flush.
       markDirty()
-      const now = new Date().toISOString()
-      const sameWorkout = (name: string, sourceTemplateId?: string | null) => {
-        if (input.sourceTemplateId && sourceTemplateId === input.sourceTemplateId) return true
-        return name.trim() === input.workoutName.trim()
-      }
-      const reorderList = <T extends { name: string }>(list: T[]): T[] => {
-        const byName = new Map(list.map((ex) => [canonicalExerciseKey(ex.name), ex]))
-        const next: T[] = []
-        const seen = new Set<string>()
-        for (const name of names) {
-          const ex = byName.get(name)
-          if (!ex || seen.has(name)) continue
-          next.push(ex)
-          seen.add(name)
-        }
-        for (const ex of list) {
-          if (!next.includes(ex)) next.push(ex)
-        }
-        return next.every((ex, i) => ex === list[i]) ? list : next
-      }
-
-      setWorkoutTemplates((prev) =>
-        prev.map((t) => {
-          if (!sameWorkout(t.name, t.id)) return t
-          const exercises = reorderList(t.exercises)
-          return exercises === t.exercises ? t : { ...t, exercises, updatedAt: now }
-        }),
-      )
-      const programId = activeProgram?.id
-      setWorkoutPrograms((prev) =>
-        prev.map((program) => {
-          if (program.id !== programId) return program
-          let touched = false
-          const days = program.days.map((day) => {
-            let dayTouched = false
-            const sessions = (day.sessions ?? []).map((session) => {
-              if (!sameWorkout(session.name, session.sourceTemplateId)) return session
-              const exercises = reorderList(session.exercises)
-              if (exercises === session.exercises) return session
-              dayTouched = true
-              return { ...session, exercises }
-            })
-            const standalone =
-              day.exercises?.length && sameWorkout(day.focus || day.title)
-                ? reorderList(day.exercises)
-                : day.exercises
-            if (standalone !== day.exercises) dayTouched = true
-            if (!dayTouched) return day
-            touched = true
-            return { ...day, sessions, exercises: standalone ?? day.exercises }
-          })
-          return touched ? { ...program, days, updatedAt: now } : program
-        }),
-      )
+      planRef.current = { programs: result.programs, templates: result.templates }
+      setWorkoutTemplates(result.templates)
+      setWorkoutPrograms(result.programs)
+      // Uploaded now, not with the next batch: the user often leaves the app mid-workout.
+      window.clearTimeout(flushTimerRef.current)
+      void flushCloudRef.current?.('workout-lineup', {
+        workoutPrograms: result.programs.map(normalizeWorkoutProgram),
+        workoutTemplates: result.templates,
+      })
+      return true
     },
-    [activeProgram?.id, markDirty, setWorkoutPrograms, setWorkoutTemplates],
+    [markDirty, setWorkoutPrograms, setWorkoutTemplates],
   )
 
   const swapPlanExercise = useCallback(
@@ -1425,13 +1383,14 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       }
       // Computed synchronously from the current state so the caller gets the result.
       const now = new Date().toISOString()
-      const nextTemplates = workoutTemplates.map((t) => {
+      const latest = planRef.current
+      const nextTemplates = latest.templates.map((t) => {
         if (!sameWorkout(t.name, t.id)) return t
         const exercises = swapList(t.exercises)
         return exercises === t.exercises ? t : { ...t, exercises, updatedAt: now }
       })
       const programId = activeProgram?.id
-      const nextPrograms = workoutPrograms.map((program) => {
+      const nextPrograms = latest.programs.map((program) => {
         if (program.id !== programId) return program
         let touched = false
         const days = program.days.map((day) => {
@@ -1470,6 +1429,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
           if (!res.ok) console.warn('[AppData] swap snapshot kept locally only', res.error)
         })
       }
+      planRef.current = { programs: programsOut, templates: templatesOut }
       setWorkoutTemplates(templatesOut)
       setWorkoutPrograms(programsOut)
       // Uploaded now, not with the next batch: the app is often closed right after a workout.
@@ -1486,8 +1446,6 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       rememberExerciseDefaults,
       setWorkoutPrograms,
       setWorkoutTemplates,
-      workoutPrograms,
-      workoutTemplates,
     ],
   )
 
@@ -3340,7 +3298,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       workoutTemplates,
       addWorkoutTemplate,
       updateWorkoutTemplate,
-      saveWorkoutExerciseOrder,
+      saveWorkoutLineup,
       swapPlanExercise,
       customExercises,
       saveCustomExercise,
@@ -3461,7 +3419,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       workoutTemplates,
       addWorkoutTemplate,
       updateWorkoutTemplate,
-      saveWorkoutExerciseOrder,
+      saveWorkoutLineup,
       swapPlanExercise,
       customExercises,
       saveCustomExercise,

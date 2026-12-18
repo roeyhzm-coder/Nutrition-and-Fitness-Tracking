@@ -15,7 +15,6 @@ import { activeFocusLabel, completionsInLastDays, focusWeek, newFocusSession, re
 import { groupTemplates } from '../src/lib/workoutLibrary'
 import { createDefaultCoach, cyclePace, cyclePhase, cycleProgress, paceLabel, mergeCoach, normalizeCoach, planProgress, outsideVolumeLine, liveHabits } from '../src/lib/coach'
 import { formatDeloadSection } from '../src/lib/deloadSchedule'
-import { antagonistCue, ANTAGONIST_CUES } from '../src/lib/antagonistPosing'
 import { blockTimeline } from '../src/lib/blockCycle'
 import { createHistoryEntry, summarizePhase } from '../src/lib/phaseHistory'
 import { swapExerciseInList } from '../src/lib/exerciseSwap'
@@ -268,14 +267,12 @@ const kindOn = (date: string) => blockTimeline(blockTree, date).kind
 check('week 5 is regular, 51 days left', kindOn('2026-12-17') === 'training' && blockTimeline(blockTree, '2026-12-17').week === 5 && blockTimeline(blockTree, '2026-12-17').daysLeft === 51)
 check('weeks 6 and 11 are deloads, 12 is tests', kindOn('2026-12-20') === 'deload' && kindOn('2027-01-24') === 'deload' && kindOn('2027-01-31') === 'benchmark' && kindOn('2027-01-03') === 'training' && kindOn('2027-02-07') === null)
 check('saved trees get the default deload weeks, edits sync', same0(normalizeSkillTree({ ...blockTree, deloadWeeks: undefined }).deloadWeeks, [6, 11]) && same0(defaultDeloadWeeks(8), [4, 7]) && same0(mergeSkillTree(blockTree, normalizeSkillTree({ ...blockTree, deloadWeeks: [5, 10], settingsUpdatedAt: '2026-12-18T00:00:00.000Z' })).deloadWeeks, [5, 10]))
-check('reported joint pain stays in the export', formatDeloadSection({ tree: blockTree, logs: pains, meta }).includes('מרפק'))
+check('old joint-pain reports stay out of the export', !formatDeloadSection({ tree: blockTree }).includes('כאב') && Object.keys(meta).length === 2)
 
-// --- posing and figures of every Block 3 exercise
+// --- figures of every Block 3 exercise
 const b3Exercises = [...new Map(days.flatMap((d) => d.sessions.flatMap((s) => s.exercises)).map((e) => [e.name, e])).values()]
-const none = /RDL|סקוואט|תלייה|וישרים|הרחקות|Toes|טוויסט/
 for (const e of b3Exercises) {
-  const want = none.test(e.name) ? null : /מתח|חתירה/.test(e.name) ? ANTAGONIST_CUES.pull : /כפיפ/.test(e.name) ? ANTAGONIST_CUES.biceps : /פשיטת/.test(e.name) ? ANTAGONIST_CUES.triceps : ANTAGONIST_CUES.push
-  check(`posing and figure: ${e.name}`, antagonistCue(e.name) === want && exerciseFigureKind(e.name) !== 'generic', `${exerciseFigureKind(e.name)} · ${antagonistCue(e.name)}`)
+  check(`figure: ${e.name}`, exerciseFigureKind(e.name) !== 'generic', exerciseFigureKind(e.name))
 }
 
 // --- new stickmen
@@ -357,7 +354,7 @@ check('focus target, this week and no deleted session in the export', prompt.inc
 check('past cycles are exported, one line each', prompt.includes('## היסטוריית מחזורים קודמים\n- עלייה איטית (מסה): ') && prompt.includes('ממוצע 7 ימים: 71.0 ➔ 76.1 ק״ג (+5.1) | מותן (רקע): 77.5 ➔ 79.5 ס״מ'))
 check('fixed deload weeks and this week are exported', prompt.includes('דילואד קבוע בבלוק 3: שבועות 6 ו-11 · שבוע מבחנים: 12 · סטטוס השבוע הנוכחי: שבוע 5 מתוך 12') && !/סימני דילואד|לפי סימנים/.test(prompt))
 check('workout duration is ignored and never printed', prompt.includes('התעלם תמיד ממשך האימון (דקות) — הטיימר נשאר לעיתים פתוח ברקע ואין לו משמעות.') && !/^- \d{4}-\d\d-\d\d · .*\(\d+ דק/m.test(prompt))
-check('posing rule and RIR', prompt.includes(ANTAGONIST_CUES.push) && prompt.includes('RIR 1-2') && !/RIR 2[-–]3/.test(prompt))
+check('no posing rule, no joint-pain check-in, RIR', !prompt.includes('פוזינג') && !prompt.includes('כאבי המפרקים') && prompt.includes('RIR 1-2') && !/RIR 2[-–]3/.test(prompt))
 check('milestones carry weight, fat and date', prompt.includes('אבן דרך: 77 ק"ג · 10% שומן · עד 2028-12-31') && prompt.includes('יעד סופי: 80 ק"ג · 8% שומן · עד 2030-06-30'))
 
 // --- JSON round trip
