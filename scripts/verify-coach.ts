@@ -4,7 +4,9 @@
  *
  * Run: npm run verify:coach   (DUMP=1 also prints the whole export)
  */
-import { applyBlock3Prescription, createOfficialPrograms, ensureOfficialPlan, isStalePlan, resolveActiveProgramId, SEED_WORKOUT_TEMPLATES } from '../src/data/workouts'
+import { applyBlock3Prescription, B3_REV11_AT, createOfficialPrograms, ensureOfficialPlan, isStalePlan, resolveActiveProgramId, SEED_WORKOUT_TEMPLATES, WALL_HSPU_NAME } from '../src/data/workouts'
+import { TRAINING_CONSTITUTION } from '../src/data/goalDefinition'
+import { formatSkillTreeSection } from '../src/lib/skillTreeExport'
 import { DEFAULT_GOAL, DEFAULT_PROFILE, DEFAULT_MACRO_BULK } from '../src/data/defaults'
 import { exerciseFigureKind } from '../src/components/ExerciseStickmanSvg'
 import { buildBenchmarkCandidates, withBlockBaseline } from '../src/lib/blockCycle'
@@ -340,7 +342,11 @@ check('cycle ends by the 7-day average weight only', prompt.includes('תנאי �
 check('plan and measurement rhythm are exported', /- יום \d+ מתוך 1361 \| 2026-10-08 עד 2030-06-30/.test(prompt) && prompt.includes('בכל שינוי בלוק (תחילת/סיום בלוק)') && !/כל 3 חודשים/.test(prompt) && prompt.includes('### השוואת מדידות לפי בלוקים'))
 check('pace, policy and equipment are exported', prompt.includes('קצב תקין בעלייה: 0.10–0.20 ק"ג בשבוע') && prompt.split('לא להציע להחליף אימון שלם באמצע בלוק.').length === 3 && prompt.includes('אין מקום לתרגילים עם רגליים ישרות קדימה'))
 check('no old values anywhere', !/תחנ|80–83|8–9%|2029|1,?180|0\.25|6–8 שבועות/.test(prompt), prompt.match(/.*(תחנ|80–83|8–9%|2029|1,?180|0\.25|6–8 שבועות).*/g)?.join(' || '))
-check('short workout names with the block number', prompt.includes('משיכה A3 ← דחיפה A3 ← משיכה B3 ← דחיפה B3 ← משולב 3') && !/דחיפה ורגליים [AB]|משיכה [AB](?!\d)/.test(prompt))
+// The locked constitution names the generic Block 4+ rotation (משיכה A ← דחיפה A …); everything else carries the block number.
+const planPrompt = prompt.split(TRAINING_CONSTITUTION).join('')
+check('short workout names with the block number', prompt.includes('משיכה A3 ← דחיפה A3 ← משיכה B3 ← דחיפה B3 ← משולב 3') && !/דחיפה ורגליים [AB]|משיכה [AB](?!\d)/.test(planPrompt))
+check('the locked training constitution is in the goal and in the AI calibration', coach.goal.text.includes(TRAINING_CONSTITUTION) && prompt.includes(`12. חוקת האימון הקבועה`) && prompt.split(TRAINING_CONSTITUTION).length === 3 && /80\/20/.test(TRAINING_CONSTITUTION) && TRAINING_CONSTITUTION.includes('משיכה A ← דחיפה A ← משיכה B ← דחיפה B') && TRAINING_CONSTITUTION.includes('70/30'))
+check('a stored goal with the original methodology gets the constitution; a rewritten one stays', normalizeCoach({ ...coach, goal: { ...coach.goal, text: coach.goal.text.replace(TRAINING_CONSTITUTION, 'שיטת המאמן מבלוקים 1–2 נשמרת כבסיס: פירמידה הפוכה במשקל, עבודה מתפרצת, החזקות איזומטריות וסקילים. סדר בכל אימון: סקיל ← כוח ← השלמות היפרטרופיה.') } }).goal.text.includes(TRAINING_CONSTITUTION) && normalizeCoach({ ...coach, goal: { ...coach.goal, text: '### מתודולוגיה\nשלי' } }).goal.text === '### מתודולוגיה\nשלי')
 check('no 3-phase skeleton', !/Blueprint|210 ימים|פריצה למשקל שיא/.test(prompt))
 check('body fat carries date and weight', /13\.0?% · נמדד \d+\.\d+\.\d{4} ב-71\.3 ק"ג/.test(prompt))
 const current = buildWeeklyCountRows({ setLogs, phaseStart: goal.startDate, target: 4, dayMarks: {}, weekNotes: {}, weekStartsOn: 0 }).find((r) => r.inProgress)!
@@ -443,7 +449,7 @@ check('rows that stay are the user\'s own, untouched', b3.days.every((d, i) => d
 check('the migration runs once', applyBlock3Prescription(migratedPlan).changed === false)
 check('two devices build the same plan', same0(applyBlock3Prescription({ programs: before, templates: SEED_WORKOUT_TEMPLATES, activeProgramId: 'program-block-3' }).programs.find((p) => p.id === b3.id)!.days, b3.days))
 const twist = listOf(b3, 'משיכה B3').at(-1)!
-check('Russian Twist 3 × 12 at 2.5 kg, never newer than a saved value', twist.name.includes('Russian Twist') && twist.sets === 3 && twist.defaultWeightKg === 2.5 && twist.defaultsUpdatedAt! < '2026-10-01')
+check('Russian Twist 3 × 12 at 2.5 kg, stamped at rev 11 (a later save wins)', twist.name.includes('Russian Twist') && twist.sets === 3 && twist.defaultWeightKg === 2.5 && twist.weight === '2.5 ק"ג' && twist.defaultsUpdatedAt === B3_REV11_AT)
 // slot 3 overwritten with a pull workout of Block 1
 const pull1 = SEED_WORKOUT_TEMPLATES.find((t) => t.id === 'tpl-b1-pull')!
 const ownTemplates = migratedPlan.templates.map((t) => (t.id === 'tpl-b3-pull-b' ? { ...t, exercises: t.exercises.map((e) => (/Archer/.test(e.name) ? { ...e, defaultReps: 5, notes: 'שלי' } : e)) } : t))
@@ -453,6 +459,43 @@ const repaired = repair(broken)
 const slot3 = repaired.programs[0]!.days.find((d) => d.dayNumber === 3)!
 check('slot 3 is משיכה B3 again, with its six exercises', dayWorkoutName(slot3) === 'משיכה B3' && same0(slot3.sessions[0]!.exercises.map((e) => e.name), SEED_WORKOUT_TEMPLATES.find((t) => t.id === 'tpl-b3-pull-b')!.exercises.map((e) => e.name)))
 check('the repair keeps own rows, other slots, day ids and templates', slot3.sessions[0]!.exercises.some((e) => e.defaultReps === 5 && e.notes === 'שלי') && slot3.id === b3.days[2]!.id && same0(repaired.programs[0]!.days.filter((d) => d !== slot3), broken.days.filter((d) => d.dayNumber !== 3)) && repaired.templates === ownTemplates)
+
+// --- rev 11: Push B3 slot 1 and the Russian Twist weight
+const pushA = listOf(b3, 'דחיפה A3')
+const driftB = { ...b3, rxRev: 10, days: b3.days.map((d) => ({ ...d, sessions: d.sessions.map((s) => s.name === 'דחיפה B3'
+  ? { ...s, exercises: [{ ...pushA.find((e) => /פסאודו/.test(e.name))!, id: 'dup-pseudo' }, ...s.exercises.slice(1)] }
+  : s.name === 'משיכה B3' ? { ...s, exercises: s.exercises.map((e) => (/Russian/.test(e.name) ? { ...e, weight: '8 ק"ג', defaultWeightKg: 8, defaultSets: e.defaultSets!.map((x) => ({ ...x, weightKg: 8 })), defaultsUpdatedAt: '2026-12-10T00:00:00.000Z' } : e)) } : s) })) }
+const fixed11 = applyBlock3Prescription({ programs: [driftB], templates: migratedPlan.templates, activeProgramId: b3.id })
+const pushB11 = listOf(fixed11.programs[0]!, 'דחיפה B3')
+check('rev 11: Wall HSPU back in Push B3 slot 1, duplicate pseudo planche gone', pushB11[0]!.name === WALL_HSPU_NAME && !pushB11.some((e) => /פסאודו/.test(e.name)) && pushB11.some((e) => /30/.test(e.name)) && pushB11.length === 6, pushB11.map((e) => e.name).join(' | '))
+check('rev 11: Push B3 rows 2-6 untouched, Push A3 keeps its pseudo planche', same0(pushB11.slice(1), listOf(driftB, 'דחיפה B3').slice(1)) && listOf(fixed11.programs[0]!, 'דחיפה A3').some((e) => /פסאודו/.test(e.name)))
+const twist11 = listOf(fixed11.programs[0]!, 'משיכה B3').find((e) => /Russian/.test(e.name))!
+check('rev 11: Russian Twist back on 2.5 kg in the plan', twist11.weight === '2.5 ק"ג' && twist11.defaultWeightKg === 2.5 && twist11.defaultSets!.every((x) => x.weightKg === 2.5) && twist11.id === listOf(driftB, 'משיכה B3').find((e) => /Russian/.test(e.name))!.id)
+check('rev 11: runs once and is the same on every device', applyBlock3Prescription(fixed11).changed === false && same0(applyBlock3Prescription({ programs: [driftB], templates: migratedPlan.templates, activeProgramId: b3.id }).programs[0]!.days, fixed11.programs[0]!.days))
+check('rev 11: a Push B3 that still has its Wall HSPU is not touched', same0(listOf(applyBlock3Prescription({ programs: [{ ...b3, rxRev: 10 }], templates: migratedPlan.templates, activeProgramId: b3.id }).programs[0]!, 'דחיפה B3'), listOf(b3, 'דחיפה B3')))
+
+// --- rev 11: Handstand 5/5 → 3/5 (stage 4 active), focus Handstand + middle split
+const seedTree = createDefaultSkillTree('2026-12-18')
+const wrongTree = JSON.parse(JSON.stringify(seedTree))
+for (const b of Object.values(wrongTree.branches) as { id: string; seedRev?: number; status: string; updatedAt: string }[]) {
+  b.seedRev = 10
+  b.updatedAt = '2026-12-17T20:00:00.000Z'
+  b.status = b.id === 'sk-planche' || b.id === 'sk-handstand' ? 'active_focus' : 'queued_next_block'
+}
+for (const n of Object.values(wrongTree.nodes) as { branchId: string; seedRev?: number; tierStatus: string; updatedAt: string; progressions: unknown[] }[]) {
+  n.seedRev = 10
+  n.updatedAt = '2026-12-17T20:00:00.000Z'
+  if (n.branchId === 'sk-handstand') { n.tierStatus = 'mastered'; n.progressions = [{ at: '2026-12-01T00:00:00.000Z', fromTitle: 'שלב 4', toTitle: 'שלב 5' }] }
+}
+const healed = normalizeSkillTree(wrongTree, '2026-12-18')
+const hsTiers = [1, 2, 3, 4, 5].map((i) => healed.nodes[`sk-handstand-t${i}`]!.tierStatus)
+check('Handstand: stages 1-3 mastered, stage 4 active, stage 5 locked', same0(hsTiers, ['mastered', 'mastered', 'mastered', 'active', 'locked']), hsTiers.join(','))
+check('focus: Handstand + middle split, Planche queued, no plan rewind', healed.branches['sk-handstand']!.status === 'active_focus' && healed.branches['sk-splits']!.status === 'active_focus' && healed.branches['sk-planche']!.status !== 'active_focus' && !healed.branches['sk-handstand']!.rewindPending)
+check('Handstand history kept and the fix wins sync', same0(healed.nodes['sk-handstand-t5']!.progressions, [{ at: '2026-12-01T00:00:00.000Z', fromTitle: 'שלב 4', toTitle: 'שלב 5' }]) && healed.nodes['sk-handstand-t5']!.updatedAt > '2026-12-17T20:00:00.000Z' && same0(mergeSkillTree(normalizeSkillTree(wrongTree, '2026-12-18'), healed).nodes, healed.nodes))
+check('the fix runs once (an edit after it stays)', normalizeSkillTree({ ...healed, nodes: { ...healed.nodes, 'sk-handstand-t4': { ...healed.nodes['sk-handstand-t4']!, tierStatus: 'mastered' } } }, '2026-12-18').nodes['sk-handstand-t4']!.tierStatus === 'mastered')
+const hsExport = formatSkillTreeSection(healed, { workoutLogs: [], setLogs: [], weightLogs: [], bodyLog: [], morningRoutine: createDefaultMorningState(), programDays: fixed11.programs[0]!.days })
+
+check('export: Handstand 3/5 with stage 4 active', /Handstand & Freestanding HSPU[^\n]*3\/5 שלבים נשלטו/.test(hsExport), hsExport.split('\n').find((l) => l.includes('Handstand')))
 check('the repair runs once and is the same on every device', !applyBlock3Prescription(repaired).changed && same0(repair(broken).programs[0]!.days, repaired.programs[0]!.days))
 check('a healthy rev 9 plan is not touched', same0(repair({ ...b3, rxRev: 9 }).programs[0]!.days, b3.days))
 // the user's own numbers, a focused stage and a later swap

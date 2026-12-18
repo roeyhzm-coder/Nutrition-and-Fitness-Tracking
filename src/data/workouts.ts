@@ -76,12 +76,17 @@ export const B3_REV7_AT = '2026-12-16T00:00:00.000Z'
  * gets Archer Pull-ups instead of L-Sit Pull-ups (no room on the rack). In place.
  */
 export const B3_REV8_AT = '2026-12-17T07:00:00.000Z'
+/** Rev 11 stamp: saved Russian Twist rows older than this go back to 2.5 kg once. */
+export const B3_REV11_AT = '2026-12-18T07:40:00.000Z'
 /*
  * Rev 9 (2026-12-17): every workout holds exactly six exercises. Lineups change
  * in place; rows that stay keep their id, sets, weights and notes.
  *
  * Rev 10 (2026-12-17): a pull workout of another block in slot 3 is put back to
  * משיכה B3. Nothing else in the plan is touched.
+ *
+ * Rev 11 (2026-12-18): Push B3 opens with Wall HSPU again (its duplicate of Push
+ * A3's pseudo planche goes), and the Russian Twist of Pull B3 is back on 2.5 kg.
  */
 
 const CHINUP_WEIGHTED_NAME = 'מתח בסופינציה עם משקל'
@@ -210,7 +215,7 @@ const PSEUDO_PLANCHE: SeedExercise = b3(
   B3_REV7_AT,
 )
 
-/** Stamped at the seed date: anything the user saved or logged for it wins. */
+/** Stamped at rev 11 (back to 2.5 kg once); anything saved or logged after that wins. */
 const RUSSIAN_TWIST: SeedExercise = b3(
   {
     name: 'טוויסט רוסי עם משקולת (Russian Twist)',
@@ -223,7 +228,7 @@ const RUSSIAN_TWIST: SeedExercise = b3(
     notes: 'הסיבוב מגיע מהחזה, בשליטה לשני הצדדים.',
   },
   repeatSet(3, 2.5, 12),
-  SEED_UPDATED_AT,
+  B3_REV11_AT,
 )
 
 /** Push A and Push B differ only in exercise 4. */
@@ -1188,7 +1193,7 @@ export function backfillProgramMedia(
  * (`rxRev`), so it runs once per account — the synced program carries the
  * marker to every other device. Logged workouts are never touched.
  */
-export const BLOCK3_RX_REV = 10
+export const BLOCK3_RX_REV = 11
 
 const BLOCK3_SEED_IDS = {
   pull: 'tpl-b3-pull',
@@ -1244,7 +1249,66 @@ export function applyBlock3Prescription(state: WorkoutPlanState): WorkoutPlanSta
   let current = rev < 7 ? renameExercisesInPlan(rebuildBlock3(state, program)) : state
   if (rev < 8) current = withNumberedBlock3(current)
   if (rev < 9) current = withSixExercises(current)
-  return { ...withPullBInSlot3(current), changed: true }
+  current = withPullBInSlot3(current)
+  if (rev < 11) current = withRev11Fixes(current)
+  return { ...current, changed: true }
+}
+
+const HSPU_FAMILY_RE = /HSPU|Pike/i
+const PSEUDO_PLANCHE_RE = /Pseudo Planche|פסאודו/i
+
+/**
+ * Rev 11: a Push B3 without any vertical push (Wall HSPU / its stages) that holds a
+ * copy of the pseudo planche gets Wall HSPU back in slot 1 in place of that copy.
+ * Push A3 keeps its pseudo planche; every other row stays as it is.
+ */
+function withWallHspuFirst(list: Exercise[], id: string): Exercise[] {
+  if (list.some((ex) => HSPU_FAMILY_RE.test(ex.name))) return list
+  const at = list.findIndex((ex) => PSEUDO_PLANCHE_RE.test(ex.name))
+  if (at < 0) return list
+  const seed = block3SeedExercises('pushB').find((ex) => ex.name === WALL_HSPU_NAME)!
+  return [{ ...structuredClone(seed), id }, ...list.filter((_, i) => i !== at)]
+}
+
+/** Rev 11: the Russian Twist row takes its 2.5 kg prescription again (id, place and notes kept). */
+function withRussianTwistRx(list: Exercise[]): Exercise[] {
+  const key = canonicalName(resolveExerciseAlias(RUSSIAN_TWIST.name))
+  const { sets, reps, weight, defaultWeightKg, defaultReps, defaultSets, defaultsUpdatedAt, progression } = RUSSIAN_TWIST
+  const rx = { sets, reps, weight, defaultWeightKg, defaultReps, defaultSets, defaultsUpdatedAt, progression }
+  const stale = (ex: Exercise) =>
+    canonicalName(resolveExerciseAlias(ex.name)) === key && JSON.stringify(rx) !== JSON.stringify({
+      sets: ex.sets, reps: ex.reps, weight: ex.weight, defaultWeightKg: ex.defaultWeightKg, defaultReps: ex.defaultReps,
+      defaultSets: ex.defaultSets, defaultsUpdatedAt: ex.defaultsUpdatedAt, progression: ex.progression,
+    })
+  return list.some(stale) ? list.map((ex) => (stale(ex) ? { ...ex, ...rx } : ex)) : list
+}
+
+function withRev11Fixes(state: WorkoutPlanState): WorkoutPlanState {
+  const pushB = SEED_WORKOUT_TEMPLATES.find((t) => t.id === BLOCK3_SEED_IDS.pushB)!
+  const isPushB = (name: string, templateId?: string | null) =>
+    templateId === BLOCK3_SEED_IDS.pushB || name.trim() === pushB.name
+  const fix = (list: Exercise[], name: string, templateId: string | null | undefined, id: string) =>
+    withRussianTwistRx(isPushB(name, templateId) ? withWallHspuFirst(list, id) : list)
+  const now = new Date().toISOString()
+  const templates = state.templates.map((t) => {
+    const exercises = fix(t.exercises, t.name, t.id, `b3r11-${t.id}-1`)
+    return exercises === t.exercises ? t : { ...t, exercises, updatedAt: now }
+  })
+  return {
+    ...state,
+    programs: state.programs.map((p) => {
+      if (p.id !== DEFAULT_ACTIVE_PROGRAM_ID) return p
+      const days = p.days.map((d) => {
+        const sessions = (d.sessions ?? []).map((s) => {
+          const exercises = fix(s.exercises, s.name, s.sourceTemplateId, `b3r11-${s.id}-1`)
+          return exercises === s.exercises ? s : { ...s, exercises }
+        })
+        return sessions.some((s, i) => s !== d.sessions[i]) ? { ...d, sessions } : d
+      })
+      return { ...p, days, rxRev: BLOCK3_RX_REV, updatedAt: now }
+    }),
+    templates: templates.some((t, i) => t !== state.templates[i]) ? templates : state.templates,
+  }
 }
 
 const BLOCK3_PULL_B_SLOT = 3

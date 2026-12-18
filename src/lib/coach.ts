@@ -8,7 +8,12 @@
  * `updatedAt` and is merged last-write-wins; deletions are tombstones.
  */
 
-import { GOAL_DEFINITION_SEED, withStairStepMethod, withUpdatedGoal } from '../data/goalDefinition'
+import {
+  GOAL_DEFINITION_SEED,
+  withStairStepMethod,
+  withTrainingConstitution,
+  withUpdatedGoal,
+} from '../data/goalDefinition'
 import { DEFAULT_FOCUS_WEEKLY_TARGET, SEED_FOCUS_SESSIONS, SINGLE_FOCUS, SINGLE_FOCUS_AT, type FocusExercise, type StoredFocusSession } from '../data/focusSessionSeed'
 import { daysBetween } from './aiCheckin'
 import type { FocusCompletion } from './focusSessions'
@@ -345,7 +350,7 @@ export function normalizeCoach(raw: unknown): CoachState {
   const day = Number(w.day)
   return {
     goal: {
-      text: (byWaist ? withStairStepMethod(goalText) : goalText).slice(0, 20_000),
+      text: withTrainingConstitution(byWaist ? withStairStepMethod(goalText) : goalText).slice(0, 20_000),
       shoulderWaistTarget: positive(g.shoulderWaistTarget, base.goal.shoulderWaistTarget),
       anchorPhoto: typeof g.anchorPhoto === 'string' ? g.anchorPhoto : null,
       updatedAt: weightCycle(revised(g)),

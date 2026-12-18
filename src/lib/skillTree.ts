@@ -22,6 +22,7 @@ import {
   SKILL_SEED_REV,
   SKILL_SEED_REV_AT,
   SKILL_FOCUS_RESET_BELOW,
+  SKILL_STATUS_RESETS,
   SKILL_TRACK_RESETS,
   SKILL_TRACK_CATEGORY,
   type SkillTrackCategory,
@@ -571,6 +572,8 @@ export function normalizeSkillTree(raw: unknown, today = localDateKey()): SkillT
   const fullReset = (rev: number, branchId: string) =>
     rev < SKILL_FULL_RESET_BELOW ||
     Object.entries(SKILL_TRACK_RESETS).some(([r, ids]) => rev < Number(r) && ids.includes(branchId))
+  const statusReset = (rev: number, branchId: string) =>
+    Object.entries(SKILL_STATUS_RESETS).some(([r, ids]) => rev < Number(r) && ids.includes(branchId))
   const keepManual = (seed: SkillNode, n: SkillNode) => {
     const manual = new Map(n.measures.map((m) => [m.id, m]))
     return seed.measures.map((m) => {
@@ -585,10 +588,8 @@ export function normalizeSkillTree(raw: unknown, today = localDateKey()): SkillT
     // Seed content and focus (1 pull + 1 push) refresh; a reset track also
     // swaps its current tier back into the plan.
     // From rev 6 on, a content refresh keeps the user's own focus / queue choice.
-    const keepFocus =
-      rev >= 6 &&
-      !fullReset(rev, seed.id) &&
-      !(rev < SKILL_FOCUS_RESET_BELOW && b.status === 'active_focus')
+    // Below SKILL_FOCUS_RESET_BELOW the seed's focus / queue choice is taken once.
+    const keepFocus = rev >= SKILL_FOCUS_RESET_BELOW && !fullReset(rev, seed.id) && !statusReset(rev, seed.id)
     branches[seed.id] = {
       ...seed,
       ...(keepFocus ? { status: b.status, holdNote: b.holdNote } : {}),
@@ -600,9 +601,21 @@ export function normalizeSkillTree(raw: unknown, today = localDateKey()): SkillT
     const n = nodes[seed.id]
     const rev = n?.seedRev ?? 0
     if (!n || n.deleted || rev >= SKILL_SEED_REV) continue
+    const seedStatus = statusReset(rev, seed.branchId)
+    const unmastered = seedStatus && n.tierStatus === 'mastered' && seed.tierStatus !== 'mastered'
     nodes[seed.id] = fullReset(rev, seed.branchId)
       ? { ...seed, measures: keepManual(seed, n), progressions: n.progressions, updatedAt: resetAt(n.updatedAt) }
-      : {
+      : seedStatus
+        ? {
+            // Status reset: the seed's tier status; history and placement kept.
+            ...seed,
+            ...(n.tierStatus === seed.tierStatus && n.slotsAppliedAt ? { slotsAppliedAt: n.slotsAppliedAt } : {}),
+            measures: unmastered ? seed.measures : keepManual(seed, n),
+            progressions: n.progressions,
+            ...(n.progressSince ? { progressSince: n.progressSince } : {}),
+            updatedAt: resetAt(n.updatedAt),
+          }
+        : {
           // Content refresh only: the tier keeps its status and history.
           ...seed,
           tierStatus: n.tierStatus,

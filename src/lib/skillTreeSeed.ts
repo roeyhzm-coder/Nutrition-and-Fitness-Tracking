@@ -37,7 +37,7 @@ export const SKILL_SEED_V2_AT = '2026-11-17T10:30:00.000Z'
  * reset to the seed on load — independent of its timestamp, so a stale client
  * can never resurrect an old tier state again. Bump when the seed changes.
  */
-export const SKILL_SEED_REV = 10
+export const SKILL_SEED_REV = 11
 /**
  * Floor timestamp for the current seed revision's migration.
  * Rev 6: the pull/dip station can't fit Front Lever rows → Front Lever queued
@@ -55,10 +55,14 @@ export const SKILL_SEED_REV = 10
  * Rev 10: real status. The user does not perform muscle-ups (only stage 1 is
  * mastered, track queued); Handstand is on stage 4; Splits became two tracks,
  * middle split (focus) and front split (queued). Focus = Handstand + middle split.
+ * Rev 11: Handstand was stored as 5/5 mastered while the real
+ * level is 1-2 full Wall HSPU: stages 1-3 mastered, stage 4 active, stage 5 locked
+ * (status reset, no plan rewind). Focus goes back to the seed's Handstand + middle
+ * split; every other track (Planche included) is queued.
  */
-export const SKILL_SEED_REV_AT = '2026-12-16T00:00:00.000Z'
-/** Below this revision the seed's own focus choice replaces the stored one, once. */
-export const SKILL_FOCUS_RESET_BELOW = 10
+export const SKILL_SEED_REV_AT = '2026-12-18T07:40:00.000Z'
+/** Below this revision the seed's own focus / queue choice replaces the stored one, once. */
+export const SKILL_FOCUS_RESET_BELOW = 11
 /** Seed entities older than this revision are fully reset (rev 4: clean Stage 1 baseline). */
 export const SKILL_FULL_RESET_BELOW = 4
 /**
@@ -68,6 +72,15 @@ export const SKILL_FULL_RESET_BELOW = 4
 export const SKILL_TRACK_RESETS: Readonly<Record<number, readonly string[]>> = {
   5: ['sk-handstand'],
   10: ['sk-muscle-up', 'sk-handstand', 'sk-splits'],
+}
+
+/**
+ * Status resets: the track and its tiers take the seed's status once. History,
+ * slots and the plan stay as they are (no plan rewind); manual values are dropped
+ * only on tiers that stop being mastered, so they are not promoted again at once.
+ */
+export const SKILL_STATUS_RESETS: Readonly<Record<number, readonly string[]>> = {
+  11: ['sk-handstand'],
 }
 
 /**
