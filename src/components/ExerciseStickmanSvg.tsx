@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { isParalletteExercise } from '../lib/parallettes'
 
 /**
  * Stick-figure illustrations (64×64 viewBox) for home calisthenics and
@@ -77,7 +78,24 @@ export type ExerciseFigureKind =
   | 'frogStretch'
   | 'pancake'
   | 'hspuFull'
+  | 'parallette-pushup'
+  | 'parallette-hspu'
+  | 'parallette-pike'
+  | 'parallette-planche'
+  | 'parallette-lsit'
+  | 'parallette-triceps'
   | 'generic'
+
+/** Movements on the parallettes; tried before RULES, only for parallette names. */
+const PARALLETTE_RULES: readonly [ExerciseFigureKind, RegExp][] = [
+  ['parallette-hspu', /hspu|עמידת ידיים|handstand/i],
+  ['parallette-pike', /pike|פייק/i],
+  ['parallette-lsit', /l-?sit/i],
+  ['parallette-triceps', /פשיטת מרפקים|triceps|יד אחורית/i],
+  // Before the planche hold: a pseudo planche push-up is a push-up.
+  ['parallette-pushup', /שכיבות|push[-\s]*ups?/i],
+  ['parallette-planche', /פלאנש|planche/i],
+]
 
 /** Ordered: the first matching rule wins, so specific patterns come first. */
 const RULES: readonly [ExerciseFigureKind, RegExp][] = [
@@ -160,6 +178,9 @@ const RULES: readonly [ExerciseFigureKind, RegExp][] = [
 export function exerciseFigureKind(name: string): ExerciseFigureKind {
   const text = name.trim()
   if (!text) return 'generic'
+  if (isParalletteExercise(text)) {
+    for (const [kind, re] of PARALLETTE_RULES) if (re.test(text)) return kind
+  }
   for (const [kind, re] of RULES) if (re.test(text)) return kind
   return 'generic'
 }
@@ -212,6 +233,16 @@ function Bench({ x1, x2, y }: { x1: number; x2: number; y: number }) {
   return <path d={`M${x1} ${y} L${x2} ${y} M${x1 + 3} ${y} L${x1 + 3} 58 M${x2 - 3} ${y} L${x2 - 3} 58`} {...PROP} />
 }
 
+/** Low wooden parallette: rail from x1 to x2 at `y`, two short posts to the floor. */
+function Parallette({ x1, x2, y = 48 }: { x1: number; x2: number; y?: number }) {
+  return (
+    <>
+      <path d={`M${x1 + 2.5} ${y} L${x1 + 2.5} 58 M${x2 - 2.5} ${y} L${x2 - 2.5} 58`} {...PROP} />
+      <path d={`M${x1} ${y} L${x2} ${y}`} {...PROP} strokeWidth={3} />
+    </>
+  )
+}
+
 /** Belt chain + plate hanging from the hips at (x, y). */
 function BeltPlate({ x, y }: { x: number; y: number }) {
   return (
@@ -257,6 +288,77 @@ function PullTop({ grip, elbow }: { grip: number; elbow: number }) {
 const kneesBentLegs = <path d="M32 37 L25 47 L27 56 M32 37 L39 47 L37 56" {...FIGURE} />
 
 const FIGURES: Record<ExerciseFigureKind, ReactNode> = {
+  // Deep push-up on parallettes: bottom of the rep, chest below the rails.
+  'parallette-pushup': (
+    <>
+      <Floor />
+      <Parallette x1={16} x2={34} y={45} />
+      <Head cx={9} cy={45} />
+      <path d="M15 48 L30 33 L28 45" {...FIGURE} />
+      <path d="M15 48 L38 52 L57 56" {...FIGURE} />
+      <Arrow x1={44} y1={42} x2={44} y2={26} />
+    </>
+  ),
+  // Deficit wall HSPU: a parallette under each hand, head lowered between the rails.
+  'parallette-hspu': (
+    <>
+      <Floor />
+      <line x1={59} y1={3} x2={59} y2={58} {...PROP} />
+      <Parallette x1={17} x2={29} y={48} />
+      <Parallette x1={43} x2={55} y={48} />
+      <Head cx={36} cy={52} />
+      <path d="M49 48 L53 38 L40 40 L27 37 L23 48" {...FIGURE} />
+      <path d="M40 40 L47 25 L55 9 L58 8" {...FIGURE} />
+      <Arrow x1={10} y1={44} x2={10} y2={20} />
+    </>
+  ),
+  // Deficit elevated pike: feet on the bench, hips high, head dropping past the rail.
+  'parallette-pike': (
+    <>
+      <Floor />
+      <Bench x1={44} x2={60} y={36} />
+      <Parallette x1={17} x2={35} y={47} />
+      <Head cx={10} cy={46} />
+      <path d="M52 35 L33 11 L16 38" {...FIGURE} />
+      <path d="M16 38 L28 36 L26 47" {...FIGURE} />
+      <Arrow x1={8} y1={34} x2={8} y2={16} />
+    </>
+  ),
+  // Tuck planche on parallettes: locked arms, shoulders ahead of the hands, knees tucked.
+  'parallette-planche': (
+    <>
+      <Floor />
+      <Parallette x1={21} x2={43} y={48} />
+      <Head cx={16} cy={27} />
+      <path d="M32 48 L25 29" {...FIGURE} />
+      <path d="M22 29 L44 25" {...FIGURE} />
+      <path d="M44 25 L36 37 L49 38" {...FIGURE} />
+      <Arrow x1={42} y1={13} x2={24} y2={13} />
+    </>
+  ),
+  // L-sit on parallettes: arms locked, shoulders pressed down, legs lifted level.
+  'parallette-lsit': (
+    <>
+      <Floor />
+      <Parallette x1={11} x2={33} y={48} />
+      <Head cx={25} cy={15} />
+      <path d="M25 21 L27 43" {...FIGURE} />
+      <path d="M25 25 L21 48" {...FIGURE} />
+      <path d="M27 43 L58 41" {...FIGURE} />
+      <Arrow x1={47} y1={33} x2={47} y2={18} />
+    </>
+  ),
+  // Bodyweight triceps extension: hands on the rail ahead, elbows dropping, forehead under it.
+  'parallette-triceps': (
+    <>
+      <Floor />
+      <Parallette x1={4} x2={18} y={43} />
+      <path d="M10 43 L22 54 L32 43" {...FIGURE} />
+      <Head cx={24} cy={40} />
+      <path d="M32 43 L45 49 L58 56" {...FIGURE} />
+      <CurvedArrow x1={18} y1={30} cx={26} cy={18} x2={40} y2={22} />
+    </>
+  ),
   // Full-range chest-to-wall HSPU: bottom position, elbows bent, head at the floor.
   hspuFull: (
     <>

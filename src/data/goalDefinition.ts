@@ -8,7 +8,11 @@ const TARGET_AND_METHOD = `יעד סופי: 80 ק"ג · 8% שומן · יחס כ
 ${METHOD}
 בקרה שנתית: כל דצמבר, לבדוק את היעד מול המדידות.`
 
-const EQUIPMENT = `מתקן כוח (מתח עם אחיזות ניטרליות למעלה, מקבילים, משענות ידיים; אין מקום לתרגילים עם רגליים ישרות קדימה כמו מתח ב-L-Sit) · ספסל מתכוונן · משקולות יד מתכווננות עד 24 ק"ג · מוט ישר + פלטות (~60 ק"ג) · חגורת משקל עם שרשרת · גומיית התנגדות`
+/** Added to the home gym on 2026-12-18. */
+const PARALLETTES = `מקבילונים מעץ (40 ס"מ, קוטר 38 מ"מ) — מאפשרים L-Sit על הרצפה, Deficit Wall HSPU ועבודת פלאנש`
+const LIQUID_CHALK = 'מגנזיום נוזלי'
+
+const EQUIPMENT = `מתקן כוח (מתח עם אחיזות ניטרליות למעלה, מקבילים, משענות ידיים; אין מקום לתרגילים עם רגליים ישרות קדימה כמו מתח ב-L-Sit) · ספסל מתכוונן · משקולות יד מתכווננות עד 24 ק"ג · מוט ישר + פלטות (~60 ק"ג) · חגורת משקל עם שרשרת · גומיית התנגדות · ${PARALLETTES} · ${LIQUID_CHALK}`
 
 /** The methodology line every account started with (replaced once by the locked constitution). */
 const OLD_METHODOLOGY = 'שיטת המאמן מבלוקים 1–2 נשמרת כבסיס: פירמידה הפוכה במשקל, עבודה מתפרצת, החזקות איזומטריות וסקילים. סדר בכל אימון: סקיל ← כוח ← השלמות היפרטרופיה.'
@@ -24,6 +28,31 @@ export const TRAINING_CONSTITUTION = `מודל היברידי 80/20 — כוח �
 /** Puts the locked constitution in place of the original methodology line. A methodology the user rewrote stays. */
 export function withTrainingConstitution(text: string): string {
   return text.includes(OLD_METHODOLOGY) ? text.replace(OLD_METHODOLOGY, TRAINING_CONSTITUTION) : text
+}
+
+/**
+ * Adds the parallettes and the liquid chalk to the end of a stored equipment list,
+ * each only when the list does not have it. Nothing else in the text changes.
+ * A text without an equipment section gets one at its end.
+ */
+export function withNewEquipment(text: string): string {
+  const lines = text.split('\n')
+  const head = lines.findIndex((l) => /^#{1,6}\s*ציוד/.test(l))
+  let end = head < 0 ? -1 : lines.findIndex((l, i) => i > head && /^#{1,6}\s/.test(l))
+  if (end < 0) end = lines.length
+  const listed = head < 0 ? text : lines.slice(head, end).join('\n')
+  const missing = [
+    ...(/מקבילונ|parall?ette/i.test(listed) ? [] : [PARALLETTES]),
+    ...(/מגנזיום|liquid\s*chalk/i.test(listed) ? [] : [LIQUID_CHALK]),
+  ]
+  if (!missing.length) return text
+  if (head < 0) return `${text.trimEnd()}\n\n### ציוד\n${missing.join(' · ')}`
+  let last = end - 1
+  while (last > head && !lines[last]!.trim()) last -= 1
+  const bullet = lines[last]!.match(/^\s*[-*•]\s+/)?.[0]
+  if (last === head || bullet) lines.splice(last + 1, 0, ...missing.map((m) => `${bullet ?? ''}${m}`))
+  else lines[last] = `${lines[last]!.trimEnd()} · ${missing.join(' · ')}`
+  return lines.join('\n')
 }
 
 const LEAN_LINE = '6. רזה לאורך כל הדרך, ללא דיאטה קיצונית'

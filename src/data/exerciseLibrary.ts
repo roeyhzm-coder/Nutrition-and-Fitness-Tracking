@@ -1,6 +1,7 @@
 /**
  * Exercise Library ("מאגר תרגילים"): curated home calisthenics & streetlifting
  * catalog (Power Tower / pull-up + dip station, weight belt, dumbbells,
+ * wooden parallettes,
  * floor / wall only — no gym machines) plus the user's own custom exercises
  * (lib/exerciseLibraryStore, synced inside `consistency_day_marks`).
  *
@@ -93,9 +94,12 @@ export const LEGACY_CATEGORY_GROUP: Readonly<Record<string, MuscleGroup>> = {
   skill_hold: 'skill_balance',
 }
 
-export type LibraryEquipment = 'משקל גוף' | 'חגורת משקל' | 'משקולות יד' | 'קיר / משקל גוף'
+export type LibraryEquipment = 'משקל גוף' | 'חגורת משקל' | 'משקולות יד' | 'קיר / משקל גוף' | 'מקבילונים מעץ'
 
-export const LIBRARY_EQUIPMENT: readonly LibraryEquipment[] = ['משקל גוף', 'חגורת משקל', 'משקולות יד', 'קיר / משקל גוף']
+export const LIBRARY_EQUIPMENT: readonly LibraryEquipment[] = ['משקל גוף', 'חגורת משקל', 'משקולות יד', 'קיר / משקל גוף', 'מקבילונים מעץ']
+
+/** Extra search words per equipment (English names people type). */
+const EQUIPMENT_KEYWORDS: Partial<Record<LibraryEquipment, string>> = { 'מקבילונים מעץ': 'parallettes parallette' }
 
 export type LibraryExercise = {
   id: string
@@ -104,6 +108,8 @@ export type LibraryExercise = {
   /** Short English subtitle. */
   englishName?: string
   muscleGroup: MuscleGroup
+  /** Other groups of the same workout type this exercise is a full swap match for. */
+  alsoMatches?: readonly MuscleGroup[]
   workoutType: WorkoutType
   /** Hebrew workout-type label (משיכה / דחיפה / רגליים / ליבה). */
   groupLabel: string
@@ -145,6 +151,7 @@ const BW: LibraryEquipment = 'משקל גוף'
 const BELT: LibraryEquipment = 'חגורת משקל'
 const DB: LibraryEquipment = 'משקולות יד'
 const WALL: LibraryEquipment = 'קיר / משקל גוף'
+const PARALLETTES: LibraryEquipment = 'מקבילונים מעץ'
 
 const SEED: readonly Seed[] = [
   // ── משיכה אנכית · גב רחב (pull_vertical) ──────────────────────────────────────────────
@@ -246,6 +253,16 @@ const SEED: readonly Seed[] = [
   { id: 'lib-btw-hs', name: 'עמידת ידיים גב לקיר (Back-to-Wall Handstand)', englishName: 'Back-to-Wall Handstand', muscleGroup: 'skill_balance', muscleLabel: 'כתפיים ושיווי משקל', equipment: WALL, defaultSets: 3, defaultReps: '30-45 שניות', defaultRest: '1.5 דקות', metric: 'seconds', cue: 'ידיים נעולות, דחיפה מהכתפיים' },
   { id: 'lib-crow', name: 'עמידת עורב (Crow Pose)', englishName: 'Crow Pose', muscleGroup: 'skill_balance', muscleLabel: 'שיווי משקל וליבה', equipment: BW, defaultSets: 3, defaultReps: '20-30 שניות', defaultRest: '1 דקה', metric: 'seconds', cue: 'ברכיים על הזרועות, משקל קדימה על האצבעות' },
   { id: 'lib-tuck-planche', name: 'החזקת פלאנש מקופל (Tuck Planche Hold)', englishName: 'Tuck Planche Hold', muscleGroup: 'skill_balance', muscleLabel: 'כתפיים וליבה', equipment: BW, defaultSets: 4, defaultReps: '8-12 שניות', defaultRest: '1.5-2 דקות', metric: 'seconds', cue: 'ידיים ישרות, כתפיים מעבר לכפות, גב מעוגל' },
+  // ── מקבילונים מעץ (wooden parallettes) ──
+  { id: 'lib-pl-deep-pushup', name: 'שכיבות סמיכה עמוקות על מקבילונים (Deep Parallette Push-ups)', englishName: 'Deep Parallette Push-ups', muscleGroup: 'push_horizontal', muscleLabel: 'חזה ויד אחורית', equipment: PARALLETTES, defaultSets: 3, defaultReps: '10-14', defaultRest: '2 דקות', effortTag: 'controlled_volume', cue: 'ירידה עמוקה מתחת לקו הידיים, שכמות פתוחות למעלה, גוף בקו ישר' },
+  { id: 'lib-pl-decline-pushup', name: 'שכיבות סמיכה בשיפוע שלילי על מקבילונים (Decline Parallette Push-ups)', englishName: 'Decline Parallette Push-ups', muscleGroup: 'push_horizontal', muscleLabel: 'חזה עליון', equipment: PARALLETTES, defaultSets: 3, defaultReps: '8-12', defaultRest: '2 דקות', effortTag: 'controlled_volume', cue: 'רגליים על הספסל, ידיים על המקבילונים — דגש חזה עליון בטווח תנועה מלא' },
+  { id: 'lib-pl-pseudo-planche', name: 'שכיבות סמיכה פסאודו-פלאנש על מקבילונים (Parallette Pseudo Planche Push-ups)', englishName: 'Parallette Pseudo Planche Push-ups', muscleGroup: 'push_horizontal', muscleLabel: 'חזה וכתף קדמית', equipment: PARALLETTES, defaultSets: 3, defaultReps: '8-12', defaultRest: '2 דקות', effortTag: 'peak_strength', cue: 'הישענות כתפיים קדימה מעבר למוטות, אחיזה ניטרלית שומרת על שורש כף היד' },
+  { id: 'lib-pl-deficit-hspu', name: 'Wall HSPU עמוק על מקבילונים (Deficit Wall HSPU)', englishName: 'Deficit Wall HSPU', muscleGroup: 'push_vertical', muscleLabel: 'כתפיים ויד אחורית', equipment: PARALLETTES, defaultSets: 4, defaultReps: '1-3', defaultRest: '2.5 דקות', effortTag: 'peak_strength', cue: 'חזה לקיר, הראש יורד מתחת לקו המקבילונים לטווח תנועה מלא, דחיפה חזקה לנעילה' },
+  { id: 'lib-pl-deficit-pike', name: 'לחיצת Pike עמוקה על מקבילונים (Deficit Elevated Pike Push-ups)', englishName: 'Deficit Elevated Pike Push-ups', muscleGroup: 'push_vertical', muscleLabel: 'כתפיים', equipment: PARALLETTES, defaultSets: 3, defaultReps: '6-10', defaultRest: '2 דקות', effortTag: 'peak_strength', cue: 'רגליים על הספסל, אגן גבוה, הראש יורד קדימה ומתחת לקו המקבילונים' },
+  { id: 'lib-pl-tuck-planche', name: 'החזקת Tuck Planche על מקבילונים (Tuck Planche Hold)', englishName: 'Parallette Tuck Planche Hold', muscleGroup: 'push_vertical', muscleLabel: 'כתפיים וליבה', equipment: PARALLETTES, defaultSets: 3, defaultReps: '10-15 שניות', defaultRest: '2 דקות', effortTag: 'peak_strength', metric: 'seconds', cue: 'זרועות נעולות, דחיפה חזקה דרך השכמות (Protraction), ברכיים צמודות לחזה' },
+  { id: 'lib-pl-triceps', name: 'פשיטת מרפקים משקל גוף על מקבילונים (Parallette Triceps Extensions)', englishName: 'Parallette Triceps Extensions', muscleGroup: 'triceps', muscleLabel: 'יד אחורית', equipment: PARALLETTES, defaultSets: 3, defaultReps: '10-12', defaultRest: '1.5 דקות', effortTag: 'controlled_volume', cue: 'מצח יורד מתחת למוטות בכפיפת מרפקים מבוקרת ויישור מלא, גוף מתוח' },
+  { id: 'lib-pl-lsit', name: 'החזקת L-Sit על מקבילונים (Parallette L-Sit Hold)', englishName: 'Parallette L-Sit Hold', muscleGroup: 'core_flexion', alsoMatches: ['core_rotation'], muscleLabel: 'ליבה ומכופפי ירך', equipment: PARALLETTES, defaultSets: 3, defaultReps: '15-25 שניות', defaultRest: '1.5 דקות', metric: 'seconds', cue: 'זרועות ישרות, כתפיים דחוסות מטה, רגליים ישרות ומקבילות לרצפה' },
+  { id: 'lib-pl-lsit-lifts', name: 'הרמות L-Sit / Tuck-to-L-Sit על מקבילונים (Parallette L-Sit Lifts)', englishName: 'Parallette L-Sit Lifts', muscleGroup: 'core_flexion', alsoMatches: ['core_rotation'], muscleLabel: 'ליבה ומכופפי ירך', equipment: PARALLETTES, defaultSets: 3, defaultReps: '8-10', defaultRest: '1.5 דקות', cue: 'דחיפה חזקה של השכמות מטה והרמת אגן ורגליים בשליטה ללא תנופה' },
 ]
 
 export const EXERCISE_LIBRARY: readonly LibraryExercise[] = SEED.map(toLibraryExercise)
@@ -384,12 +401,23 @@ const FIGURE_GROUP: Partial<Record<ExerciseFigureKind, MuscleGroup>> = {
   lSit: 'skill_balance',
   crow: 'skill_balance',
   tuckPlanche: 'skill_balance',
+  'parallette-pushup': 'push_horizontal',
+  'parallette-hspu': 'push_vertical',
+  'parallette-pike': 'push_vertical',
+  'parallette-planche': 'push_vertical',
+  'parallette-triceps': 'triceps',
+  'parallette-lsit': 'core_flexion',
+}
+
+/** Order inside "מתאימים להחלפה": the user's own exercises, then the parallettes, then the rest. */
+function matchRank(i: LibraryExercise): number {
+  return i.custom ? 0 : i.equipment === PARALLETTES ? 1 : 2
 }
 
 /**
  * Swap candidates for `oldName`, in three strict tiers (the exercise itself
- * excluded): same workoutType AND muscleGroup → same workoutType, other
- * muscles → everything else.
+ * excluded): same workoutType AND muscleGroup (or a group the entry also
+ * matches) → same workoutType, other muscles → everything else.
  */
 export function swapTiers(
   oldName: string,
@@ -401,10 +429,11 @@ export function swapTiers(
   const candidates = items.filter((i) => i.id !== self?.id && norm(i.name) !== oldKey)
   if (!group) return { group: null, matches: [], sameType: [], rest: candidates }
   const type = MUSCLE_GROUP_META[group].workoutType
+  const fits = (i: LibraryExercise) => i.muscleGroup === group || Boolean(i.alsoMatches?.includes(group))
   return {
     group,
-    matches: candidates.filter((i) => i.workoutType === type && i.muscleGroup === group),
-    sameType: candidates.filter((i) => i.workoutType === type && i.muscleGroup !== group),
+    matches: candidates.filter((i) => i.workoutType === type && fits(i)).sort((a, b) => matchRank(a) - matchRank(b)),
+    sameType: candidates.filter((i) => i.workoutType === type && !fits(i)),
     rest: candidates.filter((i) => i.workoutType !== type),
   }
 }
@@ -413,6 +442,6 @@ export function swapTiers(
 export function matchesLibrarySearch(item: LibraryExercise, query: string): boolean {
   const q = norm(query)
   if (!q) return true
-  const hay = norm(`${item.name} ${item.englishName ?? ''} ${item.muscleLabel} ${item.groupLabel} ${item.equipment} ${MUSCLE_GROUP_META[item.muscleGroup].label}`)
+  const hay = norm(`${item.name} ${item.englishName ?? ''} ${item.muscleLabel} ${item.groupLabel} ${item.equipment} ${EQUIPMENT_KEYWORDS[item.equipment] ?? ''} ${MUSCLE_GROUP_META[item.muscleGroup].label}`)
   return q.split(' ').every((part) => hay.includes(part))
 }

@@ -14,6 +14,7 @@
  */
 
 import { block3SeedExercises } from '../data/workouts'
+import { isParalletteExercise } from './parallettes'
 import { seedSkillNodes } from './skillTreeSeed'
 import {
   liveBranches,
@@ -263,7 +264,7 @@ export function reconcileSlotList(
     const family = familyOf(want.def, tree)
     // Locate by skillStageId / canonical name / role family — never by a fixed array index,
     // so a user's custom exercise order is preserved across auto-advances.
-    const occupants = next.filter(
+    const inFamily = next.filter(
       (e) =>
         (want.stageId != null && e.skillStageId === want.stageId) ||
         // Out of focus only the tree's own rows are cleaned up: an exercise the
@@ -271,6 +272,10 @@ export function reconcileSlotList(
         (matchesLink(e.name, family) &&
           (want.stageId != null || !!e.skillStageId || !want.exercise || sameName(e.name, want.exercise.name))),
     )
+    // A parallette variation ("Deficit Wall HSPU") next to the slot's own exercise is
+    // an exercise the user chose. Alone, it is what stands in the slot.
+    const own = inFamily.filter((e) => e.skillStageId || !isParalletteExercise(e.name))
+    const occupants = own.length ? own : inFamily.slice(0, 1)
     // Slot back on its Block 3 default but the user swapped that default out
     // (Exercise Library "החלף"): their choice stands; nothing is re-inserted.
     if (want.stageId == null && !occupants.length) continue

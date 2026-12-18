@@ -1,4 +1,5 @@
 import { resolveExerciseAlias } from './exerciseAliases'
+import { isParalletteExercise } from './parallettes'
 import type {
   LoggedSet,
   SetLog,
@@ -131,7 +132,10 @@ const STRENGTH_ALIASES: readonly [string, RegExp][] = [
 /** Canonical identity of an exercise for strength tracking (alias group, else the cleaned name). */
 export function strengthKey(name: string): string {
   const text = resolveExerciseAlias(name).normalize('NFKC').trim()
-  for (const [id, re] of STRENGTH_ALIASES) if (re.test(text)) return `alias:${id}`
+  // Parallette versions (deeper range) keep their own records.
+  if (!isParalletteExercise(text)) {
+    for (const [id, re] of STRENGTH_ALIASES) if (re.test(text)) return `alias:${id}`
+  }
   return text
     .toLocaleLowerCase('he')
     .replace(/["'״׳()\-–]/g, ' ')

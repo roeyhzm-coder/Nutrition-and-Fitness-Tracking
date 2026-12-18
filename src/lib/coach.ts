@@ -10,6 +10,7 @@
 
 import {
   GOAL_DEFINITION_SEED,
+  withNewEquipment,
   withStairStepMethod,
   withTrainingConstitution,
   withUpdatedGoal,
@@ -31,6 +32,8 @@ export type GoalDefinition = {
   shoulderWaistTarget: number
   /** Storage path of the optional anchor photo. Never exported. */
   anchorPhoto: string | null
+  /** Equipment items already added to `text` (1 = parallettes + liquid chalk), so a later deletion stays. */
+  equipmentRev?: number
   updatedAt: string
 }
 
@@ -209,12 +212,15 @@ export const CYCLE_NEXT_STEP: Record<Phase, string> = {
   maintain: 'עלייה איטית חדשה',
 }
 
+const GOAL_EQUIPMENT_REV = 1
+
 export function createDefaultCoach(): CoachState {
   return {
     goal: {
       text: GOAL_DEFINITION_SEED,
       shoulderWaistTarget: 1.6,
       anchorPhoto: null,
+      equipmentRev: GOAL_EQUIPMENT_REV,
       updatedAt: EPOCH,
     },
     plan: { startDate: '2026-10-08', milestoneDate: '2028-12-31', targetDate: '2030-06-30', updatedAt: EPOCH },
@@ -345,14 +351,17 @@ export function normalizeCoach(raw: unknown): CoachState {
   const byWaist = c.targetWeightKg == null && Boolean(o.goal ?? o.plan ?? o.cycle)
   const weightCycle = (at: string) => (byWaist && at < WEIGHT_CYCLE_AT ? WEIGHT_CYCLE_AT : at)
   const goalText = typeof g.text !== 'string' ? base.goal.text : old ? withUpdatedGoal(g.text) : g.text
+  const definition = withTrainingConstitution(byWaist ? withStairStepMethod(goalText) : goalText)
+  const equipped = typeof g.equipmentRev === 'number' && g.equipmentRev >= GOAL_EQUIPMENT_REV
   const w = obj(o.weekStart)
   const f = obj(o.focusTarget)
   const day = Number(w.day)
   return {
     goal: {
-      text: withTrainingConstitution(byWaist ? withStairStepMethod(goalText) : goalText).slice(0, 20_000),
+      text: (equipped ? definition : withNewEquipment(definition)).slice(0, 20_000),
       shoulderWaistTarget: positive(g.shoulderWaistTarget, base.goal.shoulderWaistTarget),
       anchorPhoto: typeof g.anchorPhoto === 'string' ? g.anchorPhoto : null,
+      equipmentRev: GOAL_EQUIPMENT_REV,
       updatedAt: weightCycle(revised(g)),
     },
     plan: old

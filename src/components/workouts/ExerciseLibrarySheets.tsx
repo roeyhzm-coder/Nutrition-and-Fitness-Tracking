@@ -206,14 +206,13 @@ type CardProps = {
   tone?: 'default' | 'match'
   onSelect?: () => void
   disabled?: boolean
-  badge?: string
   busy?: boolean
   expanded?: boolean
   trailing?: ReactNode
 }
 
 /** Library card: figure (RTL start), name, muscle · equipment, chips. */
-export function LibraryExerciseCard({ item, tone = 'default', onSelect, disabled, badge, busy, expanded, trailing }: CardProps) {
+export function LibraryExerciseCard({ item, tone = 'default', onSelect, disabled, busy, expanded, trailing }: CardProps) {
   const effort = item.effortTag ? EFFORT_CHIP[item.effortTag] : null
   const body = (
     <>
@@ -221,9 +220,6 @@ export function LibraryExerciseCard({ item, tone = 'default', onSelect, disabled
       <div className="min-w-0 flex-1 text-right">
         <div className="flex items-start gap-1.5">
           <p className="min-w-0 flex-1 text-sm font-bold leading-snug text-slate-900">{item.name}</p>
-          {badge ? (
-            <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-500">{badge}</span>
-          ) : null}
           {item.custom ? (
             <span className="shrink-0 rounded-full bg-violet-50 px-2 py-0.5 text-[10px] font-bold text-violet-700 ring-1 ring-violet-100">שלי</span>
           ) : null}
@@ -287,7 +283,7 @@ type SwapSheetProps = {
   onClose: () => void
   /** Name of the exercise being replaced. */
   oldName: string
-  /** Names already in this workout (marked, never offered twice). */
+  /** Names already in this workout (left out of every list). */
   existingNames: string[]
   /** Called once per tap; the caller swaps in place, toasts and closes. */
   onPick: (item: LibraryExercise) => void
@@ -310,17 +306,25 @@ export function ExerciseSwapSheet({ open, onClose, oldName, existingNames, onPic
 
   const existing = useMemo(() => new Set(existingNames.map(canonicalExerciseKey)), [existingNames])
   // Strict tiers: same workoutType AND muscleGroup → same workoutType → the rest.
-  const tiers = useMemo(() => swapTiers(oldName, library), [oldName, library])
+  const tiers = useMemo(() => {
+    const all = swapTiers(oldName, library)
+    const free = (list: LibraryExercise[]) => list.filter((i) => !existing.has(canonicalExerciseKey(i.name)))
+    return { group: all.group, matches: free(all.matches), sameType: free(all.sameType), rest: free(all.rest) }
+  }, [oldName, library, existing])
   const contextGroup = tiers.group ? MUSCLE_GROUP_META[tiers.group].label : null
-  const isTaken = (item: LibraryExercise) => existing.has(canonicalExerciseKey(item.name))
   const search = (list: LibraryExercise[]) => list.filter((i) => matchesLibrarySearch(i, query))
   const matches = useMemo(() => search(tiers.matches), [tiers, query]) // eslint-disable-line react-hooks/exhaustive-deps
   const sameType = useMemo(() => search(tiers.sameType), [tiers, query]) // eslint-disable-line react-hooks/exhaustive-deps
   const rest = useMemo(() => search(tiers.rest).filter(byType(group)), [tiers, query, group]) // eslint-disable-line react-hooks/exhaustive-deps
+  /** A search for something that is already in the workout says so instead of "not found". */
+  const inWorkout = useMemo(
+    () => (query.trim() ? library.filter((i) => existing.has(canonicalExerciseKey(i.name)) && matchesLibrarySearch(i, query)) : []),
+    [library, existing, query],
+  )
   const typeLabel = tiers.group ? WORKOUT_TYPE_LABEL[MUSCLE_GROUP_META[tiers.group].workoutType] : null
 
   function pick(item: LibraryExercise) {
-    if (lock.current || isTaken(item)) return
+    if (lock.current) return
     lock.current = true
     setPending(item.id)
     onPick(item)
@@ -344,8 +348,7 @@ export function ExerciseSwapSheet({ open, onClose, oldName, existingNames, onPic
       item={item}
       tone={tone}
       onSelect={() => pick(item)}
-      disabled={isTaken(item) || (pending != null && pending !== item.id)}
-      badge={isTaken(item) ? 'כבר באימון' : undefined}
+      disabled={pending != null && pending !== item.id}
       busy={pending === item.id}
     />
   )
@@ -375,8 +378,13 @@ export function ExerciseSwapSheet({ open, onClose, oldName, existingNames, onPic
         {rest.length ? (
           <ul className="mt-2 space-y-2">{rest.map((m) => card(m, 'default'))}</ul>
         ) : (
-          <p className="mt-6 text-center text-sm text-slate-400">לא נמצאו תרגילים</p>
+          <p className="mt-6 text-center text-sm text-slate-400">
+            {matches.length || sameType.length ? 'אין תוצאות נוספות' : 'לא נמצאו תרגילים'}
+          </p>
         )}
+        {inWorkout.length ? (
+          <p className="mt-3 text-center text-xs text-slate-500">כבר באימון: {inWorkout.map((i) => i.name).join(', ')}</p>
+        ) : null}
       </section>
     </BottomSheet>
   )
@@ -640,7 +648,7 @@ export function ExerciseLibrarySheet({ open, onClose, onToast }: { open: boolean
             הוסף תרגיל חדש למאגר
           </button>
           <p className="mb-3 text-[11px] text-slate-400">
-            {library.length} תרגילים · ציוד ביתי בלבד (מתח ומקבילים, חגורת משקל, משקולות יד, קיר). הקש על כרטיס לפרטים.
+            {library.length} תרגילים · ציוד ביתי בלבד (מתח ומקבילים, מקבילונים, חגורת משקל, משקולות יד, קיר). הקש על כרטיס לפרטים.
           </p>
           {byMuscle.length ? (
             <div className="space-y-5">

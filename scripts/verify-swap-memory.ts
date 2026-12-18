@@ -11,6 +11,7 @@ import {
   MUSCLE_GROUPS,
   MUSCLE_GROUP_META,
   findLibraryMatch,
+  matchesLibrarySearch,
   inferMuscleGroup,
   libraryToExercise,
   swapTiers,
@@ -33,7 +34,10 @@ import {
 } from '../src/lib/exerciseDefaultsStore'
 import { swapExerciseInList } from '../src/lib/exerciseSwap'
 import { createDefaultSkillTree, queueBranch } from '../src/lib/skillTree'
-import { reconcileSlotDays } from '../src/lib/skillSlots'
+import { reconcileSlotDays, reconcileSlotList } from '../src/lib/skillSlots'
+import { isParalletteExercise } from '../src/lib/parallettes'
+import { strengthKey } from '../src/lib/blockStrength'
+import { exerciseFigureKind, type ExerciseFigureKind } from '../src/components/ExerciseStickmanSvg'
 import type { Exercise, LoggedExercise, WorkoutLog } from '../src/lib/types'
 
 let failures = 0
@@ -44,6 +48,7 @@ function check(label: string, ok: boolean, detail = '') {
 const perSet = (v: { defaultSets: { weightKg: number | null; reps: number | null }[] }) =>
   v.defaultSets.map((s) => `${s.weightKg ?? 'BW'}×${s.reps ?? '-'}`).join(' / ')
 
+const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i])
 const BLOCK = 'program-block-3'
 const t = (min: number) => new Date(Date.UTC(2027, 0, 14, 10, min)).toISOString()
 const values = (sets: [number | null, number][]): ExerciseDefaultValues => ({
@@ -204,7 +209,7 @@ console.log('\n# Test 4 — library taxonomy, figures')
     const type = MUSCLE_GROUP_META[tiers.group].workoutType
     if (!tiers.matches.length) tierBad.push(`${name}: no matches`)
     for (const m of tiers.matches) {
-      if (m.muscleGroup !== tiers.group || m.workoutType !== type) tierBad.push(`${name} → ${m.name}`)
+      if ((m.muscleGroup !== tiers.group && !m.alsoMatches?.includes(tiers.group)) || m.workoutType !== type) tierBad.push(`${name} → ${m.name}`)
     }
     if (tiers.matches.some((m) => m.name === name) || tiers.sameType.some((m) => m.name === name)) tierBad.push(`${name}: offers itself`)
     if (tiers.sameType.some((m) => m.workoutType !== type || m.muscleGroup === tiers.group)) tierBad.push(`${name}: sameType tier`)
@@ -225,6 +230,61 @@ console.log('\n# Test 4 — library taxonomy, figures')
   const curls = swapTiers('כפיפות פטיש / Zottman Curls', EXERCISE_LIBRARY).matches.map((m) => m.name)
   check('  Zottman swap never suggests pull-ups / rows', curls.every((n) => !/מתח|חתיר/.test(n)), curls.join(', '))
   check('  short names never fuzzy-match', findLibraryMatch('מתח', EXERCISE_LIBRARY) === null)
+}
+
+// ─── Test 4b: wooden parallettes ─────────────────────────────────────────────
+console.log('\n# Test 4b — parallettes')
+{
+  const expected: [string, MuscleGroup, ExerciseFigureKind, number, string, string][] = [
+    ['שכיבות סמיכה עמוקות על מקבילונים (Deep Parallette Push-ups)', 'push_horizontal', 'parallette-pushup', 3, '10-14', '2 דקות'],
+    ['שכיבות סמיכה בשיפוע שלילי על מקבילונים (Decline Parallette Push-ups)', 'push_horizontal', 'parallette-pushup', 3, '8-12', '2 דקות'],
+    ['שכיבות סמיכה פסאודו-פלאנש על מקבילונים (Parallette Pseudo Planche Push-ups)', 'push_horizontal', 'parallette-pushup', 3, '8-12', '2 דקות'],
+    ['Wall HSPU עמוק על מקבילונים (Deficit Wall HSPU)', 'push_vertical', 'parallette-hspu', 4, '1-3', '2.5 דקות'],
+    ['לחיצת Pike עמוקה על מקבילונים (Deficit Elevated Pike Push-ups)', 'push_vertical', 'parallette-pike', 3, '6-10', '2 דקות'],
+    ['החזקת Tuck Planche על מקבילונים (Tuck Planche Hold)', 'push_vertical', 'parallette-planche', 3, '10-15 שניות', '2 דקות'],
+    ['פשיטת מרפקים משקל גוף על מקבילונים (Parallette Triceps Extensions)', 'triceps', 'parallette-triceps', 3, '10-12', '1.5 דקות'],
+    ['החזקת L-Sit על מקבילונים (Parallette L-Sit Hold)', 'core_flexion', 'parallette-lsit', 3, '15-25 שניות', '1.5 דקות'],
+    ['הרמות L-Sit / Tuck-to-L-Sit על מקבילונים (Parallette L-Sit Lifts)', 'core_flexion', 'parallette-lsit', 3, '8-10', '1.5 דקות'],
+  ]
+  const bad = expected.filter(([name, group, kind, sets, reps, rest]) => {
+    const i = EXERCISE_LIBRARY.find((x) => x.name === name)
+    return !i || i.muscleGroup !== group || !MUSCLE_GROUPS.includes(i.muscleGroup) || i.svgKey !== kind || exerciseFigureKind(name) !== kind || i.defaultSets !== sets || i.defaultReps !== reps || i.defaultRest !== rest || !i.cue
+  })
+  check('all 9 exist with their group, figure, sets, reps, rest and cue', !bad.length, bad.map((b) => b[0]).join(', '))
+  const names = expected.map((e) => e[0])
+  check('only these 9 use the parallette figures', same(EXERCISE_LIBRARY.filter((i) => i.svgKey.startsWith('parallette-')).map((i) => i.name), names))
+  for (const q of ['מקבילונים', 'parallettes', 'Parallette']) {
+    check(`search "${q}" finds exactly the 9`, same(EXERCISE_LIBRARY.filter((i) => matchesLibrarySearch(i, q)).map((i) => i.name), names))
+  }
+  check('library ids and names are unique', new Set(EXERCISE_LIBRARY.map((i) => i.id)).size === EXERCISE_LIBRARY.length && new Set(EXERCISE_LIBRARY.map((i) => i.name)).size === EXERCISE_LIBRARY.length)
+  const offers = (name: string, at: number[]) => {
+    const top = swapTiers(name, EXERCISE_LIBRARY).matches.slice(0, at.length).map((m) => m.name)
+    check(`  swap ${name} → parallettes first`, same(top, at.map((n) => names[n]!)), top.join(' | '))
+  }
+  offers('Wall HSPU טווח מלא, חזה לקיר (Full Chest-to-Wall HSPU)', [3, 4, 5])
+  offers('לחיצת חזה בשיפוע חיובי עם משקולות (30 מעלות)', [0, 1, 2])
+  offers('שכיבות סמיכה פסאודו-פלאנש (Pseudo Planche Push-ups)', [0, 1, 2])
+  offers('פשיטת מרפקים מעל הראש עם משקולת אחת (Overhead Triceps Extension)', [6])
+  offers('וישרים על המוט (Hanging Windshield Wipers)', [7, 8])
+  offers('הרמת רגליים ישרות למוט (Toes To Bar)', [7, 8])
+  offers('טוויסט רוסי עם משקולת (Russian Twist)', [7, 8])
+  const holds = [5, 7].map((n) => libraryToExercise(EXERCISE_LIBRARY.find((i) => i.name === names[n])!))
+  check('holds are logged in seconds, the lifts in reps', holds.every((h) => h.metric === 'seconds') && libraryToExercise(EXERCISE_LIBRARY.find((i) => i.name === names[8])!).metric === 'reps')
+  check('parallette versions keep their own strength records', new Set([names[2]!, names[4]!, 'שכיבות סמיכה פסאודו-פלאנש (Pseudo Planche Push-ups)', 'לחיצת כתפיים Pike ברגליים מוגבהות (Elevated Pike Push-ups)'].map(strengthKey)).size === 4)
+
+  // Handstand stage 4 in focus owns the Wall HSPU row; a parallette HSPU swapped in elsewhere must survive.
+  const tree = createDefaultSkillTree('2026-12-18')
+  const pushB = createOfficialPrograms().find((p) => p.id === BLOCK)!.days.flatMap((d) => d.sessions).find((s) => s.name === 'דחיפה B3')!
+  const where = { name: pushB.name, templateId: pushB.sourceTemplateId }
+  const placed = reconcileSlotList(pushB.exercises, 'push', tree, t(1), where).list
+  for (const n of [3, 4]) {
+    const list = swapExerciseInList(placed, 'לחיצת חזה בשיפוע חיובי עם משקולות (30 מעלות)', libraryToExercise(EXERCISE_LIBRARY.find((i) => i.name === names[n])!)).list
+    const after = reconcileSlotList(list, 'push', tree, t(2), where)
+    check(`  ${names[n]} stays beside the focused Wall HSPU`, !after.changes.length && after.list.length === placed.length && after.list.some((e) => e.name === names[n]))
+  }
+  check('Block 3 workouts and templates hold no parallette exercise', createOfficialPrograms().find((p) => p.id === BLOCK)!.days.flatMap((d) => d.sessions.flatMap((s) => s.exercises)).every((e) => !isParalletteExercise(e.name)))
+  const sheet = fs.readFileSync('src/components/workouts/ExerciseLibrarySheets.tsx', 'utf8')
+  check('the swap sheet leaves out exercises already in the workout', /const free = [^\n]*!existing\.has/.test(sheet))
 }
 
 // ─── Test 5: no external media links ─────────────────────────────────────────

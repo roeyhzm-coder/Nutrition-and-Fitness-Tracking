@@ -168,7 +168,7 @@ const savedBefore = {
   cycle: { baseWaistCm: 77.5, endWaistCm: 81, rateMinKg: 0.1, rateMaxKg: 0.25, nextStep: 'חיטוב קצר 6–8 שבועות' },
 }
 const revised = normalizeCoach(savedBefore)
-check('the saved goal gets the new target and equipment, the rest stays', revised.goal.text.startsWith('שורה שלי\nיעד סופי: 80 ק"ג · 8% שומן') && revised.goal.text.includes('\nתזונה: שלי\n') && revised.goal.text.endsWith('גומיית התנגדות') && !/תחנ|80–83|6–8 שב|0\.25|2029|ציוד ישן/.test(revised.goal.text))
+check('the saved goal gets the new target and equipment, the rest stays', revised.goal.text.startsWith('שורה שלי\nיעד סופי: 80 ק"ג · 8% שומן') && revised.goal.text.includes('\nתזונה: שלי\n') && revised.goal.text.endsWith('· מגנזיום נוזלי') && !/תחנ|80–83|6–8 שב|0\.25|2029|ציוד ישן/.test(revised.goal.text))
 check('the saved plan and cycle are revised', revised.plan.targetDate === '2030-06-30' && revised.plan.milestoneDate === '2028-12-31' && revised.cycle.rateMaxKg === 0.2 && revised.cycle.startWeightKg === 71 && revised.cycle.targetWeightKg === 76 && !revised.cycle.nextStep.includes('מותן'))
 const later = normalizeCoach({ ...revised, plan: { ...revised.plan, targetDate: '2030-09-30' }, cycle: { ...revised.cycle, rateMaxKg: 0.3 } })
 check('later edits stay', later.plan.targetDate === '2030-09-30' && later.cycle.rateMaxKg === 0.3 && later.goal.text === revised.goal.text)
@@ -473,6 +473,20 @@ const twist11 = listOf(fixed11.programs[0]!, 'משיכה B3').find((e) => /Russi
 check('rev 11: Russian Twist back on 2.5 kg in the plan', twist11.weight === '2.5 ק"ג' && twist11.defaultWeightKg === 2.5 && twist11.defaultSets!.every((x) => x.weightKg === 2.5) && twist11.id === listOf(driftB, 'משיכה B3').find((e) => /Russian/.test(e.name))!.id)
 check('rev 11: runs once and is the same on every device', applyBlock3Prescription(fixed11).changed === false && same0(applyBlock3Prescription({ programs: [driftB], templates: migratedPlan.templates, activeProgramId: b3.id }).programs[0]!.days, fixed11.programs[0]!.days))
 check('rev 11: a Push B3 that still has its Wall HSPU is not touched', same0(listOf(applyBlock3Prescription({ programs: [{ ...b3, rxRev: 10 }], templates: migratedPlan.templates, activeProgramId: b3.id }).programs[0]!, 'דחיפה B3'), listOf(b3, 'דחיפה B3')))
+
+// --- equipment: parallettes + liquid chalk
+const equipLine = prompt.split('\n').find((l) => l.startsWith('מתקן כוח'))!
+check('AI export lists the parallettes and the liquid chalk, the rack note is intact', equipLine.includes('מקבילונים מעץ (40 ס"מ, קוטר 38 מ"מ)') && equipLine.includes('מגנזיום נוזלי') && equipLine.includes('אין מקום לתרגילים עם רגליים ישרות קדימה כמו מתח ב-L-Sit') && /L-Sit על הרצפה, Deficit Wall HSPU ועבודת פלאנש/.test(equipLine))
+const savedGoal = (text: string, rev?: number) => {
+  const { equipmentRev: _rev, ...goal } = createDefaultCoach().goal
+  return normalizeCoach({ ...createDefaultCoach(), goal: { ...goal, text, updatedAt: '2026-12-18T06:00:00.000Z', ...(rev ? { equipmentRev: rev } : {}) } }).goal
+}
+const ownText = 'היעד שלי\n\n### ציוד\nמתקן שלי · ספסל\n\n### הערות\nשורה אחרונה'
+const ownGoal = savedGoal(ownText)
+check('a customized goal gets both items at the end of its equipment list only', ownGoal.text.replace(/ · מקבילונים מעץ.* · מגנזיום נוזלי/, '') === ownText && /ספסל · מקבילונים מעץ.* · מגנזיום נוזלי\n\n### הערות/.test(ownGoal.text))
+check('the edit time of the goal stays (a newer copy still wins sync)', ownGoal.updatedAt === '2026-12-18T06:00:00.000Z')
+check('added once: a second load changes nothing, a later deletion stays', same0(normalizeCoach({ ...createDefaultCoach(), goal: ownGoal }).goal, ownGoal) && savedGoal(ownText, 1).text === ownText)
+check('only the missing item is added, bullets stay bullets', savedGoal('### ציוד\n- מקבילונים שקניתי\n- ספסל').text === '### ציוד\n- מקבילונים שקניתי\n- ספסל\n- מגנזיום נוזלי' && savedGoal('### ציוד\nמקבילונים · מגנזיום').text === '### ציוד\nמקבילונים · מגנזיום')
 
 // --- rev 11: Handstand 5/5 → 3/5 (stage 4 active), focus Handstand + middle split
 const seedTree = createDefaultSkillTree('2026-12-18')
